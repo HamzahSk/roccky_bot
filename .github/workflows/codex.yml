@@ -1,0 +1,205 @@
+
+name: Codex Bot Developer
+
+on:
+  workflow_dispatch:
+
+  # Aktifkan jika ingin otomatis berjalan saat prompt.md berubah.
+  push:
+    branches:
+      - main
+    paths:
+      - "prompt.md"
+
+concurrency:
+  group: codex-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CODEX_CLI_VERSION: "0.166.0"
+  CODEX_MAX_ATTEMPTS: "5"
+  CODEX_ATTEMPT_TIMEOUT_MINUTES: "45"
+  CODEX_RETRY_BASE_SECONDS: "15"
+  CODEX_RETRY_MAX_SECONDS: "120"
+
+jobs:
+  codex-run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+
+    env:
+      XINGCHIAPI_API_KEY: ${{ secrets.XINGCHIAPI_API_KEY }}
+      CODEX_BASE_SHA: ${{ github.sha }}
+
+    steps:
+      - name: Initialize runner temp paths
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          echo "CODEX_HOME=$RUNNER_TEMP/codex-home" >> "$GITHUB_ENV"
+          echo "CODEX_RECOVERY_DIR=$RUNNER_TEMP/codex-recovery" >> "$GITHUB_ENV"
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Restore Codex session cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.CODEX_HOME }}
+          key: codex-session-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            codex-session-${{ github.run_id }}-
+
+      - name: Restore worktree checkpoint
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          checkpoint_dir="$CODEX_HOME/recovery-checkpoint"
+
+          if [[ -s "$checkpoint_dir/base-sha.txt" ]]; then
+            checkpoint_base="$(<"$checkpoint_dir/base-sha.txt")"
+            if [[ "$checkpoint_base" != "$GITHUB_SHA" ]]; then
+              echo "::error::Recovery checkpoint belongs to $checkpoint_base, not $GITHUB_SHA"
+              exit 1
+            fi
+          fi
+
+          if [[ -s "$checkpoint_dir/worktree.patch" ]]; then
+            git apply --check --binary "$checkpoint_dir/worktree.patch"
+            git apply --binary "$checkpoint_dir/worktree.patch"
+            echo "Restored tracked-file progress."
+          fi
+
+          if [[ -s "$checkpoint_dir/untracked-files.tar.gz" ]]; then
+            tar -xzf "$checkpoint_dir/untracked-files.tar.gz"
+            echo "Restored untracked-file progress."
+          fi
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install Codex CLI
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          for attempt in 1 2 3; do
+            if timeout 5m npm install --global "@openai/codex@$CODEX_CLI_VERSION"; then
+              exit 0
+            fi
+            if (( attempt < 3 )); then
+              sleep $((attempt * 10))
+            fi
+          done
+          echo "::error::Unable to install Codex CLI"
+          exit 1
+
+      - name: Configure Codex
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          if [[ -z "${XINGCHIAPI_API_KEY:-}" ]]; then
+            echo "::error::XINGCHIAPI_API_KEY secret is required"
+            exit 1
+          fi
+
+          mkdir -p "$CODEX_HOME"
+
+          cat > "$CODEX_HOME/config.toml" <<'EOF'
+          model = "gpt-6.1-sol"
+          model_reasoning_effort = "medium"
+          model_provider = "agentrouter"
+
+          [model_providers.agentrouter]
+          name = "AgentRouter"
+          base_url = "https://api.xingchiapi.com/v1"
+          wire_api = "responses"
+          env_key = "XINGCHIAPI_API_KEY"
+          request_max_retries = 6
+          stream_max_retries = 10
+          stream_idle_timeout_ms = 300000
+          EOF
+
+      - name: Check Codex recovery support
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          codex --version
+          codex exec resume --help >/dev/null
+
+      - name: Run Codex with session recovery
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          echo "Repository: $GITHUB_WORKSPACE"
+          echo "Project: WhatsApp Bot"
+
+          bash .github/scripts/run-codex-with-recovery.sh prompt.md
+
+      - name: Collect changed files and recovery diagnostics
+        if: always()
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$CODEX_HOME"
+
+          git add -A
+
+          mkdir -p output_artifact codex_diagnostics
+          : > output_artifact/deleted_files.txt
+
+          while IFS= read -r -d '' file; do
+            if [[ -e "$file" || -L "$file" ]]; then
+              mkdir -p "output_artifact/$(dirname "$file")"
+              cp -a "$file" "output_artifact/$file"
+            else
+              printf '%s\n' "$file" >> output_artifact/deleted_files.txt
+            fi
+          done < <(git diff --cached --name-only -z)
+
+          if [[ -d "$CODEX_RECOVERY_DIR" ]]; then
+            cp -a "$CODEX_RECOVERY_DIR/." codex_diagnostics/
+          fi
+
+          if [[ -d "$CODEX_HOME/sessions" ]]; then
+            mkdir -p codex_diagnostics/sessions
+            cp -a "$CODEX_HOME/sessions/." codex_diagnostics/sessions/
+          fi
+
+          if [[ -d "$CODEX_HOME/recovery-checkpoint" ]]; then
+            mkdir -p codex_diagnostics/recovery-checkpoint
+            cp -a "$CODEX_HOME/recovery-checkpoint/." codex_diagnostics/recovery-checkpoint/
+          fi
+
+      - name: Save Codex session cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.CODEX_HOME }}
+          key: codex-session-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Upload Codex changes
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: codex-output-${{ github.sha }}-${{ github.run_attempt }}
+          path: output_artifact/
+          retention-days: 14
+
+      - name: Upload Codex recovery diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: codex-recovery-${{ github.sha }}-${{ github.run_attempt }}
+          path: codex_diagnostics/
+          if-no-files-found: warn
+          retention-days: 7

@@ -579,8 +579,10 @@ Semuanya dalam satu berkas JSON. Lebih mudah dibackup atau dipindah antar host, 
 ```js
 import { useSingleFileAuthState } from '@rexxhayanasi/elaina-baileys'
 
-const { state, saveCreds } = await useSingleFileAuthState('./session.json')
+const { state, saveCreds, close } = await useSingleFileAuthState('./session.json')
 ```
+
+`saveCreds()` menunggu kredensial benar-benar tertulis. Panggil `await close()` saat mematikan bot agar perubahan Signal key yang masih menunggu debounce ikut disimpan.
 
 ### SQLite
 
@@ -4549,11 +4551,133 @@ Pemeriksaan itulah yang menangkap `acp2SettingMessage` dan `audioStickerMessage`
 salah satunya hanya melihat kunci buram dan `conversation` yang kosong.
 
 `audioStickerMessage` (field 134) datang bersama satu saudara,
-`stickerMessage.audioMessage` (field 26, di dalam oneof baru `audio`): stiker yang
-membawa klip suara. Keduanya bisa didekode, dan belum ada yang menggambarnya —
-WhatsApp Web memetakan `audioStickerMessage` ke tidak ada jenis pesan sama
-sekali, dan parser stikernya tidak membaca `audioMessage` kembali keluar. Anggap
-keduanya field untuk dikenali saat mulai berdatangan, bukan untuk dikirim.
+`stickerMessage.audioMessage` (field 26, di dalam oneof `audio`): stiker yang
+membawa klip suara. Keduanya bisa didekode, dan parser stiker WhatsApp Web membaca
+deskriptor audio untuk stiker yang diterima.
+
+Untuk mengirimnya tanpa menyusun proto dan mengunggah dua media secara manual:
+
+```js
+await sock.sendStAudioMessage(jid, {
+    image: './sticker-animasi.webp',
+    audioUrl: 'https://example.com/suara.ogg'
+})
+
+await sock.sendStAudioMessage(jid, {
+    image: './animasi.mp4',
+    audio: './suara.m4a',
+    audioOptions: { mimetype: 'audio/m4a' }
+})
+```
+
+`sticker` menerima WebP yang sudah jadi. `image` menerima gambar atau MP4, sedangkan
+`video` menerima video; semuanya dikonversi otomatis menjadi WebP, dengan video
+menjadi WebP animasi 512×512. Konversi gambar memakai `sharp` atau
+`@napi-rs/image`; konversi video membutuhkan paket opsional `fluent-ffmpeg` dan
+executable `ffmpeg` dengan encoder `libwebp_anim`. Audio Ogg/Opus dan MP4/M4A
+dipakai langsung; format lain, termasuk MP3, ditranscode otomatis ke Ogg/Opus
+melalui FFmpeg. Opsi media tambahan dapat diberikan lewat `stickerOptions` dan
+`audioOptions`.
+
+### Tema, bubble, dan wallpaper grup
+
+`conn.setThemeGroup()` mengirim `protocolMessage.chatThemeSetting` (tipe
+`CHAT_THEME_SETTING`) ke sebuah grup. Nama lama `setThemGroup` dan alias
+`setTgemGroup` tetap tersedia.
+
+Lihat seluruh ID tema dan bubble yang dikenali beserta contohnya:
+
+```js
+await conn.setThemeGroup(m.chat, 'example')
+```
+
+Hasilnya berupa objek `{ themes, bubbles, animatedWallpapers, usage }`. Katalog `themes`
+memuat 23 tema dasar, 22 varian `@Tonal`, 4 varian `@Minimal`, dan 86 wallpaper statis
+dari WhatsApp. Katalog terpisah memuat 4 wallpaper animasi. Alias tema memakai huruf kecil
+dan tanda hubung, misalnya:
+
+```js
+await conn.setThemeGroup(m.chat, { theme: 'pink' })
+await conn.setThemeGroup(m.chat, { theme: 'royal-blue-tonal' })
+await conn.setThemeGroup(m.chat, { theme: 'default-blue-minimal' })
+await conn.setThemeGroup(m.chat, { theme: 'wallpaper_bloom', dimLevel: 0.2 })
+await conn.setThemeGroup(m.chat, { bubble: 'emerald' })
+await conn.setThemeGroup(m.chat, { theme: 'pink', bubble: 'royal-blue' })
+```
+
+ID asli seperti `Pink`, `Royal-Blue@Tonal`, dan `Default-Blue@Minimal` juga diterima.
+Tema dasar yang tersedia adalah `default`, `whatsapp-green`, `pearl-indigo`,
+`tyrian-purple`, `sunset-orange`, `merino-teal`, `royal-blue`, `dark-cerulean`,
+`charcoal-green`, `persian-plum`, `dune-mono`, `default-blue`, `default-mono`,
+`sky-blue`, `brown`, `cream`, `emerald`, `lemon`, `lime`, `pink`, `red`,
+`sunrise-orange`, dan `warm-yellow`. Semua kecuali `default` mempunyai varian
+`-tonal`; varian `-minimal` tersedia untuk `default-blue`, `default-mono`, `sky-blue`,
+dan `pearl-indigo`.
+
+`theme` juga dapat berupa warna solid, path gambar, URL, Buffer, atau objek media.
+Bubble dapat digabungkan pada perubahan yang sama:
+
+```js
+await conn.setThemeGroup(m.chat, {
+    theme: 'https://j.top4top.io/p_3981bmxia1.jpg',
+    bubble: 'pink-tonal'
+})
+
+await conn.setThemeGroup(m.chat, {
+    theme: './media/Trina.png',
+    bubble: 'royal-blue'
+})
+
+await conn.setThemeGroup(m.chat, { color: '#ff69b4' })
+await conn.setThemeGroup(m.chat, { wallpaper: './wallpaper.jpg' })
+await conn.setThemeGroup(m.chat, {
+    animatedWallpaper: 'aurora',
+    bubble: 'pink',
+    dimLevel: 0.2
+})
+await conn.setThemeGroup(m.chat, { reset: true })
+```
+
+Untuk kompatibilitas, `wallpaper` tetap dapat dipakai langsung dan bentuk singkat
+lama seperti `conn.setThemGroup(m.chat, '#ff69b4')` atau
+`conn.setThemGroup(m.chat, './wallpaper.jpg')` tetap diterima. String dan `URL`
+dinormalisasi menjadi `{ url }` sebelum dibaca, sehingga path maupun URL wallpaper
+tidak lagi masuk ke `getStream` sebagai string mentah.
+
+Wallpaper statis bawaan dipakai langsung melalui `theme`. Alias pada katalog menghilangkan
+akhiran `_001`, misalnya `wallpaper_bloom`, `wallpaper_dusk`, `wallpaper_joshua_tree_moon`,
+atau `wallpaper_lion_HP`. ID numerik seperti `wallpaper-00001` tetap ditampilkan apa adanya.
+Alias dikirim sebagai ID asli melalui `stockImage.stockImageId` tanpa mengunggah media dan dapat
+digabungkan dengan `bubble` serta `dimLevel`. ID asli yang berakhiran `_001` juga tetap diterima.
+Daftar lengkapnya tersedia melalui `setThemeGroup(m.chat, 'example')`.
+
+`animatedWallpaper` menerima empat ID animasi resmi: `gradient`, `iridescent`, `aurora`,
+dan `lava-lamp` (ID wire `lavaLamp`). ID tersebut juga dapat dipakai melalui `theme` atau
+sebagai string langsung. Animasi ini memilih renderer bawaan aplikasi dan tidak mengunggah
+media; ID buatan sendiri ditolak karena tidak mempunyai renderer pada APK resmi. `dimLevel`
+juga berlaku untuk wallpaper animasi.
+
+`color` menerima `#RRGGBB` atau preset lama `pink`, `biru`, `ungu`, `hitam`, `hijau`,
+`merah`, `kuning`, `oren`, `putih`. `wallpaper` menerima path, URL, Buffer,
+`Uint8Array`, `{ url }`, atau `{ stream }`, dienkripsi dengan info HKDF
+`Chat Wallpaper`, lalu diunggah melalui `mediaType` `chat-wallpaper`. GIF serta video
+MP4/MOV, WebM/MKV, dan AVI otomatis diambil frame awalnya dan dikonversi menjadi JPEG
+sebelum enkripsi. Konversi tersebut membutuhkan executable `ffmpeg` dan menghasilkan
+wallpaper statis, bukan wallpaper animasi; gambar lain diteruskan tanpa konversi.
+`dimLevel` dapat ditambahkan sebagai angka 0–1. `colorSchemeId` tetap tersedia untuk
+mengirim ID skema mentah; gunakan `bubble` untuk validasi terhadap katalog.
+
+Protobuf hanya menyediakan satu `colorSchemeId` per pesan. Oleh karena itu, tema
+bernama dan bubble dari keluarga berbeda dikirim berurutan sebagai tema lalu override
+bubble. Wallpaper atau warna solid dan bubble hanya membutuhkan satu pesan. ID tema dan
+bubble yang tersedia di katalog berasal dari bundle WhatsApp Web, sedangkan ID wallpaper
+statis dan animasi berasal dari registry APK. Dukungan rendering pada versi aplikasi
+penerima tetap bergantung pada klien WhatsApp.
+
+Helper ini hanya memeriksa bahwa JID berupa grup. Hak admin grup, hak owner,
+dan pembatasan grup tetap ditentukan oleh server WhatsApp; plugin pemanggil
+harus menangani pesan galatnya. Pengiriman dilakukan sebagai `media` dengan
+`mediatype="chat_theme"`, mengikuti payload grup yang menjadi acuan helper ini.
 
 ### 84 sisanya
 
@@ -4947,7 +5071,8 @@ Untuk ikut ke panggilan yang dimulai orang lain, serahkan ke `joinGroupCall` apa
 const call = await voip.joinGroupCall({
     callId,
     callCreatorJid,
-    groupJid,
+    groupJid
+}, {
     playlist: ['satu.mp3']
 })
 ```
@@ -6263,7 +6388,7 @@ Terima kasih kepada semua pihak yang telah memberikan dukungan, inspirasi, dan k
       <sub>MBuilder · Pemilik</sub>
     </td>
     <td align="center" width="180">
-      <a href="https://github.com/HamzahSk/roccky_bot">
+      <a href="https://github.com/itsliaaa">
         <img
           src="https://avatars.githubusercontent.com/u/88979678?v=4"
           width="90"
