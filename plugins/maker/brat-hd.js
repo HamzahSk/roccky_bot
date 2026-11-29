@@ -1,6 +1,7 @@
 import { faa, nexray } from '../../lib/Request.js'
 import { uguu } from '../../lib/Scraper.js'
 import { bratSticker, bratVideoSticker, fetchAsBuffer } from '../../lib/Utilities.js'
+import { unlink } from 'node:fs/promises'
 
 export default {
    command: ['brathd', 'bratvidhd'],
@@ -11,6 +12,7 @@ export default {
       command,
       text
    }) {
+      let filePath
       try {
          if (!text)
             return m.reply(`👉🏻 *Example*: ${isPrefix + command} i'm here`)
@@ -18,7 +20,7 @@ export default {
             return m.reply('❌ Maximum 150 characters.')
          await m.react('🕒')
          const isImage = command === 'brathd'
-         const filePath = await (
+         filePath = await (
             isImage ?
                bratSticker(text) :
                bratVideoSticker(text)
@@ -42,6 +44,9 @@ export default {
       catch (error) {
          console.error(error)
          await m.reply('❌ ' + error.message)
+      }
+      finally {
+         if (filePath) await unlink(filePath).catch(() => {})
       }
    },
    premium: true,

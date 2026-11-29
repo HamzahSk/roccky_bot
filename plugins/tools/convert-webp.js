@@ -1,39 +1,25 @@
-import { nexray } from '../../lib/Request.js'
-import { uguu } from '../../lib/Scraper.js'
-import { isMimeWebP, resizeImage } from '../../lib/Utilities.js'
+import { isMimeWebP, stickerToImage, stickerToVideo } from '../../lib/Utilities.js'
 
 export default {
    command: ['toimage', 'tovideo'],
    hidden: ['toimg', 'tovid'],
    category: 'tools',
-   async run (m, {
-      sock,
-      command
-   }) {
+   async run (m, { sock, command }) {
       try {
-         const q = m.quoted?.url ? m.quoted : m
-         const mimetype = (q.msg || q).mimetype
-         if (!isMimeWebP(mimetype))
-            return m.reply('💭 Reply sticker.')
+         const q = m.quoted?.download ? m.quoted : m
+         const mimetype = q?.msg?.mimetype || q?.mimetype || ''
+         if (!q?.download || !isMimeWebP(mimetype))
+            return m.reply('💭 Send or reply to a WebP sticker.')
          await m.react('🕒')
          const buffer = await q.download()
-         let data
+         if (!Buffer.isBuffer(buffer) || !buffer.length)
+            return m.reply('❌ Failed to download the sticker.')
          const isNeedVideoConvert = command === 'tovid' || command === 'tovideo'
-         if (isNeedVideoConvert) {
-            const upload = await uguu(buffer)
-            data = await nexray('tools/converter', {
-               url: upload,
-               format: 'mp4'
-            })
-            if (!data.status)
-               return m.reply('❌ Failed to get data.')
-         }
-         else
-            data = await resizeImage(
-               await q.download(),
-               512
-            )
-         await sock.sendMedia(m.chat, data?.result || data, '', m)
+         const data = isNeedVideoConvert ? await stickerToVideo(buffer) : await stickerToImage(buffer)
+         await sock.sendMedia(m.chat, data, '', m, {
+            type: isNeedVideoConvert ? 'video' : 'image',
+            mimetype: isNeedVideoConvert ? 'video/mp4' : 'image/png'
+         })
       }
       catch (error) {
          console.error(error)

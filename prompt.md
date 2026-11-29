@@ -1,122 +1,250 @@
-ROCCKY BOT — Feature Expansion & Plugin Integration
+ROCCKY BOT — Architecture Cleanup, Project Refactoring & AGENTS.md
 
-Lakukan pengembangan fitur pada project ROCCKY BOT dengan mengikuti arsitektur, konvensi kode, dan struktur project yang sudah ada.
+The current ROCCKY BOT codebase has become increasingly messy due to inconsistent AI-generated modifications. Its directory structure, module organization, naming conventions, and plugin architecture need a proper cleanup.
 
-1. Wajib: Pelajari dokumentasi dan project terlebih dahulu
+Your task is to perform a comprehensive project audit, simplify and reorganize the architecture, standardize the plugin system, and create a detailed "AGENTS.md" file to guide future AI agents.
 
-Sebelum mengubah kode:
+IMPORTANT: This is a maintenance and architecture-refactoring task. Do not focus on adding new features. Prioritize code quality, simplicity, consistency, and maintainability.
 
-1. Baca dokumentasi utama project ("README.md" dan dokumentasi lainnya).
-2. Baca seluruh "DOCS_BAILEYS.md" untuk memahami API Baileys, event, message handling, media, interactive messages, dan fitur WhatsApp yang tersedia.
-3. Periksa struktur folder project, terutama sistem plugin, loader, utilities, downloader, tools, dan konfigurasi.
-4. Periksa seluruh project referensi yang tersedia di folder "script_reference".
-5. Identifikasi fitur-fitur menarik dari project referensi yang belum tersedia atau masih kurang di ROCCKY BOT.
+1. Inspect the Entire Project First
 
-Jangan langsung melakukan implementasi sebelum memahami bagaimana sistem bot bekerja.
+Before making any changes:
 
-2. Prioritas pertama: Sticker system
+- Read "README.md" and all important project documentation.
+- Read "DOCS_BAILEYS.md" to understand the WhatsApp integration.
+- Inspect the complete directory structure.
+- Understand the entry point, configuration, plugin loader, event handlers, utilities, database, and core systems.
+- Trace how modules depend on and interact with each other.
+- Identify duplicated code, unused modules, obsolete implementations, unnecessary dependencies, and confusing directory structures.
+- Inspect existing plugins and understand their execution flow.
 
-Buat sistem sticker yang lengkap dan terintegrasi dengan plugin ROCCKY BOT.
+Do not start moving or deleting files before understanding their actual usage and dependencies.
 
-Fitur yang diharapkan:
+2. Simplify and Reorganize the Project Structure
 
-- Membuat sticker dari gambar.
-- Membuat sticker dari video/GIF dengan dukungan animasi.
-- Membuat sticker dari pesan media yang di-reply.
-- Mengubah sticker menjadi gambar jika memungkinkan.
-- Mendukung metadata sticker (pack name dan author).
-- Memproses media dengan efisien menggunakan tools yang tersedia.
-- Validasi format, ukuran, dan durasi media.
-- Penanganan error yang jelas.
-- Memastikan file sementara dibersihkan setelah proses selesai.
+Restructure the project into a clean, logical, and easy-to-navigate architecture.
 
-Audio Stickers
+Follow these principles:
 
-WhatsApp juga memiliki fitur audio sticker. Pelajari dukungan fitur ini melalui "DOCS_BAILEYS.md" dan implementasikan jika API dan format medianya memang didukung.
+- Group files by functionality and responsibility.
+- Keep closely related code together.
+- Avoid excessive directories and nested subdirectories.
+- Do not split everything into separate files without a practical reason.
+- Combine small, tightly related modules when it improves readability.
+- Avoid unnecessary abstractions, wrappers, and architectural layers.
+- Use clear, descriptive, and consistent file and directory names.
+- Every directory should have a clear purpose.
+- Remove redundant organizational layers.
 
-Jangan menganggap audio sticker sama dengan voice note atau audio biasa. Periksa struktur pesan, MIME type, metadata, dan mekanisme pengirimannya terlebih dahulu.
+Review "src/" and "lib/"
 
-Buat fitur yang memungkinkan pengguna mengirim audio sticker sesuai format yang didukung WhatsApp. Jika ada keterbatasan API atau format, dokumentasikan dengan jelas dan jangan membuat implementasi palsu.
+Pay special attention to these directories.
 
-3. Eksplorasi plugin dari script_reference
+- Determine whether both directories are actually necessary.
+- Eliminate duplicated responsibilities between them.
+- Remove unused, obsolete, broken, or unreachable implementations.
+- Move actively used code into more appropriate locations.
+- Remove directories that no longer serve a meaningful purpose.
+- Do not preserve existing directory structures just for backward compatibility if they only add complexity.
 
-Pelajari project bot yang ada di folder "script_reference".
+You are free to redesign the directory structure when necessary, provided that all active functionality remains intact.
 
-Tujuannya adalah mengambil inspirasi fitur plugin, bukan menyalin seluruh project atau mengganti sistem ROCCKY BOT.
+The goal is a compact, understandable architecture, not a complicated enterprise-style structure.
 
-Lakukan hal berikut:
+3. Standardize the Plugin Architecture
 
-- Identifikasi seluruh plugin yang tersedia.
-- Pelajari fungsi dan cara kerjanya.
-- Cari fitur downloader, tools, utilities, media processing, converter, search, dan fitur menarik lainnya.
-- Identifikasi dependensi eksternal yang dibutuhkan.
-- Pilih fitur yang relevan dan realistis untuk diintegrasikan.
-- Adaptasikan kode ke sistem ROCCKY BOT.
+Plugins are a core part of ROCCKY BOT. Their structure and conventions must be consistent.
 
-Prioritaskan fitur yang benar-benar berfungsi daripada sekadar menambah banyak command.
+Audit and improve:
 
-Jangan menyalin kode secara mentah jika struktur, dependency, atau implementasinya tidak cocok.
+- Plugin directory organization.
+- Plugin naming conventions.
+- Command definitions and aliases.
+- Plugin metadata.
+- Handler and execution flow.
+- Permissions and owner-only restrictions.
+- Message context and quoted-message handling.
+- Error handling.
+- Shared utility usage.
+- Plugin loading and registration.
 
-4. Pertahankan arsitektur ROCCKY BOT
+Establish one consistent plugin format based on the existing ROCCKY BOT architecture.
 
-Ini bagian yang sangat penting.
+Requirements:
 
-ROCCKY BOT tetap menjadi fondasi utama. Jangan mengubahnya menjadi struktur project referensi.
+- Plugins should be straightforward to create and maintain.
+- Avoid unnecessary boilerplate.
+- Avoid duplicating common functionality across plugins.
+- Use shared utilities for genuinely reusable operations.
+- Keep plugin-specific logic inside its respective plugin.
+- Do not introduce unnecessary plugin abstractions or complex registration systems.
+- Ensure existing plugins continue to work after refactoring.
 
-Pertahankan sistem yang sudah ada, termasuk:
+Do not blindly adopt plugin structures from other bot projects. ROCCKY BOT must retain its own architectural conventions.
 
-- Plugin loader.
-- Struktur command dan handler.
-- Utilities ("Utils").
-- Sistem downloader.
-- Sistem tools.
-- Message handling Baileys.
+4. Remove Dead Code and Unnecessary Dependencies
+
+Perform a careful cleanup across the entire repository.
+
+Remove:
+
+- Unused source files.
+- Unreferenced modules.
+- Duplicate implementations.
+- Abandoned experimental code.
+- Obsolete compatibility layers.
+- Unnecessary helper functions.
+- Unused dependencies.
+- Empty directories.
+- Configuration files that are no longer relevant.
+
+Before removing anything, verify that it is not dynamically imported, referenced by the plugin loader, required at runtime, or used by scripts and workflows.
+
+Update "package.json" and the lockfile whenever dependencies change.
+
+Do not remove functionality simply because it is not immediately obvious how it is used.
+
+5. Preserve Existing Functionality
+
+This is a refactoring task, not a feature-removal task.
+
+Preserve all working functionality, including:
+
+- WhatsApp connection and authentication.
+- Baileys event handling.
+- Message processing.
+- Plugin execution.
+- Downloader system.
+- Tools and utilities.
+- Chatbot and AI integration.
+- Database operations.
 - Owner-only features.
-- Chatbot dan AI integration.
-- Database dan konfigurasi.
-- Sistem logging dan error handling.
+- Existing commands and aliases.
+- Media processing.
+- Logging and error handling.
 
-Semua fitur baru harus mengikuti pola implementasi ROCCKY BOT.
+Fix broken implementations when they are clearly related to the refactoring, but avoid unrelated feature changes.
 
-Jika diperlukan, buat utilities atau helper baru agar plugin tidak memiliki banyak kode duplikat.
+Do not replace working implementations with simplified placeholders.
 
-5. Standar implementasi
+6. Create a Comprehensive AGENTS.md
 
-- Gunakan JavaScript ESM.
-- Kompatibel dengan Node.js 22 dan Bun.
-- Ikuti pola penamaan dan struktur kode yang sudah digunakan project.
-- Gunakan "Utils" sesuai konvensi project.
-- Hindari dependency besar jika fungsi serupa sudah tersedia.
-- Jangan membuat banyak file yang tidak diperlukan.
-- Jangan merusak plugin lama.
-- Hindari hardcoded configuration dan credential.
-- Pastikan setiap plugin memiliki error handling.
-- Gunakan temporary directory yang aman untuk pemrosesan media.
-- Pastikan resource dan file temporary dibersihkan.
+After understanding the project architecture, create a root-level "AGENTS.md".
 
-6. Testing dan verifikasi
+This file will serve as the primary instruction manual for future AI coding agents working on ROCCKY BOT.
 
-Setelah implementasi:
+It must contain practical, project-specific rules covering:
 
-1. Periksa semua file yang diubah.
-2. Jalankan pemeriksaan syntax.
-3. Jalankan test atau lint jika tersedia.
-4. Pastikan plugin loader dapat memuat plugin baru.
-5. Verifikasi dependency dan kompatibilitas Node.js/Bun.
-6. Uji alur pemrosesan sticker dan media menggunakan test yang memungkinkan.
-7. Pastikan plugin lama tetap dapat berjalan.
+Project Overview
 
-Jangan mengklaim fitur berhasil jika belum diuji.
+- What ROCCKY BOT is.
+- Its runtime and technology stack.
+- Main entry points.
+- High-level architecture.
 
-7. Hasil akhir
+Directory Structure
 
-Setelah selesai, berikan laporan:
+- Explain the purpose of every important directory.
+- Identify where new features, plugins, utilities, and configurations belong.
+- Include a concise directory tree.
 
-- Fitur baru yang berhasil ditambahkan.
-- Plugin dari "script_reference" yang berhasil diadaptasi.
-- File baru dan file yang dimodifikasi.
-- Dependency baru beserta alasannya.
-- Hasil testing.
-- Fitur yang belum berhasil beserta penyebabnya.
+Coding Conventions
 
-Instruksi utama: Jangan melakukan rewrite besar-besaran. Kembangkan ROCCKY BOT secara bertahap dengan mempertahankan identitas dan arsitektur aslinya. Gunakan "script_reference" sebagai referensi fitur, sedangkan "DOCS_BAILEYS.md" menjadi acuan integrasi WhatsApp.
+- JavaScript ESM conventions.
+- Naming conventions.
+- Import and export conventions.
+- Error-handling standards.
+- Logging conventions.
+- Code organization principles.
+
+Plugin Development Rules
+
+- The exact plugin structure and format.
+- How plugins are discovered and loaded.
+- How commands and aliases are registered.
+- How permissions are handled.
+- How shared utilities should be used.
+- How to add a new plugin without modifying unrelated modules.
+
+Architecture Protection Rules
+
+Future AI agents MUST:
+
+1. Inspect existing implementations before creating new ones.
+2. Reuse existing utilities instead of duplicating functionality.
+3. Never create new directories without a clear architectural reason.
+4. Never split simple code into unnecessary modules.
+5. Never rename or move files without updating all references.
+6. Never delete existing functionality without verifying its usage.
+7. Never introduce dependencies without a valid reason.
+8. Never rewrite entire modules when a targeted modification is sufficient.
+9. Never create alternative implementations of existing systems without justification.
+10. Keep documentation synchronized with architectural changes.
+
+Development and Testing
+
+- How to install dependencies.
+- How to run the bot.
+- How to run tests and validation.
+- How to check plugin compatibility.
+- Supported Node.js and Bun versions.
+
+AGENTS.md must describe the actual resulting implementation, not an imagined architecture.
+
+Keep the instructions concise enough to be practical but detailed enough to prevent future architectural mistakes.
+
+7. Documentation Updates
+
+After restructuring:
+
+- Update "README.md" to reflect the actual project structure.
+- Update setup and development instructions if necessary.
+- Document important architectural decisions.
+- Remove outdated documentation.
+- Ensure all documented commands and paths are valid.
+- Keep "DOCS_BAILEYS.md" as the Baileys technical reference unless it genuinely needs corrections.
+
+Avoid maintaining contradictory documentation.
+
+8. Validation and Testing
+
+After completing the refactoring:
+
+1. Check all import paths and module references.
+2. Verify that the application entry point still works.
+3. Verify plugin discovery and loading.
+4. Run syntax checks.
+5. Run available tests and linting.
+6. Check dependency consistency.
+7. Verify Node.js 22 and Bun compatibility.
+8. Search for references to deleted or renamed files.
+9. Inspect the final Git diff for accidental deletions or unrelated modifications.
+
+Do not claim something works unless it has actually been verified.
+
+9. Final Report
+
+Provide a concise but informative report containing:
+
+- Previous architectural problems identified.
+- New directory structure.
+- Files and directories moved, merged, renamed, or removed.
+- Plugin architecture improvements.
+- Dependencies removed or changed.
+- Main changes made to "AGENTS.md".
+- Tests and validation results.
+- Known issues or unfinished work.
+
+Final Instructions
+
+Work incrementally and carefully.
+
+Do not perform a blind mass rewrite.
+
+Do not introduce unnecessary complexity.
+
+Do not sacrifice existing functionality for a cleaner-looking structure.
+
+Prioritize simplicity, consistency, readability, and maintainability.
+
+The final result should make ROCCKY BOT easier for both human developers and AI agents to understand, navigate, and extend without repeatedly breaking unrelated parts of the project.

@@ -21,7 +21,8 @@ export default {
                bratVideoSticker(text)
          )
          await sock.sendMedia(m.chat, data, '', m, {
-            sticker: true
+            sticker: true,
+            cleanupSource: true
          })
       }
       catch (error) {

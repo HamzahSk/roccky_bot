@@ -1,4 +1,4 @@
-import { isMimeImage, isMimeVideo } from '../../lib/Utilities.js'
+import { isMimeGif, isMimeImage, isMimeVideo, isMimeWebP } from '../../lib/Utilities.js'
 
 export default {
    command: 'sticker',
@@ -6,17 +6,23 @@ export default {
    category: 'maker',
    async run (m, {
       sock,
-      command,
       text
    }) {
       try {
-         const q = m.quoted?.url ? m.quoted : m
-         const mimetype = (q.msg || q).mimetype
-         if (!isMimeImage(mimetype) && !isMimeVideo(mimetype))
-            return m.reply('💭 Reply media to make it as sticker.')
+         const q = m.quoted?.download ? m.quoted : m
+         const mimetype = q?.msg?.mimetype || q?.mimetype || ''
+         if (!q?.download || (!isMimeImage(mimetype) && !isMimeVideo(mimetype) && !isMimeGif(mimetype) && !isMimeWebP(mimetype)))
+            return m.reply('💭 Send or reply to an image, GIF, video, or sticker to make it as a sticker.')
+         const [stickerPackName = '', stickerPackPublisher = ''] = (text || '').split('|').map(value => value.trim())
          await m.react('🕒')
-         await sock.sendMedia(m.chat, await q.download(), '', m, {
-            sticker: true
+         const media = await q.download()
+         if (!Buffer.isBuffer(media) || !media.length)
+            return m.reply('❌ Failed to download the media.')
+         await sock.sendMedia(m.chat, media, '', m, {
+            sticker: true,
+            mimetype,
+            ...(stickerPackName && { stickerPackName }),
+            ...(stickerPackPublisher && { stickerPackPublisher })
          })
       }
       catch (error) {
