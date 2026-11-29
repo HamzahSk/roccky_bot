@@ -1,0 +1,12 @@
+curl -X GET "https://api.siputzx.my.id/api/d/twitter?url=https%3A%2F%2Ftwitter.com%2F9GAG%2Fstatus%2F1661175429859012608"
+
+{
+  "status": true,
+  "data": {
+    "imgUrl": "https://pbs.twimg.com/amplify_video_thumb/1655498815133335553/img/hww9QpZ4qeKXSRGp.jpg",
+    "downloadLink": "https://video.twimg.com/amplify_video/1655498815133335553/vid/1080x1920/jhl_Nx7OgCjLrG5v.mp4?tag=16",
+    "videoTitle": "9GAG",
+    "videoDescription": "nom nom📹 rolly_thehamster | IG"
+  },
+  "timestamp": "2026-11-29T07:31:59.607Z"
+}
