@@ -1,37 +1,20 @@
-Fix Audio Sticker & TikTok Downloader
+Diagnose Audio Sticker Playback Bug
 
-Read "AGENTS.md", "DOCS_BAILEYS.md", and inspect the existing plugins before making changes. Also explore the "reference/" folder for relevant working implementations.
+The audio sticker plugin now successfully creates and sends stickers, but the audio cannot be played in WhatsApp.
 
-1. Audio Sticker Plugin
+Investigate the root cause before changing anything.
 
-- Recheck and fix the entire implementation.
-- Use the reference implementations as guidance.
-- Ensure audio is converted and sent using the correct WhatsApp audio sticker message format.
-- Verify MIME types, metadata, encoding, and Baileys compatibility.
-- Do not confuse audio stickers with ordinary audio or voice notes.
-- Handle invalid files, conversion errors, and temporary-file cleanup.
+1. Inspect the current audio sticker implementation, recent changes, tests, and "DOCS_BAILEYS.md".
+2. Compare the generated sticker structure with the actual WhatsApp/Baileys audio sticker format. Pay special attention to Ogg/Opus encoding, WebP packaging, MIME types, metadata, protobuf fields, and media upload.
+3. Identify whether the problem comes from audio conversion, file packaging, message construction, or WhatsApp compatibility.
+4. Add diagnostic tests or inspect generated files to verify that the embedded audio is valid and playable.
+5. Check relevant implementations in "reference/" if needed.
 
-2. TikTok Downloader Plugin
+Important:
 
-- Review and fix the existing implementation.
-- Use relevant references from "reference/".
-- Ensure URL detection, extraction, and downloading work correctly.
-- Support videos and image slideshows if possible.
-- Validate downloaded content to prevent sending HTML pages or invalid media.
-- Preserve media quality and handle expired links or extraction failures.
+- Do not rewrite the plugin blindly.
+- Do not change unrelated plugins or core modules.
+- Do not claim the issue is fixed without verifying the actual audio output.
+- First report the confirmed root cause and proposed fix. Then implement the smallest reliable correction and run regression tests.
 
-3. Project Requirements
-
-- Follow "AGENTS.md" and the existing ROCCKY BOT plugin architecture.
-- Reuse existing utilities and avoid duplicate implementations.
-- Maintain Node.js 22 and Bun compatibility.
-- Avoid unnecessary dependencies.
-- Do not modify unrelated plugins or core modules.
-
-4. Verification
-
-Test both plugins, check imports and syntax, verify Baileys compatibility, and ensure the plugin loader can load them.
-
-Do not claim successful functionality without actual verification. If a feature is unsupported, explain the limitation instead of creating a fake implementation.
-
-Focus only on these two plugins. Keep the implementation clean, reliable, and consistent with ROCCKY BOT.
+Keep the changes compatible with the existing ROCCKY BOT architecture, Node.js 22, and Bun.

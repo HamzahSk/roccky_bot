@@ -1,3 +1,8 @@
+import { unlink, stat } from 'node:fs/promises'
+import { fileTypeFromFile } from 'file-type'
+import sharp from 'sharp'
+import { reportError } from '../../lib/runtime.js'
+
 const formatCount = value => {
    const count = Number(value)
    return value != null && Number.isFinite(count) && count >= 0
@@ -30,7 +35,9 @@ export default {
       isPrefix,
       command,
       args = [],
-      func
+      text,
+      Func,
+      Scrap
    }) {
       const prefix = isPrefix || ''
       const exampleUrl = 'https://vt.tiktok.com/ZSUYJLQfg/'
@@ -40,16 +47,17 @@ export default {
          `🎵 ${prefix}ttmp3 <url> — audio MP3\n` +
          `🎙️ ${prefix}ttvn <url> — voice note`
       let sourceUrl
+      const owned = new Set()
 
       try {
-         if (!args[0])
-            return m.reply(usage)
-
+         const candidates = String(text || args.join(' ')).match(/(?:https?:\/\/[^\s<>"']+|(?<![\w./@-])(?:[a-z0-9-]+\.)*tiktok\.com\/[^\s<>"']+)/gi) || []
+         if (!candidates.length) return m.reply(usage)
          try {
-            const url = new URL(args[0].includes('://') ? args[0] : `https://${args[0]}`)
+            const candidate = candidates[0].replace(/[),.!?;]+$/, '')
+            const url = new URL(candidate.includes('://') ? candidate : `https://${candidate}`)
             if (!['http:', 'https:'].includes(url.protocol) ||
                !(url.hostname === 'tiktok.com' || url.hostname.endsWith('.tiktok.com')) ||
-               url.username || url.password)
+               url.username || url.password || url.port)
                return m.reply(`❌ Gunakan tautan TikTok yang valid.\n\n${usage}`)
             sourceUrl = url.href
          }
@@ -59,70 +67,101 @@ export default {
 
          await m.react('🕒')
 
-         const apiUrl = `https://tiktok-downloader-kohl-eight.vercel.app/api/tiktok?url=${encodeURIComponent(sourceUrl)}`
-         const response = await fetch(apiUrl, { signal: AbortSignal.timeout(30000) })
-         if (!response.ok)
-            throw new Error('Layanan TikTok sedang tidak tersedia. Coba lagi sebentar.')
-         const data = await response.json()
-         if (!data?.ok)
-            throw new Error('Gagal mengambil data TikTok. Pastikan unggahan masih tersedia.')
-
          const isNeedAudio = command === 'ttmp3' || command === 'ttvn'
          const isNeedWatermark = command === 'tikwm' || command === 'ttwm'
-         const media = data.media || {}
-         const formats = [
-            { command: 'ttmp3', label: '🎵 Audio MP3', title: 'Audio MP3', url: media.audio, audio: true },
-            { command: 'ttvn', label: '🎙️ Voice Note', title: 'Voice note', url: media.audio, audio: true },
-            { command: 'ttmp4', label: '🎬 Tanpa Watermark', title: 'Video tanpa watermark', url: media.video_no_watermark },
-            { command: 'tikwm', label: '🎞️ Dengan Watermark', title: 'Video dengan watermark', url: media.video_with_watermark }
-         ].filter(format => typeof format.url === 'string' && format.url.length > 0)
-         const requestedFormat = isNeedAudio ? command : isNeedWatermark ? 'tikwm' : 'ttmp4'
-         const selectedFormat = formats.find(format => format.command === requestedFormat) ||
-            (!isNeedAudio && formats.find(format => !format.audio))
-
-         if (!selectedFormat)
-            throw new Error(isNeedAudio ? 'Audio untuk tautan ini tidak tersedia.' : 'Video untuk tautan ini tidak tersedia.')
+         let data, formats, selectedFormat, downloads
+         // Re-extract once when a CDN URL has expired or returns invalid content.
+         for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+               data = await Scrap.tikwm(sourceUrl)
+               if (!data || typeof data !== 'object') throw new Error('Invalid TikTok response')
+               const images = Array.isArray(data.images) ? data.images : []
+               formats = [
+                  { command: 'ttmp3', label: '🎵 Audio MP3', title: 'Audio MP3', urls: [data.music], type: 'audio' },
+                  { command: 'ttvn', label: '🎙️ Voice Note', title: 'Voice note', urls: [data.music], type: 'audio' },
+                  ...(images.length ? [
+                     { command: 'ttmp4', label: '🖼️ Slideshow', title: 'Slideshow', urls: images, type: 'image' }
+                  ] : [
+                     { command: 'ttmp4', label: '🎬 Tanpa Watermark', title: 'Video tanpa watermark', urls: [data.hdplay || data.play], type: 'video' },
+                     { command: 'tikwm', label: '🎞️ Dengan Watermark', title: 'Video dengan watermark', urls: [data.wmplay], type: 'video' }
+                  ])
+               ].filter(format => format.urls.length && format.urls.every(url => typeof url === 'string' && url.length))
+               const requested = isNeedAudio ? command : isNeedWatermark ? 'tikwm' : 'ttmp4'
+               selectedFormat = formats.find(format => format.command === requested)
+               if (!selectedFormat) throw new Error('Requested format unavailable')
+               if (selectedFormat.urls.length > 35) throw new Error('Too many slideshow images')
+               downloads = []
+               let totalBytes = 0
+               // Validate all slides before sending any of them. Never pass untrusted URLs to sendMedia.
+               for (const value of selectedFormat.urls) {
+                  const url = new URL(value, 'https://www.tikwm.com')
+                  if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password)
+                     throw new Error('Invalid media URL')
+                  const file = await Func.persistToFile(url.href)
+                  owned.add(file)
+                  const detected = await fileTypeFromFile(file)
+                  const type = selectedFormat.type
+                  if (!detected || !detected.mime.startsWith(`${type}/`)) throw new Error('Invalid downloaded media')
+                  if (type === 'video' && detected.mime !== 'video/mp4') throw new Error('Unsupported video container')
+                  if (type === 'image') await sharp(file).stats()
+                  else {
+                     const probe = await Func.probeMedia(file)
+                     if (!probe.streams?.some(stream => stream.codec_type === type) || !(Number(probe.format?.duration) > 0))
+                        throw new Error('Invalid downloaded media')
+                  }
+                  totalBytes += (await stat(file)).size
+                  if (totalBytes > (Number(global.maxDownloadBytes) || 32 * 1024 * 1024))
+                     throw new Error('TikTok media exceeds configured download limit')
+                  downloads.push({ file, ...detected })
+               }
+               break
+            }
+            catch (error) {
+               for (const file of owned) await unlink(file).catch(cleanupError => reportError('TikTok cleanup', cleanupError))
+               owned.clear()
+               if (attempt === 1) throw error
+            }
+         }
 
          const duration = Number(data.duration)
          const durationText = data.duration != null && Number.isFinite(duration) && duration >= 0 ? `${duration}s` : '-'
          const author = data.author || {}
          let caption = `🎬 *TIKTOK DOWNLOADER*\n\n`
          caption += `📝 *Title*: ${data.title || 'Tanpa judul'}\n`
-         caption += `👤 *Author*: ${author.nickname || author.username || 'Tidak diketahui'}${author.username ? ` (@${author.username})` : ''}\n`
+         caption += `👤 *Author*: ${author.nickname || author.unique_id || 'Tidak diketahui'}${author.unique_id ? ` (@${author.unique_id})` : ''}\n`
          caption += `⏱️ *Duration*: ${durationText}\n`
          caption += `📥 *Format*: ${selectedFormat.title}\n\n`
          caption += `📊 *Statistics*:\n`
-         caption += ` └  👁️ *Views*: ${formatCount(data.stats?.plays)}\n`
-         caption += ` └  ❤️ *Likes*: ${formatCount(data.stats?.likes)}\n`
-         caption += ` └  💬 *Comments*: ${formatCount(data.stats?.comments)}\n`
-         caption += ` └  🔁 *Shares*: ${formatCount(data.stats?.shares)}\n\n`
-         caption += `🎵 *Music*: ${data.music?.title || 'Tidak diketahui'}\n`
+         caption += ` └  👁️ *Views*: ${formatCount(data.play_count)}\n`
+         caption += ` └  ❤️ *Likes*: ${formatCount(data.digg_count)}\n`
+         caption += ` └  💬 *Comments*: ${formatCount(data.comment_count)}\n`
+         caption += ` └  🔁 *Shares*: ${formatCount(data.share_count)}\n\n`
+         caption += `🎵 *Music*: ${data.music_info?.title || 'Tidak diketahui'}\n`
          caption += `🔗 *Source*: ${sourceUrl}`
 
          const cleanTitle = String(data.title || 'tiktok_media').replace(/[^a-zA-Z0-9]+/g, '_').slice(0, 80)
 
-         const sizeInBytes = await func.getFileSize(selectedFormat.url)
-         const limit = 50 * 1024 * 1024 // 50 MB
-         const isOver = Number(sizeInBytes?.bytes) > limit
-         if (Number(sizeInBytes?.bytes) > 0 && sizeInBytes.size)
-            caption += `\n📦 *Size*: ${sizeInBytes.size}`
-         if (isOver)
-            caption += '\n\n_Berkas lebih dari 50 MB dikirim sebagai dokumen._'
-
-         // Unduhan langsung dan fallback dokumen tetap dipertahankan.
-         const sentMedia = await sock.sendMedia(
-            m.chat,
-            selectedFormat.url,
-            caption,
-            m,
-            {
-               fileName: `${cleanTitle}.${isNeedAudio ? 'mp3' : 'mp4'}`,
-               mimetype: isNeedAudio ? 'audio/mpeg' : 'video/mp4',
-               toStream: true,
-               document: isOver,
-               ...(isOver ? {} : (isNeedAudio ? { audio: true, ptt: command === 'ttvn' } : { type: 'video' }))
+         let sentMedia
+         let isOver = false
+         for (const [index, download] of downloads.entries()) {
+            let file = download.file
+            let mime = download.mime
+            let extension = download.ext
+            if (isNeedAudio) {
+               file = command === 'ttvn' ? await Func.toPTT(file) : await Func.toAudio(file)
+               owned.add(file)
+               mime = command === 'ttvn' ? 'audio/ogg; codecs=opus' : 'audio/mpeg'
+               extension = command === 'ttvn' ? 'ogg' : 'mp3'
             }
-         )
+            isOver = (await stat(file)).size > 50 * 1024 * 1024
+            const type = isOver ? 'document' : selectedFormat.type
+            sentMedia = await sock.sendMessage(m.chat, {
+               [type]: { url: file },
+               mimetype: mime,
+               fileName: `${cleanTitle}${downloads.length > 1 ? `_${index + 1}` : ''}.${extension}`,
+               ...(type !== 'audio' ? { caption: index === 0 ? caption : `${index + 1}/${downloads.length}` } : { ptt: command === 'ttvn' })
+            }, { quoted: m })
+         }
 
          await m.react('✅')
 
@@ -133,7 +172,7 @@ export default {
             id: `${prefix + format.command} ${sourceUrl}`
          }))
          if (buttons.length) {
-            // sendMedia tidak menampilkan caption pada audio/voice note biasa.
+            // Audio/voice note biasa tidak menampilkan caption.
             const text = (isNeedAudio && !isOver ? `${caption}\n\n` : '') +
                `✅ *${selectedFormat.title} terkirim${isOver ? ' sebagai dokumen' : ''}.*\n\n` +
                'Pilih format lain untuk tautan ini.\nJika tombol tidak muncul, ketik:\n' +
@@ -149,22 +188,25 @@ export default {
             }
             catch (error) {
                // Kegagalan menu opsional tidak membatalkan unduhan yang sudah terkirim.
-               console.error('[TikTok] Gagal mengirim pilihan format:', error)
+               reportError('TikTok format menu', error)
             }
          }
       }
       catch (error) {
-         console.error(error)
+         reportError('TikTok', error)
          await m.react('❌')
          const reason = ['TimeoutError', 'AbortError'].includes(error?.name)
             ? 'Layanan TikTok terlalu lama merespons. Coba lagi sebentar.'
-            : error?.message || 'Gagal mengunduh TikTok. Coba lagi sebentar.'
+            : 'Gagal mengunduh format TikTok ini. Tautan mungkin kedaluwarsa, unggahan tidak tersedia, atau format tidak didukung. Coba lagi sebentar.'
          const retryCommand = `${prefix + command} ${sourceUrl}`
          await sendActions(m, sock, {
             text: `❌ ${reason}\n\n🔄 Coba lagi:\n${retryCommand}`,
             buttons: [{ type: 'reply', displayText: '🔄 Coba Lagi', id: retryCommand }],
             quoted: m
          })
+      }
+      finally {
+         for (const file of owned) await unlink(file).catch(error => reportError('TikTok cleanup', error))
       }
    },
    limit: 1
