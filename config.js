@@ -101,10 +101,10 @@ Object.assign(globalThis, {
    // Batas maksimum pesan per chat di Baileys store.
    storeMaxMessagesPerChat: 50,
 
-   // Batas total pesan di Baileys store (semua chat).
+   // Batas total pesan di Baileys store, diterapkan langsung saat insert.
    storeMaxTotalMessages: 8_000,
 
-   // Batas total kontak yang di-cache di Baileys store.
+   // Batas total kontak yang di-cache, termasuk mutasi langsung contacts.set().
    storeMaxContacts: 4_000,
 
    // Call the garbage collector if exposed (ms)

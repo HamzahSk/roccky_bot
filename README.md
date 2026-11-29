@@ -28,6 +28,16 @@ files, and database snapshots private. The Docker image excludes `config.js`;
 mount it and the configured state paths when deploying. PM2 uses
 `ecosystem.config.cjs`; the manual runtime workflow starts the same `index.js`.
 
+Message and contact caches enforce the configured `storeMaxTotalMessages`,
+`storeMaxMessagesPerChat`, and `storeMaxContacts` as entries arrive. The oldest
+cached messages are evicted individually; live media payloads remain usable for
+retry and anti-delete within that cache window. Database writes use
+`dbFlushDebounce` to combine mutations, including mutations during an active save.
+Forced saves and shutdown drain the requested revisions. Existing snapshot
+formats and cloud pending-upload markers remain compatible. Restart the worker
+after updating source. See the memory/latency audit in [ARCHITECTURE.md](ARCHITECTURE.md)
+for measured synthetic results and their limits.
+
 ```text
 index.js / socket.js     supervised launcher / WhatsApp worker
 config.js                operator configuration
@@ -53,7 +63,7 @@ npm run check:plugins
 npm test
 # Additional Bun runtime verification:
 bun scripts/check-plugins.mjs
-bun test test/architecture.test.js test/media.test.js
+bun test test/architecture.test.js test/media.test.js test/persistence.test.js test/memory.test.js
 ```
 
 These checks load plugins without connecting to WhatsApp or calling providers.

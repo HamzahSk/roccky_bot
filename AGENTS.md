@@ -79,6 +79,11 @@ Runtime session keys, snapshots, `storage/`, and `temp/` are data, not source.
 - Mutating database records requires `db.requestWrite()`; use `store.requestWrite()`
   for direct store mutations. Plugin dispatch marks the database dirty in `finally`.
   Preserve atomic writes, pending markers, binary serialization, and close/flush.
+- Enforce store limits during insertion and restore, not only maintenance. Keep
+  the global message eviction index synchronized on replacement, deletion and
+  expiry. Normal flushes debounce changes arriving during a save; forced flushes
+  and shutdown must persist their requested revisions. Persist AFK quote keys and
+  message payloads, never socket-bound serialized message methods.
 
 ## Exact plugin contract
 
@@ -172,7 +177,7 @@ npm run check                   # syntax, literal import paths, declared depende
 npm run check:plugins            # offline full plugin loading; does not connect
 npm test                        # Node regression tests
 bun scripts/check-plugins.mjs    # execute registry validation under Bun itself
-bun test test/architecture.test.js test/media.test.js
+bun test test/architecture.test.js test/media.test.js test/persistence.test.js test/memory.test.js
 ```
 
 Configure `config.js` privately before running; do not commit operator secrets or

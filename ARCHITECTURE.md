@@ -71,9 +71,9 @@ the offline validator also rejects command collisions. Command and event executi
 now share one context and one permission table. Uncached quoted-message sender IDs
 are preserved, including LIDs, instead of becoming undefined.
 
-All original command/alias declaration lines were compared after renaming: every
-one is unchanged across all 146 active plugin files. Discovery currently yields
-217 handlers, 472 commands/aliases, and 34 passive events. No new commands were added.
+Existing command/alias declarations remain intact. Current offline discovery
+yields 124 plugin files, 195 handlers, 446 commands/aliases, and 25 passive events.
+No commands were added or removed by the memory/latency changes below.
 
 ## Dependencies and deployment
 
@@ -93,8 +93,10 @@ local database defaults and binary-message round trips, event deduplication and
 append storage, interactive reply parsing, quoted sender identity, listener dispatch,
 offline launcher/worker startup and shutdown, and local image/sticker/audio/probe processing.
 
-Validated with Node 22.12.0 (the minimum), Node 22.23.5, and Bun 1.4.4. Node runs all 11 tests; Bun runs 10 and
-skips the Node-specific loader-hook startup test. Both runtimes load all production
+The earlier migration was validated with Node 22.12.0 (the minimum), Node
+22.23.5, and Bun 1.4.4. The memory/latency audit uses Node 22.23.5 and Bun 1.4.4;
+Node runs all 23 tests and Bun runs 22, skipping the Node-specific loader-hook
+startup test. Both runtimes load all production
 plugins offline. Syntax/literal import/dependency checks, frozen-lockfile install,
 old-path searches, and diff whitespace checks are also available via the README
 commands. No standalone lint configuration existed in the runtime application;
@@ -107,3 +109,71 @@ and upstream availability can still cause individual commands to fail. The large
 `DOCS_BAILEYS.md` reference is unchanged; its upstream setup examples do not override
 ROCCKY's configuration or runtime requirements. Node 24 remains the recommended
 production runtime; the actual tested versions above are stated explicitly.
+
+## Memory and latency audit — November 29, 2026
+
+The checkout still contained ten capitalized source paths despite lowercase
+imports: eight modules directly under `lib/`, plus maintenance and scheduler
+under `lib/Components/`. On a case-sensitive filesystem these produced 95
+literal-import failures. The files now use the canonical lowercase paths already
+referenced by the worker, plugins, scripts and tests. No parallel implementation
+or compatibility shim was introduced.
+
+Changes target the existing runtime rather than reducing available commands:
+
+| Finding | Applied change |
+| --- | --- |
+| The global message cap was checked only during periodic maintenance; bursts across chats could exceed it until then. Pruning sorted chats and removed whole chat histories. | An insertion-order index enforces the existing global cap immediately, evicting individual oldest cached messages. Replacement, deletion, expiry and restore maintain the same index. Per-chat caps remain in place. |
+| Direct `contacts.set()` mutations could exceed the cap; the proxy also allocated a wrapper on every method lookup and returned the raw Map from `set()`. | Bound methods are reused, insertion enforces the existing contact cap, and chained `set()` calls stay behind the dirty-tracking proxy. |
+| A snapshot save loop could serialize/upload again immediately whenever a message changed data during disk/cloud I/O. | Normal flushes save one revision and debounce subsequent mutations. Explicit forced saves wait for their requested revision; shutdown drains outstanding changes. Errors remain dirty and retry later. Atomic replacement and cloud pending markers are retained. |
+| Snapshot reads decoded the same local JSON twice; decoding each Buffer created intermediate byte arrays and copies. | Decode local snapshots once and decode Buffers directly. Exact backing storage is still created for typed-array/ArrayBuffer/DataView round trips. |
+| AFK state stored the complete serialized message, including methods closing over its socket. | Store only the quote key and original message payload. AFK reasons, timestamps, quoted replies and media payloads are preserved. |
+| Prayer timers captured every participating group's full metadata for most of a day. | Timer closures retain only group IDs. |
+| The anti-spam Map never removed inactive users. | Lazily expire the three-second windows and cap tracked entries at 10,000, retaining the existing four-message threshold. |
+| Every presence type triggered identity lookup, and large updates created a waiting chain outside the message queue. | Only composing/recording updates, the states used by AFK logic, enter one queue task per event. |
+| The AI session provider used unbounded `fetch()` and logged entire responses. | Nonce and answer requests use the canonical bounded HTTP transport (`requestTimeout`, `maxDownloadBytes`). Safe error reports replace response dumps, and idle session timers do not keep the process alive. |
+
+The persistent database remains a whole JSON snapshot with users/groups/settings;
+the message store remains a separate bounded cache. This avoids an incompatible
+storage migration. Large user databases can still incur synchronous JSON encoding
+and parsing time, and the cache is bounded by count rather than total bytes. Media
+size, provider time, runtime allocator behavior and active commands still affect
+RSS. Cache eviction does not remove user accounts, groups, credentials or features.
+
+### Synthetic cache measurement
+
+One isolated Node 22.23.5 process per version, with `--expose-gc`, inserted 24,000
+messages into 1,000 chats (24 per chat). Each message had a distinct 8 KiB image
+thumbnail and a small media key. The configured limits were 50 messages/chat and
+8,000 messages total. Measurements below were taken after three GC/event-loop
+turns and before maintenance. The baseline used the original store implementation
+with import paths corrected so it could run; no WhatsApp or cloud was contacted.
+
+| Metric | Before | After |
+| --- | ---: | ---: |
+| Messages retained before maintenance | 24,000 | 8,000 |
+| Additional ArrayBuffer storage | 187.68 MiB | 62.57 MiB |
+| Additional JS heap | 11.83 MiB | 4.70 MiB |
+| Additional RSS | 208.85 MiB | 157.03 MiB |
+| Total insertion time | 122 ms | 151 ms |
+| One subsequent prune | 5.40 ms | 1.41 ms |
+
+Immediate eviction trades a small insertion cost for a bounded live cache and
+less maintenance work. These are single-run synthetic observations, not a claim
+of a fixed RAM reduction or response-time improvement for a live bot. RSS does
+not fall proportionally to retained buffers because runtimes can keep freed pages.
+
+### Audit verification
+
+Executed `bun install --frozen-lockfile`, `npm run check`, `npm run check:plugins`,
+`npm test`, `bun scripts/check-plugins.mjs`, and
+`bun test test/architecture.test.js test/media.test.js test/persistence.test.js test/memory.test.js`.
+The new tests cover insertion/restore caps, replacement/deletion/expiry, malformed
+store import protection, flush batching and shutdown races, forced saves during
+active writes, binary types and offsets, cloud pending-marker recovery using a
+fake cloud, AFK quote retention, presence batching, anti-spam windows and bounded
+AI transport using mocked responses. FFmpeg/ffprobe were installed in the test
+environment after the initial media check reported `ENOENT`; no npm dependency
+or lockfile change was required. Final source/path checks and `git diff --check`
+cover the renamed and newly added files. Live WhatsApp behavior, remote database
+availability and real AI/provider responses still require integration validation.
