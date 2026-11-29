@@ -1,4 +1,5 @@
-import { frame, medal } from '../../lib/Utilities.js'
+import { frame } from '../../lib/functions/utilities.js'
+import { medal } from '../../lib/functions/common.js'
 
 export default {
    command: 'totalchat',

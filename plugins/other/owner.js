@@ -1,4 +1,4 @@
-import { OWNER_VCARD } from '../../lib/Constants.js'
+import { OWNER_VCARD } from '../../lib/constants.js'
 
 export default {
    command: 'owner',

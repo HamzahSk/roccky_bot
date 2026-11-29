@@ -1,5 +1,6 @@
-import { reelsvideo } from '../../lib/Scraper.js'
-import { isURL, resizeImage } from '../../lib/Utilities.js'
+import { reelsvideo } from '../../lib/scrapers/reels.js'
+import { isURL } from '../../lib/functions/common.js'
+import { resizeImage } from '../../lib/functions/utilities.js'
 
 export default {
    command: 'instagram',

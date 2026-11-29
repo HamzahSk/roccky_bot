@@ -1,6 +1,7 @@
-import { faa, nexray } from '../../lib/Request.js'
-import { uguu } from '../../lib/Scraper.js'
-import { bratSticker, bratVideoSticker, fetchAsBuffer } from '../../lib/Utilities.js'
+import { faa, nexray } from '../../lib/request.js'
+import { uguu } from '../../lib/scrapers/uploader.js'
+import { bratSticker, fetchAsBuffer } from '../../lib/functions/utilities.js'
+import { bratVideoSticker } from '../../lib/functions/ffmpeg.js'
 import { unlink } from 'node:fs/promises'
 
 export default {

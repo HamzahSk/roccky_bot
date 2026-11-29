@@ -1,4 +1,5 @@
-import { frame, isURL, isWhatsAppURL } from '../../lib/Utilities.js'
+import { frame } from '../../lib/functions/utilities.js'
+import { isURL, isWhatsAppURL } from '../../lib/functions/common.js'
 
 export const handleWarning = async (m, {
    sock,

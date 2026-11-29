@@ -1,5 +1,5 @@
-import { nexray } from '../../lib/Request.js'
-import { shuffleArray } from '../../lib/Utilities.js'
+import { nexray } from '../../lib/request.js'
+import { shuffleArray } from '../../lib/functions/common.js'
 
 export default {
    command: 'pinimg',

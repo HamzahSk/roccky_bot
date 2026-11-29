@@ -1,5 +1,6 @@
-import { getStickerPack } from '../../lib/Scraper.js'
-import { createSticker, frame, shuffleArray } from '../../lib/Utilities.js'
+import { getStickerPack } from '../../lib/scrapers/search.js'
+import { createSticker, frame } from '../../lib/functions/utilities.js'
+import { shuffleArray } from '../../lib/functions/common.js'
 
 const CDN_URL = 'https://s3.getstickerpack.com/'
 

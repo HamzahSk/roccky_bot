@@ -1,7 +1,9 @@
 import { delay, isPnUser } from 'baileys'
 
-import { FAKE_QUOTE } from '../../lib/Constants.js'
-import { fetchAsBuffer, frame, greeting, isMimeWebP, randomHex } from '../../lib/Utilities.js'
+import { FAKE_QUOTE } from '../../lib/constants.js'
+import { fetchAsBuffer, frame } from '../../lib/functions/utilities.js'
+import { greeting } from '../../lib/functions/date-time.js'
+import { isMimeWebP, randomHex } from '../../lib/functions/common.js'
 
 const DEFAULT_BROADCAST_COOLDOWN = 10000
 

@@ -1,4 +1,4 @@
-import { randomHex } from '#utils'
+import { randomHex } from '../../lib/functions/common.js'
 
 export default {
    command: 'sfileupl',
@@ -8,8 +8,7 @@ export default {
       command,
       text,
       func,
-      scrap,
-      utils
+      scrap
    }) {
       try {
          const q = m.quoted?.url ? m.quoted : m
@@ -32,7 +31,7 @@ export default {
          if (result.status === 'success') {
             await m.react('✅')
             const print = func.frame('TO URL (Sfile.co)', [result.share_url], '💾')
-            await m.reply(utils.isURL(result.share_url) ? print : result.share_url)
+            await m.reply(func.isURL(result.share_url) ? print : result.share_url)
          } else if (result.chunk_received) {
             await m.react('✅')
             await m.reply('✅ Upload successful (chunk received)\n⚠️ Please wait for processing...')

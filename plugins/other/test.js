@@ -1,7 +1,9 @@
 import { hostname, cpus, totalmem, freemem, platform, arch, release, uptime } from 'os'
 
-import { SECOND } from '../../lib/Constants.js'
-import { fetchThumbnail, formatNumber, formatSize, formatTime, frame, getDiskStats, greeting, toTime } from '../../lib/Utilities.js'
+import { SECOND } from '../../lib/constants.js'
+import { fetchThumbnail, frame, getDiskStats } from '../../lib/functions/utilities.js'
+import { formatNumber, formatSize, toTime } from '../../lib/functions/common.js'
+import { formatTime, greeting } from '../../lib/functions/date-time.js'
 
 const getPingEmojis = (ms) => {
    if (ms < 30) return '🚀'

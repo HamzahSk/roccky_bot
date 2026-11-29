@@ -1,4 +1,4 @@
-import { isMimeAudio, isMimeVideo } from '../../lib/Utilities.js'
+import { isMimeAudio, isMimeVideo } from '../../lib/functions/common.js'
 
 export default {
    command: ['toaudio', 'tovn'],

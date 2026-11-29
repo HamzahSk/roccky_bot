@@ -1,4 +1,5 @@
-import { bratSticker, bratVideoSticker } from '../../lib/Utilities.js'
+import { bratSticker } from '../../lib/functions/utilities.js'
+import { bratVideoSticker } from '../../lib/functions/ffmpeg.js'
 
 export default {
    command: ['brat', 'bratvid'],

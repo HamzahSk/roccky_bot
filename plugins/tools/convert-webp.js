@@ -1,4 +1,5 @@
-import { isMimeWebP, stickerToImage, stickerToVideo } from '../../lib/Utilities.js'
+import { isMimeWebP } from '../../lib/functions/common.js'
+import { stickerToImage, stickerToVideo } from '../../lib/functions/ffmpeg.js'
 
 export default {
    command: ['toimage', 'tovideo'],

@@ -1,4 +1,4 @@
-import { isMimeAudio, randomHex } from '../../lib/Utilities.js'
+import { isMimeAudio, randomHex } from '../../lib/functions/common.js'
 
 export default {
    command: 'upsw',

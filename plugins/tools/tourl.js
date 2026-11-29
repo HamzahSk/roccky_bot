@@ -1,5 +1,5 @@
-import { catbox, uguu, quax } from '../../lib/Scraper.js'
-import { frame } from '../../lib/Utilities.js'
+import { catbox, uguu, quax } from '../../lib/scrapers/uploader.js'
+import { frame } from '../../lib/functions/utilities.js'
 
 export default {
    command: 'tourl',

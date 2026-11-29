@@ -1,5 +1,5 @@
-import { nekolabs } from '../../lib/Request.js'
-import { resizeImage } from '../../lib/Utilities.js'
+import { nekolabs } from '../../lib/request.js'
+import { resizeImage } from '../../lib/functions/utilities.js'
 
 export default {
    command: ['animagine', 'cartoony', 'dreamshaper', 'newreality'],

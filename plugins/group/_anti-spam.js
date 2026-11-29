@@ -1,4 +1,4 @@
-import AntiSpam from '../../lib/Components/AntiSpam.js'
+import AntiSpam from '../../lib/components/anti-spam.js'
 
 import { handleWarning } from './_anti-link.js'
 

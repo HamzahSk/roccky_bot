@@ -1,6 +1,6 @@
-import { faa, nexray } from '../../lib/Request.js'
-import { uguu } from '../../lib/Scraper.js'
-import { isMimeImage, isMimeVideo } from '../../lib/Utilities.js'
+import { faa, nexray } from '../../lib/request.js'
+import { uguu } from '../../lib/scrapers/uploader.js'
+import { isMimeImage, isMimeVideo } from '../../lib/functions/common.js'
 
 export default {
    command: 'hd',

@@ -1,0 +1,25 @@
+Codex recovery result: success
+Attempts used: 1/5
+Resume turns: 0
+Session ID: 01a2252b-667b-7aa2-b40d-33ffe0b6da7b
+Last status: completed
+
+Final Codex response:
+Completed the refactor and added [AGENTS.md](/home/runner/work/roccky_bot/roccky_bot/AGENTS.md). The full audit and migration details are in [ARCHITECTURE.md](/home/runner/work/roccky_bot/roccky_bot/ARCHITECTURE.md).
+
+- **Structure:** kept `lib/` as the implementation root; standardized filenames and `functions/`, `scrapers/`, and `components/`. Renamed plugin directories containing spaces.
+- **Cleanup:** removed helper shims, duplicate chatbot code, unused Gemini/session-backup implementations, the separate reference bot, and duplicate PM2 configuration.
+- **Startup:** removed references to the absent AI server and restored missing common utilities.
+- **Plugins:** added metadata validation, shared permission checks and execution context, reload recovery, and corrected quoted-message identities. All original command/alias declarations remain unchanged.
+- **Dependencies:** removed `hono`, `@hono/node-server`, `awesome-phonenumber`, and `chalk`; pinned Baileys to 1.4.7 and generated `bun.lock`.
+- **Documentation:** updated README; AGENTS.md now documents actual architecture, plugin contracts, safeguards, and testing. `DOCS_BAILEYS.md` remains unchanged.
+
+Validation passed:
+
+- Syntax/import checks across 200 files.
+- All 146 plugins loaded: 217 handlers and 472 commands/aliases.
+- All 11 tests on Node 22.12.0 and 22.23.5.
+- Bun 1.4.4: 10 passed, one Node-specific startup test skipped.
+- Local media processing, frozen installation, dependency checks, and diff review.
+
+Live WhatsApp authentication, remote databases, and third-party provider responses remain unverified.

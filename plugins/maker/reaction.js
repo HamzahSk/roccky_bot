@@ -1,5 +1,5 @@
-import { REACTION_TEXTS } from '../../lib/Constants.js'
-import { request } from '../../lib/Request.js'
+import { REACTION_TEXTS } from '../../lib/constants.js'
+import { request } from '../../lib/request.js'
 
 export default {
    command: Object.keys(REACTION_TEXTS),

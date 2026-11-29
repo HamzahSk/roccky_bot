@@ -1,5 +1,5 @@
-import { nexray } from '../../lib/Request.js'
-import { isURL } from '../../lib/Utilities.js'
+import { nexray } from '../../lib/request.js'
+import { isURL } from '../../lib/functions/common.js'
 
 export default {
    command: 'twitter',

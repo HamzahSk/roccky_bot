@@ -1,6 +1,6 @@
-import { deline } from '../../lib/Request.js'
-import { uguu } from '../../lib/Scraper.js'
-import { fetchAsBuffer } from '../../lib/Utilities.js'
+import { deline } from '../../lib/request.js'
+import { uguu } from '../../lib/scrapers/uploader.js'
+import { fetchAsBuffer } from '../../lib/functions/utilities.js'
 
 export default {
    command: 'fakeytcomment',

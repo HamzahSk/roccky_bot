@@ -1,8 +1,9 @@
 import { isJidNewsletter } from 'baileys'
 import ytsearch from 'yt-search'
 
-import { nexray } from '../../lib/Request.js'
-import { frame, formatNumber } from '../../lib/Utilities.js'
+import { nexray } from '../../lib/request.js'
+import { frame } from '../../lib/functions/utilities.js'
+import { formatNumber } from '../../lib/functions/common.js'
 
 export default {
    command: 'ytsearch',

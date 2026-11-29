@@ -1,5 +1,6 @@
 
-import { fetchThumbnail, frame, greeting } from '../../lib/Utilities.js'
+import { fetchThumbnail, frame } from '../../lib/functions/utilities.js'
+import { greeting } from '../../lib/functions/date-time.js'
 
 export default {
    command: ['credits', 'script', 'thanksto'],

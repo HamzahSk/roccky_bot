@@ -1,6 +1,7 @@
 import { delay } from 'baileys'
 
-import { frame, isEmptyObject, toTime } from '../../lib/Utilities.js'
+import { frame } from '../../lib/functions/utilities.js'
+import { isEmptyObject, toTime } from '../../lib/functions/common.js'
 
 const notifySender = async (m, {
    sock,

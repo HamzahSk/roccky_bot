@@ -1,5 +1,7 @@
-import { zenzxz } from '../../lib/Request.js'
-import { fetchAsBuffer, formatNumber, formatTime, frame } from '../../lib/Utilities.js'
+import { zenzxz } from '../../lib/request.js'
+import { fetchAsBuffer, frame } from '../../lib/functions/utilities.js'
+import { formatNumber } from '../../lib/functions/common.js'
+import { formatTime } from '../../lib/functions/date-time.js'
 
 export default {
    command: ['dcstalk', 'ffstalk', 'igstalk', 'robloxstalk', 'ttstalk'],

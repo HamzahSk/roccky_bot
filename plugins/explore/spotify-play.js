@@ -1,7 +1,8 @@
 import { isJidNewsletter } from 'baileys'
 
-import { zenzxz } from '../../lib/Request.js'
-import { fetchAsBuffer, frame, toTime } from '../../lib/Utilities.js'
+import { zenzxz } from '../../lib/request.js'
+import { fetchAsBuffer, frame } from '../../lib/functions/utilities.js'
+import { toTime } from '../../lib/functions/common.js'
 
 export default {
    command: 'spotplay',

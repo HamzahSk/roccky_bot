@@ -1,8 +1,8 @@
 import fs from 'fs';
 import path from 'path';
 import * as cheerio from 'cheerio';
-import { catbox, uguu, quax } from '../../lib/Scraper.js';
-import { isMimeImage, isMimeVideo } from '../../lib/Utilities.js';
+import { catbox, uguu, quax } from '../../lib/scrapers/uploader.js';
+import { isMimeImage, isMimeVideo } from '../../lib/functions/common.js';
 import gtts from 'gtts';
 import QRCode from 'qrcode';
 import axios from 'axios';
@@ -349,7 +349,7 @@ function parseAction(text = '') {
 }
 
 // Formatting Markdown AI ditangani oleh helper terpusat:
-// Func.formatMarkdown / func.formatMarkdown (lib/Function/markdown.js).
+// Func.formatMarkdown / func.formatMarkdown (lib/functions/markdown.js).
 
 // ======================================================
 // 5. MAIN EXPORT (Integrasi Scrap AIFreeSession)

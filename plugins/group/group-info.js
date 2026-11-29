@@ -1,4 +1,6 @@
-import { fetchAsBuffer, frame, greeting, toTime } from '../../lib/Utilities.js'
+import { fetchAsBuffer, frame } from '../../lib/functions/utilities.js'
+import { greeting } from '../../lib/functions/date-time.js'
+import { toTime } from '../../lib/functions/common.js'
 
 export default {
    command: 'gcinfo',

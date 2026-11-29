@@ -1,5 +1,5 @@
-import { extractNumber } from '../../lib/Serialize.js'
-import { frame } from '../../lib/Utilities.js'
+import { extractNumber } from '../../lib/serialize.js'
+import { frame } from '../../lib/functions/utilities.js'
 
 export default {
    command: 'cekwa',

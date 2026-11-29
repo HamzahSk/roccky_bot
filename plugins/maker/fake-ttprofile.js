@@ -1,6 +1,7 @@
-import { zenzxz } from '../../lib/Request.js'
-import { uguu } from '../../lib/Scraper.js'
-import { fetchAsBuffer, randomInteger } from '../../lib/Utilities.js'
+import { zenzxz } from '../../lib/request.js'
+import { uguu } from '../../lib/scrapers/uploader.js'
+import { fetchAsBuffer } from '../../lib/functions/utilities.js'
+import { randomInteger } from '../../lib/functions/common.js'
 
 export default {
    command: 'fakettprofile',

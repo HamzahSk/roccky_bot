@@ -1,5 +1,5 @@
-import { toArray } from '../../lib/Utilities.js'
-import { ModuleCache } from '../../lib/Watcher.js'
+import { toArray } from '../../lib/functions/common.js'
+import { ModuleCache } from '../../lib/plugins.js'
 
 const INNER_TEXT = 'There\'s affordable price\'s!'
 

@@ -1,5 +1,6 @@
 import { unlink } from 'node:fs/promises'
-import { isMimeAudio, isMimeGif, isMimeImage, isMimeVideo, isMimeWebP, persistToFile, validateStickerMedia } from '../../lib/Utilities.js'
+import { isMimeAudio, isMimeGif, isMimeImage, isMimeVideo, isMimeWebP } from '../../lib/functions/common.js'
+import { persistToFile, validateStickerMedia } from '../../lib/functions/utilities.js'
 
 const mimeOf = media => media?.msg?.mimetype || media?.mimetype || ''
 const isVisual = media => {

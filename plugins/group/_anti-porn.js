@@ -1,6 +1,7 @@
-import { isMimeImage, isMimeVideo, isMimeWebP, persistToFile, resizeImage } from '../../lib/Utilities.js'
+import { isMimeImage, isMimeVideo, isMimeWebP } from '../../lib/functions/common.js'
+import { persistToFile, resizeImage } from '../../lib/functions/utilities.js'
 
-import SightEngine from '../../lib/Components/SightEngine.js'
+import SightEngine from '../../lib/components/sight-engine.js'
 
 import { handleWarning } from './_anti-link.js'
 

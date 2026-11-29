@@ -1,6 +1,6 @@
 import { isLidUser } from 'baileys'
 
-import { extractNumber } from '../../lib/Serialize.js'
+import { extractNumber } from '../../lib/serialize.js'
 
 export default {
    command: 'getpp',

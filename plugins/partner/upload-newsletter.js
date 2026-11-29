@@ -1,8 +1,9 @@
 import { isJidNewsletter } from 'baileys'
 import ytsearch from 'yt-search'
 
-import { nexray } from '../../lib/Request.js'
-import { fetchAsBuffer, formatNumber, frame, isMimeAudio, isMimeWebP } from '../../lib/Utilities.js'
+import { nexray } from '../../lib/request.js'
+import { fetchAsBuffer, frame } from '../../lib/functions/utilities.js'
+import { formatNumber, isMimeAudio, isMimeWebP } from '../../lib/functions/common.js'
 
 import { isMeNewsletterAdmin } from '../owner/manage-newsletter.js'
 

@@ -1,6 +1,7 @@
-import { nexray } from '../../lib/Request.js'
-import { uguu } from '../../lib/Scraper.js'
-import { isMimeImage, resizeImage } from '../../lib/Utilities.js'
+import { nexray } from '../../lib/request.js'
+import { uguu } from '../../lib/scrapers/uploader.js'
+import { isMimeImage } from '../../lib/functions/common.js'
+import { resizeImage } from '../../lib/functions/utilities.js'
 
 export default {
    command: 'wasted',

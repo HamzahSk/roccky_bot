@@ -1,0 +1,189 @@
+# Working on ROCCKY BOT
+
+## Project and runtime
+
+ROCCKY BOT is an ESM WhatsApp bot using the pinned `baileys` alias
+(`@rexxhayanasi/elaina-baileys@1.4.7`). It provides moderation, downloaders,
+media/sticker tools, quizzes, and AI/chatbot plugins. Node.js >=22.12 is required;
+Node 24 LTS is recommended. Bun >=1.4.4 is supported; use Bun 1.4.4 for the lockfile.
+FFmpeg and ffprobe are external executables, not npm packages.
+
+Run from the repository root. `index.js` supervises one `socket.js` worker using
+the current runtime. The worker loads configuration and helper namespaces, opens
+persistence, validates plugins, then creates the Baileys socket and maintenance
+services. There is no bundled HTTP AI server, coding-agent service, or `src/` tree.
+
+## Layout and ownership
+
+```text
+index.js / socket.js       launcher / WhatsApp worker
+config.js                  operator configuration and global defaults
+lib/
+  plugins.js               discovery, metadata validation, command/event indexes
+  listener.js              permissions, command/event dispatch, user/group state
+  serialize.js             normalized messages, quoted messages, command parsing
+  socket-client.js         send/download helpers added to a Baileys socket
+  event.js                 Baileys subscriptions, deduplication, bounded chat queue
+  connection-manager.js    reconnect policy and socket disposal
+  supervisor.js            worker restart and shutdown policy
+  database.js              user/group/settings database and bounded message store
+  persistence.js           serialization, atomic writes, coalesced flushes
+  snapshot-file.js          local snapshots and pending cloud-upload markers
+  cloud-database.js         lazy MongoDB/PostgreSQL connection and retry cooldown
+  http.js / request.js      bounded HTTP transport / external API helpers
+  runtime.js               safe error reporting and keyed task queue
+  constants.js             schemas, protocol constants, menu metadata, media args
+  directory-loader.js      helper discovery and optional development watchers
+  media-process.js         bounded, timed external process runner
+  functions/               named ESM helpers, assembled into #func's Func namespace
+  scrapers/                external provider implementations, assembled into #scrap
+  components/              scheduler, maintenance, quizzes, reminders, moderation
+plugins/                   bot commands and passive events, grouped by responsibility
+media/{Image,Audio,Text}/   bundled assets and quiz datasets (case-sensitive paths)
+scripts/                   offline source and plugin validation
+test/                      automated architecture/regression tests
+.github/workflows/         validation, manual runtime, and existing agent automation
+```
+
+Plugin categories are `admin-tools`, `ai`, `download`, `explore`, `group`, `maker`,
+`other`, `owner`, `partner`, `tools`, and `user-info`. Display metadata may use
+spaces (`admin tools`, `user info`, `sound effect`); do not rename command/category
+strings just to match paths. `plugins/menu.js` and `plugins/_quiz-registry.js` are also plugins.
+
+Use `lib/` for shared runtime code; do not add a parallel `src/` implementation.
+Put general helpers in `functions/common.js`, media helpers in the existing media
+modules, provider code in `scrapers/`, and feature-specific logic in its plugin.
+Runtime session keys, snapshots, `storage/`, and `temp/` are data, not source.
+
+## Coding conventions
+
+- Use ESM `import`/`export` with explicit `.js` extensions for relative imports.
+  `.cjs` is reserved for the PM2 configuration. Use `node:` for new builtin imports.
+- Use lowercase kebab-case source filenames/directories, camelCase functions and
+  variables, PascalCase classes, and UPPER_SNAKE_CASE constants. Keep established
+  public command names and namespace exports intact.
+- Prefer named helper exports from their canonical module. The worker loads
+  `#func` and `#scrap` once before executing plugins. Helper indexes aggregate named
+  exports; do not mutate namespaces to register new helpers. Some existing helpers
+  call other `Func` helpers and therefore require namespace initialization.
+- Configuration installs globals. Import it before dynamically importing modules
+  that evaluate configuration-dependent constants; do not import the worker as a
+  library, because importing it starts authentication and network activity.
+- Await work at asynchronous boundaries. Use `reportError(scope, error)` from
+  `lib/runtime.js` for unexpected errors; avoid printing request objects, headers,
+  API keys, credentials, or complete error objects. `error-handler.js` installs
+  fatal shutdown handlers and filters sensitive libsignal diagnostics.
+- Let the listener report unexpected plugin failures. Catch errors locally when
+  implementing a real fallback or a useful user validation message; do not hide
+  broken imports or replace functionality with a successful placeholder.
+- Mutating database records requires `db.requestWrite()`; use `store.requestWrite()`
+  for direct store mutations. Plugin dispatch marks the database dirty in `finally`.
+  Preserve atomic writes, pending markers, binary serialization, and close/flush.
+
+## Exact plugin contract
+
+```js
+export default {
+   command: ['example'],
+   hidden: ['examplealias'],
+   category: 'tools',
+   async run(m, { sock, text, Func }) {
+      if (!text) return m.reply('Provide some text.')
+      await sock.sendText(m.chat, Func.toTitleCase(text), m)
+   }
+}
+```
+
+`command` and `hidden` accept a nonempty string or array of nonempty strings.
+Names are trimmed and lowercased; embedded whitespace is rejected. Use `command`
+for visible names and `hidden` for aliases omitted from menus. Omit `hidden` when
+unused. `category` is an optional nonempty string; include it for visible commands.
+A passive event has the same object shape with `run` and no `command` or `hidden`.
+A default array of these objects is supported for tightly related handlers (quizzes).
+Do not introduce handler functions with attached properties or another registry.
+
+`lib/plugins.js` recursively loads **every `.js` file**, including `_`-prefixed
+files, in sorted order. Keep helper-only modules outside `plugins/`, or use named
+exports alongside a valid default plugin as the moderation plugins already do.
+No unrelated module needs editing to add a plugin. All metadata is validated before
+a file replaces its registered handlers. Import/validation failure retains the
+previous working file during reload; any initial load failure aborts worker startup.
+Duplicate commands warn and keep the first registration; validation must expose
+collisions rather than treating that fallback as permission to add duplicates.
+
+Permission flags are booleans: `owner`, `partner`, `premium`, `group`, `private`,
+`admin`, `botAdmin`. Enforcement is centralized in `listener.js`: commands receive
+a denial reply; passive events are skipped. Owner includes messages sent by the
+bot account and the configured owner number; partner includes owner; premium
+includes partner. Keep this existing trust model. Never rely on the plugin folder
+name for authorization. Add `owner: true` to privileged operations.
+
+`limit` and `energy` accept booleans or finite nonnegative numbers; `true` costs 1.
+Partners bypass costs. Optional `onConnect(sock)` and `onDisconnect(sock)` hooks
+must be functions; release plugin-owned timers/resources on disconnect.
+
+`m` comes from `serialize.js`: chat/sender IDs, type/body, command/text/args,
+mentions, group/private flags, `reply`, `react`, `download`, and optional `quoted`.
+Use `m.quoted || m` (or require quoted media when the operation needs it), check
+its MIME/type, and await its download method. Preserve LID identities; never invent
+a phone JID by changing a suffix. Quote with the normalized message/key helpers.
+
+The shared command/event context contains `sock`, `db`, `store`, `user`, `group`,
+`setting`, `body`, `groupMetadata`, permission flags, `isPrefix` (the prefix string),
+`command`, `text`, `args`, `Func`, `Scrap`, and the existing lowercase `func`/`scrap`
+aliases. It also provides interactive send helpers. Use `Func`/`Scrap` for new code;
+there is no separate `Utils` namespace. Group state can be absent in private chats.
+Passive events run only when no command was matched, after suggestion handling.
+
+Production code changes require a worker restart. `global.hotReload = true` is an
+optional development mode; ESM reloads retain modules in memory and do not reload
+all transitive dependencies. Owner plugin file edits also require restart when
+watching is disabled. Do not enable production watching to work around architecture.
+
+## Required architecture safeguards
+
+1. Inspect the existing implementation and its callers before creating another.
+2. Reuse canonical utilities rather than copying implementations.
+3. Create directories only for a clear architectural responsibility.
+4. Keep simple, closely related code together; avoid unnecessary module splitting.
+5. Update all imports, aliases, dynamic discovery, assets, scripts, tests, workflows,
+   and documentation when moving or renaming files.
+6. Verify runtime and dynamic usage before deleting anything; preserve commands.
+7. Justify dependencies and update `package.json` and `bun.lock` together. Baileys
+   dynamically imports `sharp` and `fluent-ffmpeg`; lack of a local import is not
+   evidence they are unused. Pin changes to Baileys deliberately.
+8. Make targeted edits instead of rewriting whole modules for a small change.
+9. Do not create alternative loaders, dispatchers, database layers, or helper shims
+   without a demonstrated need.
+10. Synchronize README, this guide, and ARCHITECTURE.md with architecture changes.
+
+Never prune authentication keys by age, delete a session during reconnect, or run
+multiple workers against one session/database. Preserve serialized credential
+writes, socket disposal, bounded queues, caches, media limits, and shutdown drains.
+
+## Development and validation
+
+```sh
+bun install --frozen-lockfile
+npm run start:node               # Node production launcher
+bun start                       # Bun production launcher
+npm run dev                     # Bun watch mode; development only
+npm run check                   # syntax, literal import paths, declared dependencies
+npm run check:plugins            # offline full plugin loading; does not connect
+npm test                        # Node regression tests
+bun scripts/check-plugins.mjs    # execute registry validation under Bun itself
+bun test test/architecture.test.js test/media.test.js
+```
+
+Configure `config.js` privately before running; do not commit operator secrets or
+state. FFmpeg/ffprobe must be on PATH for media integration tests. Tests use local
+temporary state and fake sockets. The startup test runs the real launcher and worker with a fake Baileys transport;
+it is skipped on Bun because it uses Node module-loader hooks. No standalone
+ESLint configuration is installed: use `check`, not an invented lint command.
+
+Before finishing, run the relevant commands above, check new aliases/permissions,
+search for old paths, check frozen-lockfile consistency, and review `git diff
+--check` plus the full diff (including new files). Preserve all existing aliases.
+Report exactly what ran. Offline success does not verify live WhatsApp pairing,
+remote database services, downloader sites, or AI provider responses. See
+`DOCS_BAILEYS.md` for the upstream protocol reference, not project setup commands.

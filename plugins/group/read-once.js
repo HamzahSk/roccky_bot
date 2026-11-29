@@ -1,4 +1,4 @@
-import { isMimeWebP, isMimeAudio } from '../../lib/Utilities.js'
+import { isMimeWebP, isMimeAudio } from '../../lib/functions/common.js'
 
 export default {
    command: 'rvo',

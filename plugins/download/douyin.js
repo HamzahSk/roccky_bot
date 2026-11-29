@@ -1,6 +1,6 @@
 import { isJidNewsletter } from 'baileys'
 
-import { nexray } from '../../lib/Request.js'
+import { nexray } from '../../lib/request.js'
 
 export default {
    command: ['douyin', 'doump3', 'douvn'],

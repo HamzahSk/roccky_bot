@@ -1,5 +1,7 @@
-import { NEWSLETTER_URL_REGEX } from '../../lib/Constants.js'
-import { fetchAsBuffer, formatNumber, frame, greeting } from '../../lib/Utilities.js'
+import { NEWSLETTER_URL_REGEX } from '../../lib/constants.js'
+import { fetchAsBuffer, frame } from '../../lib/functions/utilities.js'
+import { formatNumber } from '../../lib/functions/common.js'
+import { greeting } from '../../lib/functions/date-time.js'
 
 export default {
    command: 'channelid',

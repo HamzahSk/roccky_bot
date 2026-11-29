@@ -1,4 +1,4 @@
-import { nekolabs } from '../../lib/Request.js'
+import { nekolabs } from '../../lib/request.js'
 
 export default {
    command: 'pin',

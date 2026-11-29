@@ -1,4 +1,4 @@
-import { parseCommand } from '../../lib/Serialize.js'
+import { parseCommand } from '../../lib/serialize.js'
 
 export default {
    command: ['+cmdstic', '-cmdstic'],

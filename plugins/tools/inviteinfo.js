@@ -1,4 +1,4 @@
-import { frame } from '../../lib/Utilities.js'
+import { frame } from '../../lib/functions/utilities.js'
 
 const CHAT_WHATSAPP_URL = 'https://chat.whatsapp.com/'
 

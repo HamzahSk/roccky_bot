@@ -1,5 +1,6 @@
-import { DAY, FAKE_QUOTE } from '../../lib/Constants.js'
-import { formatTime, frame } from '../../lib/Utilities.js'
+import { DAY, FAKE_QUOTE } from '../../lib/constants.js'
+import { formatTime } from '../../lib/functions/date-time.js'
+import { frame } from '../../lib/functions/utilities.js'
 
 const ID_EXTRACT_REGEX = /(?<=\*ID\*: )[\d-]+@g\.us/g
 

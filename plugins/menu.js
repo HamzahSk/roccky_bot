@@ -1,7 +1,7 @@
-import { CATEGORY_DESCRIPTIONS, CATEGORY_EMOJIS, FAKE_QUOTE, POPULAR_CATEGORIES } from '../lib/Constants.js'
+import { CATEGORY_DESCRIPTIONS, CATEGORY_EMOJIS, FAKE_QUOTE, POPULAR_CATEGORIES } from '../lib/constants.js'
 
 import { Func } from '#func'
-import { CommandIndex, ModuleCache, registryRevision } from '../lib/Watcher.js'
+import { CommandIndex, ModuleCache, registryRevision } from '../lib/plugins.js'
 
 const HIGHLIGHT_LABEL = { highlight_label: 'Most Used' }
 

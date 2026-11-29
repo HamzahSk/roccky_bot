@@ -6,9 +6,10 @@ import { createWriteStream, createReadStream } from 'fs'
 import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'fs/promises'
 import { basename, dirname, join, relative, resolve } from 'path'
 
-import { AVAILABLE_MODELS } from '../../lib/Constants.js'
-import { createFileName, isMimeAudio, isMimeImage, persistToFile, resizeImage, toArray } from '../../lib/Utilities.js'
-import { ModuleCache } from '../../lib/Watcher.js'
+import { AVAILABLE_MODELS } from '../../lib/constants.js'
+import { createFileName, toArray, isMimeAudio, isMimeImage } from '../../lib/functions/common.js'
+import { persistToFile, resizeImage } from '../../lib/functions/utilities.js'
+import { ModuleCache } from '../../lib/plugins.js'
 
 const TOP_PATH = 'roccky_bot-main/'
 
@@ -66,7 +67,7 @@ const PRETTY_SETTING_MAPS = {
    typingpresence: 'Typing Presence'
 }
 
-const ExcludeForWrap = new Set(['auth', global.authFolder, 'storage', 'logs', 'config.js', 'AI-SEERVER','.git', '.github', '.gitignore', 'node_modules', 'package-lock.json', 'session', 'yarn.lock', databaseFilename, storeFilename, temporaryFolder])
+const ExcludeForWrap = new Set(['auth', global.authFolder, 'storage', 'logs', 'config.js', '.git', '.github', '.gitignore', 'node_modules', 'package-lock.json', 'session', 'yarn.lock', databaseFilename, storeFilename, temporaryFolder])
 const ExcludeForUnzip = new Set(['.git', '.github', '.gitignore', 'broadcast.jpg', 'mosque.jpg', 'profile.jpg', 'thumbnail.jpg'])
 const EvaluateCharacters = new Set(['=>', '~>', '>', '$', '%'])
 

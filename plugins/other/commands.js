@@ -1,6 +1,7 @@
-import { CATEGORY_EMOJIS } from '../../lib/Constants.js'
-import { frame, toArray, toTitleCase } from '../../lib/Utilities.js'
-import { ModuleCache } from '../../lib/Watcher.js'
+import { CATEGORY_EMOJIS } from '../../lib/constants.js'
+import { frame } from '../../lib/functions/utilities.js'
+import { toArray, toTitleCase } from '../../lib/functions/common.js'
+import { ModuleCache } from '../../lib/plugins.js'
 
 export default {
    command: 'commands',

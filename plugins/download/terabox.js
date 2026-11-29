@@ -1,6 +1,8 @@
-import { SECOND } from '../../lib/Constants.js'
-import { zenzxz } from '../../lib/Request.js'
-import { formatTime, frame, isURL } from '../../lib/Utilities.js'
+import { SECOND } from '../../lib/constants.js'
+import { zenzxz } from '../../lib/request.js'
+import { formatTime } from '../../lib/functions/date-time.js'
+import { frame } from '../../lib/functions/utilities.js'
+import { isURL } from '../../lib/functions/common.js'
 
 export default {
    command: 'terabox',

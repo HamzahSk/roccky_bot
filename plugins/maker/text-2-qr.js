@@ -1,4 +1,4 @@
-import { faa } from '../../lib/Request.js'
+import { faa } from '../../lib/request.js'
 
 export default {
    command: 'text2qr',

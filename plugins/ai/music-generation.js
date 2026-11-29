@@ -1,7 +1,7 @@
 import { isJidNewsletter } from 'baileys'
 
-import { zenzxz } from '../../lib/Request.js'
-import { fetchAsBuffer } from '../../lib/Utilities.js'
+import { zenzxz } from '../../lib/request.js'
+import { fetchAsBuffer } from '../../lib/functions/utilities.js'
 
 export default {
    command: 'suno',

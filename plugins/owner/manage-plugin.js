@@ -1,7 +1,9 @@
 import { readdir, readFile, stat, unlink, writeFile } from 'fs/promises'
 import { join } from 'path'
 
-import { formatSize, formatTime, frame } from '../../lib/Utilities.js'
+import { formatSize } from '../../lib/functions/common.js'
+import { formatTime } from '../../lib/functions/date-time.js'
+import { frame } from '../../lib/functions/utilities.js'
 
 const getAllPluginsPath = async () => {
    const result = []

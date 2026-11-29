@@ -1,7 +1,8 @@
-import { URL_EXTRACT_REGEX } from '../../lib/Constants.js'
-import { nekolabs, nexray, zenzxz } from '../../lib/Request.js'
-import { reelsvideo, tikwm } from '../../lib/Scraper.js'
-import { isURL, resizeImage } from '../../lib/Utilities.js'
+import { URL_EXTRACT_REGEX } from '../../lib/constants.js'
+import { nekolabs, nexray, zenzxz } from '../../lib/request.js'
+import { reelsvideo, tikwm } from '../../lib/scrapers/reels.js'
+import { isURL } from '../../lib/functions/common.js'
+import { resizeImage } from '../../lib/functions/utilities.js'
 
 export default {
    async run(m, {

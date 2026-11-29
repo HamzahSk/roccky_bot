@@ -1,4 +1,4 @@
-import { isMimeImage, isMimeVideo, isMimeWebP } from '../../lib/Utilities.js'
+import { isMimeImage, isMimeVideo, isMimeWebP } from '../../lib/functions/common.js'
 
 export default {
    command: 'swm',

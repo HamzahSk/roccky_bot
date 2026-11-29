@@ -1,4 +1,4 @@
-import DefineQuiz from '../lib/Components/QuizFactory.js'
+import DefineQuiz from '../lib/components/quiz-factory.js'
 
 const modules = []
 

@@ -1,6 +1,6 @@
-import { nexray } from '../../lib/Request.js'
-import { uguu } from '../../lib/Scraper.js'
-import { fetchAsBuffer } from '../../lib/Utilities.js'
+import { nexray } from '../../lib/request.js'
+import { uguu } from '../../lib/scrapers/uploader.js'
+import { fetchAsBuffer } from '../../lib/functions/utilities.js'
 
 export default {
    command: 'fakeml',

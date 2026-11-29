@@ -1,5 +1,6 @@
-import { stickerLy } from '../../lib/Scraper.js'
-import { createSticker, frame, shuffleArray } from '../../lib/Utilities.js'
+import { stickerLy } from '../../lib/scrapers/search.js'
+import { createSticker, frame } from '../../lib/functions/utilities.js'
+import { shuffleArray } from '../../lib/functions/common.js'
 
 export default {
    command: 'stickerly',

@@ -1,4 +1,4 @@
-import { frame } from '../../lib/Utilities.js'
+import { frame } from '../../lib/functions/utilities.js'
 
 export default {
    command: ['joinreq', 'accjoin', 'rejjoin'],

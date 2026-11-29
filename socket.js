@@ -1,25 +1,24 @@
-import { installFatalHandlers } from './lib/Components/ErrorHandler.js'
-import './lib/Components/Dispatcher.js'
+import { installFatalHandlers } from './lib/components/error-handler.js'
+import './lib/components/dispatcher.js'
 import './config.js'
 import loadFunc from '#func'
 import loadScrap from '#scrap'
-import loadUtils from '#utils'
-import { Database, Store, connectCloudDB, closeCloudDB } from './lib/Database.js'
+import { Database, Store, connectCloudDB, closeCloudDB } from './lib/database.js'
 import { makeWASocket, useMultiFileAuthState, makeCacheableSignalKeyStore } from 'baileys'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import pino from 'pino'
 import NodeCache from 'node-cache'
-import { BOT } from './lib/Constants.js'
-import { scanDirectory, closeWatchers, pluginLifecycle } from './lib/Watcher.js'
-import { closeUtilityWatchers } from './lib/DirectoryLoader.js'
-import Listener from './lib/Listener.js'
-import SholatReminder from './lib/Components/SholatReminder.js'
-import { startMaintenance } from './lib/Components/Maintenance.js'
-import { registerAllEvents } from './lib/Event.js'
-import { stopQuizzes } from './lib/Components/QuizFactory.js'
-import { ConnectionManager } from './lib/ConnectionManager.js'
-import { reportError } from './lib/Runtime.js'
+import { BOT } from './lib/constants.js'
+import { scanDirectory, closeWatchers, pluginLifecycle } from './lib/plugins.js'
+import { closeUtilityWatchers } from './lib/directory-loader.js'
+import Listener from './lib/listener.js'
+import SholatReminder from './lib/components/sholat-reminder.js'
+import { startMaintenance } from './lib/components/maintenance.js'
+import { registerAllEvents } from './lib/event.js'
+import { stopQuizzes } from './lib/components/quiz-factory.js'
+import { ConnectionManager } from './lib/connection-manager.js'
+import { reportError } from './lib/runtime.js'
 
 let db, store, listener, reminder, manager, stopMaintenance, shuttingDown
 let credentialWrites = Promise.resolve()
@@ -47,7 +46,7 @@ process.once('SIGTERM', () => { void shutdown(75) })
 process.once('SIGINT', () => { void shutdown(0) })
 
 try {
-   await loadFunc(); await loadScrap(); await loadUtils()
+   await loadFunc(); await loadScrap()
    const url = process.env.ROCCKY_DATABASE_URL ?? global.databaseUrl
    if (url) await connectCloudDB(url)
    db = Database(join(process.cwd(), global.databaseFilename || 'database.json'))
@@ -56,7 +55,8 @@ try {
    global.db = db
    listener = Listener(db, store)
    reminder = SholatReminder(db)
-   await scanDirectory(global.pluginsFolder || './plugins')
+   const plugins = await scanDirectory(global.pluginsFolder || './plugins')
+   if (plugins.failed) throw new Error('Plugin startup validation failed; run npm run check:plugins')
    const temporaryFolderPath = join(process.cwd(), global.temporaryFolder || 'temp')
    await mkdir(temporaryFolderPath, { recursive: true })
    // Read once per worker. Reconnects use the same live credentials and key store.

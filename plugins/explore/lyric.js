@@ -1,5 +1,5 @@
-import { deline } from '../../lib/Request.js'
-import { frame } from '../../lib/Utilities.js'
+import { deline } from '../../lib/request.js'
+import { frame } from '../../lib/functions/utilities.js'
 
 export default {
    command: 'lyric',
