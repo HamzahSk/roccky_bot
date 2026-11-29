@@ -1,2 +1,7 @@
-Lakukan analisis project, buat agar bot nya lebih hemat ram tanpa menghapus fungsi yang ada, analisis data atau struktur yang bermasalah yang menyebabkan delay. 
-lakukan pengoptimalan database, pastikan rapi dan tidak berantakan 
+lakukan scraping ke website ini
+https://vidssave.com/id/yt-downloader
+
+coba unduh video ini 
+https://youtu.be/JSj0mh4HE1Q
+
+lakukan scraping menggunakan chromium, analisis network request nya, lalu bikin scrapernya, pastikan scrapernya bisa berfungsi menggunakan fetch, jangan hanya menebak, tapi lakukan scraping dengan benar, analisis request dan respon 
