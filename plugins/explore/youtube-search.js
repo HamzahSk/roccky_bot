@@ -1,7 +1,7 @@
 import { isJidNewsletter } from 'baileys'
 import ytsearch from 'yt-search'
 
-import { nexray } from '../../lib/request.js'
+import { y2mate } from '../../lib/scrapers/y2mate.js'
 import { youtubeToolkit } from '../../lib/scrapers/youtube-toolkit.js'
 import { frame } from '../../lib/functions/utilities.js'
 import { formatNumber } from '../../lib/functions/common.js'
@@ -32,12 +32,8 @@ export default {
                return m.reply('❌ Video is too long. Maximum duration is 24 minutes.')
             const shouldAsAudio = command === 'ytsa'
             if (shouldAsAudio) {
-               const data = await nexray('downloader/ytmp3', {
-                  url: result.url
-               })
-               if (!data.status)
-                  return m.reply('❌ Failed to get data.')
-               await sock.sendMedia(m.chat, data.result.url, result.title, m, {
+               const data = await y2mate(result.url)
+               await sock.sendMedia(m.chat, data.downloadUrl, data.title || result.title, m, {
                   audio: true,
                   ptt: isJidNewsletter(m.chat)
                })

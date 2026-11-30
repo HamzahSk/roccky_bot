@@ -1,7 +1,7 @@
 import { isJidNewsletter } from 'baileys'
 import ytsearch from 'yt-search'
 
-import { nexray } from '../../lib/request.js'
+import { y2mate } from '../../lib/scrapers/y2mate.js'
 import { youtubeToolkit } from '../../lib/scrapers/youtube-toolkit.js'
 import { fetchAsBuffer, frame } from '../../lib/functions/utilities.js'
 import { formatNumber, isMimeAudio, isMimeWebP } from '../../lib/functions/common.js'
@@ -30,14 +30,12 @@ export default {
             return m.reply(`👉🏻 *Example*: ${isPrefix + command} you say run`)
          await m.react('🕒')
          const data = await ytsearch(text)
-         if (!data.all?.length)
+         if (!data.videos?.length)
             return m.reply('❌ Failed to get data.')
-         const firstVideo = data.all[0]
-         const audioData = await nexray('downloader/ytmp3', {
-            url: firstVideo.url
-         })
-         if (!audioData.status)
-            return m.reply('❌ Failed to get data.')
+         const firstVideo = data.videos[0]
+         if (firstVideo.seconds > 1440)
+            return m.reply('❌ Video is too long. Maximum duration is 24 minutes.')
+         const audioData = await y2mate(firstVideo.url)
          const printCaption = frame('YOUTUBE PLAY', [
             `*Title*: ${firstVideo.title}`,
             `*Views*: ${formatNumber(firstVideo.views || 0)}`,
@@ -55,7 +53,7 @@ export default {
                mediaType: 2
             }
          })
-         const context = await sock.sendMedia(setting.newsletterId, audioData.result.url, '', null, {
+         const context = await sock.sendMedia(setting.newsletterId, audioData.downloadUrl, '', null, {
             ptt: true
          })
          await sock.sendText(m.chat, '✅ Successfully sent music to newsletter.', context)
