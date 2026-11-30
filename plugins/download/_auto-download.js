@@ -1,6 +1,7 @@
 import { URL_EXTRACT_REGEX } from '../../lib/constants.js'
 import { nekolabs, nexray, zenzxz } from '../../lib/request.js'
 import { reelsvideo, tikwm } from '../../lib/scrapers/reels.js'
+import { youtubeToolkit } from '../../lib/scrapers/youtube-toolkit.js'
 import { isURL } from '../../lib/functions/common.js'
 import { resizeImage } from '../../lib/functions/utilities.js'
 
@@ -183,14 +184,10 @@ export default {
          }
          else if (url.includes('youtube.com') || url.includes('youtu.be')) {
             await m.react('🕒')
-            const data = await nexray('downloader/v1/ytmp4', {
-               url
-            })
-            if (!data.status)
-               return m.reply('❌ Failed to get data.')
-            if (data.result.duration > 1440)
+            const data = await youtubeToolkit(url)
+            if (data.result.duration_seconds > 1440)
                return m.reply('❌ Video is too long. Maximum duration is 24 minutes.')
-            await sock.sendMedia(m.chat, data.result.url, data.result.title, m)
+            await sock.sendMedia(m.chat, data.result.download_url, data.result.title, m)
          }
       }
       catch (error) {

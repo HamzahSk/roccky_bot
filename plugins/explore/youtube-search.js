@@ -2,6 +2,7 @@ import { isJidNewsletter } from 'baileys'
 import ytsearch from 'yt-search'
 
 import { nexray } from '../../lib/request.js'
+import { youtubeToolkit } from '../../lib/scrapers/youtube-toolkit.js'
 import { frame } from '../../lib/functions/utilities.js'
 import { formatNumber } from '../../lib/functions/common.js'
 
@@ -30,18 +31,23 @@ export default {
             if (result.seconds > 1440)
                return m.reply('❌ Video is too long. Maximum duration is 24 minutes.')
             const shouldAsAudio = command === 'ytsa'
-            const path = shouldAsAudio ?
-               'ytmp3' :
-               'v1/ytmp4'
-            const data = await nexray('downloader/' + path, {
-               url: result.url
-            })
-            if (!data.status)
-               return m.reply('❌ Failed to get data.')
-            await sock.sendMedia(m.chat, data.result.url, result.title, m, {
-               audio: shouldAsAudio,
-               ptt: shouldAsAudio && isJidNewsletter(m.chat)
-            })
+            if (shouldAsAudio) {
+               const data = await nexray('downloader/ytmp3', {
+                  url: result.url
+               })
+               if (!data.status)
+                  return m.reply('❌ Failed to get data.')
+               await sock.sendMedia(m.chat, data.result.url, result.title, m, {
+                  audio: true,
+                  ptt: isJidNewsletter(m.chat)
+               })
+            }
+            else {
+               const data = await youtubeToolkit(result.url)
+               if (data.result.duration_seconds > 1440)
+                  return m.reply('❌ Video is too long. Maximum duration is 24 minutes.')
+               await sock.sendMedia(m.chat, data.result.download_url, data.result.title || result.title, m)
+            }
          }
          else {
             if (!text)
