@@ -1,4 +1,4 @@
-import { nexray } from '../../lib/request.js'
+import { spotisaver } from '../../lib/scrapers/spotisaver.js'
 
 export default {
    command: 'spotify',
@@ -11,7 +11,7 @@ export default {
    }) {
       try {
          if (!args[0])
-            return m.reply(`👉🏻 *Example*: ${isPrefix + command} https://open.spotify.com/intl-id/track/4sZzZNIstrMGQEnKnUFFJD`)
+            return m.reply(`👉🏻 *Example*: ${isPrefix + command} https://open.spotify.com/track/3CBxVM0zGj41BQtE6m7gwb`)
          if (!args[0].includes('open.spotify.com'))
             return m.reply('❌ Invalid URL.')
          await m.react('🕒')
