@@ -1,2 +1,7 @@
-sekarang perbahrui fitur plugins Spotify gunakan scraper spotisaver, 
-gunakan thumbnail yang messege preview kah itu, lalu baru dikirim audionya 
+tolong sesuaikan ulang data nya, pertama limit, pastikan itu reset tiap tengah malam sesuai timezone dan pengguna juga bisa claim limit lewat command claim, limit nya nanti berguna untuk fitur seperti downloader, maker, explore dll yang sesuai. sama pastikan juga owner mempunyai limit yang unlimited, owner bisa memanipulasi limit pengguna secara bebas. sama pengguna juga bisa transfer limit mereka ke pengguna lain, lalu untuk pengguna premium mereka memiliki limit yang lebih besar 4x dari pengguna biasa.
+
+lalu tambahkan juga sistem exp, pengguna yang sering menggunakan bot baik itu di personal message maupun di group, sering interaksi di group utama akan lebih mudah mendapatkan exp bonus, exp nya di tambah dibalik layar. nah jadi ada sistem level nya, sesuai level bisa punya limit yang berbeda, semakin tinggi level semakin banyak limit nya, jangan terlalu jauh mungkin bedanya cuma 1,15x aja. kalo naik level bakal ada ucapan selamat pake interaksi, lalu dapet bonus juga.
+
+nanti di config example js tambahkan config baru untu menyetel url group WhatsApp bot, nah jadi bakal di cek jid nya otomatis sama bot agar bisa mengetahui yang mana pesan berasal dari group untuk fitur tadi, silahkan baca docs baileys untuk itu.
+
+pastikan menggunakan bahasa Indonesia agar mudah di mengerti 
