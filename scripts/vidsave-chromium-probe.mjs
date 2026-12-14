@@ -1,7 +1,7 @@
 import { chromium } from 'playwright'
 
 const videoUrl = process.env.YOUTUBE_URL || 'https://youtu.be/tt9U3MjpTm0'
-const siteUrl = 'https://mm.vidssave.com/'
+const siteUrl = 'https://mm.vidssave.com/youtube-video'
 const browser = await chromium.launch({ headless: true })
 const page = await browser.newPage({ locale: 'en-US' })
 const observedResources = []
@@ -28,7 +28,7 @@ const summarizePayload = (value, found = []) => {
 page.on('request', request => {
    try {
       const url = new URL(request.url())
-      if (url.hostname.endsWith('vidssave.com'))
+      if (url.hostname.endsWith('vidssave.com') && !url.pathname.includes('/_next/static/'))
          observedRequests.push(`${request.method()} ${url.hostname}${url.pathname}`)
    } catch { /* Ignore non-URL requests. */ }
 })
@@ -64,13 +64,18 @@ try {
       aria: input.getAttribute('aria-label'),
       visible: Boolean(input.offsetWidth || input.offsetHeight || input.getClientRects().length)
    })))
-   const buttons = await page.locator('button').evaluateAll(items => items.map(button => ({
-      text: (button.innerText || '').trim().slice(0, 100),
+   const buttons = await page.locator('button, input[type="submit"]').evaluateAll(items => items.map(button => ({
+      text: (button.innerText || button.value || '').trim().slice(0, 100),
       aria: button.getAttribute('aria-label'),
       type: button.type,
       visible: Boolean(button.offsetWidth || button.offsetHeight || button.getClientRects().length)
    })))
-   console.log(`Page: ${JSON.stringify({ title: await page.title(), url: page.url(), controls, buttons })}`)
+   const forms = await page.locator('form').evaluateAll(items => items.map(form => ({
+      action: form.action,
+      method: form.method,
+      inputs: [...form.querySelectorAll('input:not([type="hidden"]),textarea')].length
+   })))
+   console.log(`Page: ${JSON.stringify({ title: await page.title(), url: page.url(), controls, buttons, forms })}`)
 
    const inputIndex = controls.findIndex(input => input.visible && /url|link|video|youtube/i.test(`${input.type} ${input.placeholder} ${input.name} ${input.aria}`))
    const fallbackIndex = controls.findIndex(input => input.visible && ['text', 'url', 'search'].includes(input.type))
@@ -80,13 +85,17 @@ try {
    const inputs = page.locator(inputSelector)
    await inputs.nth(selectedInput).fill(videoUrl)
    const form = inputs.nth(selectedInput).locator('xpath=ancestor::form[1]')
-   const buttonIndex = buttons.findIndex(button => button.visible && /download|start|convert|fetch|get/i.test(`${button.text} ${button.aria}`))
-   if (buttonIndex >= 0) {
-      await page.locator('button').nth(buttonIndex).click({ timeout: 10000 })
+   const formButtons = form.locator('button:visible, input[type="submit"]:visible')
+   if (await form.count() && await formButtons.count()) {
+      await formButtons.first().click({ timeout: 10000 })
    } else if (await form.count()) {
       await form.evaluate(element => element.requestSubmit())
    } else {
-      await inputs.nth(selectedInput).press('Enter')
+      const buttonIndex = buttons.findIndex(button => button.visible && /download|start|convert|fetch|get/i.test(`${button.text} ${button.aria}`))
+      if (buttonIndex >= 0)
+         await page.locator('button, input[type="submit"]').nth(buttonIndex).click({ timeout: 10000 })
+      else
+         await inputs.nth(selectedInput).press('Enter')
    }
 
    await page.waitForTimeout(12000)
@@ -98,10 +107,14 @@ try {
       } catch { return null }
    }).filter(Boolean).slice(0, 30))
    const summary = {
+      title: await page.title(),
       url: page.url(),
-      text: bodyText.slice(0, 1500),
-      anchors,
-      requests: observedRequests.slice(0, 50),
+      controls,
+      buttons,
+      forms,
+      text: bodyText.slice(0, 1200),
+      anchors: anchors.slice(0, 12),
+      requests: observedRequests.slice(0, 30),
       resourceOptions: observedResources
    }
    console.log(`Result page: ${JSON.stringify(summary)}`)
