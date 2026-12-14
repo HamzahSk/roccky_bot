@@ -1,0 +1,124 @@
+import { chromium } from 'playwright'
+
+const videoUrl = process.env.YOUTUBE_URL || 'https://youtu.be/tt9U3MjpTm0'
+const siteUrl = 'https://mm.vidssave.com/'
+const browser = await chromium.launch({ headless: true })
+const page = await browser.newPage({ locale: 'en-US' })
+const observedResources = []
+const observedRequests = []
+
+const summarizePayload = (value, found = []) => {
+   if (!value || typeof value !== 'object') return found
+   if (Array.isArray(value)) {
+      for (const item of value) summarizePayload(item, found)
+      return found
+   }
+   if (value.quality || value.format || value.resource_content) {
+      found.push({
+         quality: value.quality || null,
+         format: value.format || null,
+         type: value.type || null,
+         hasResource: Boolean(value.resource_content)
+      })
+   }
+   for (const item of Object.values(value)) summarizePayload(item, found)
+   return found
+}
+
+page.on('request', request => {
+   try {
+      const url = new URL(request.url())
+      if (url.hostname.endsWith('vidssave.com'))
+         observedRequests.push(`${request.method()} ${url.hostname}${url.pathname}`)
+   } catch { /* Ignore non-URL requests. */ }
+})
+
+page.on('response', async response => {
+   try {
+      const url = new URL(response.url())
+      const contentType = response.headers()['content-type'] || ''
+      if (!url.hostname.endsWith('vidssave.com') || !contentType.includes('json')) return
+      const payload = await response.json()
+      const resources = summarizePayload(payload)
+      if (resources.length) observedResources.push(...resources)
+      console.log(`VidSave JSON ${response.status()} ${url.hostname}${url.pathname}: ${JSON.stringify({
+         keys: Object.keys(payload || {}),
+         dataKeys: Object.keys(payload?.data || {}),
+         resourceOptions: resources
+      })}`)
+   } catch (error) {
+      console.log(`Could not summarize a VidSave JSON response: ${error.message}`)
+   }
+})
+
+try {
+   const response = await page.goto(siteUrl, { waitUntil: 'domcontentloaded', timeout: 45000 })
+   if (!response?.ok()) throw new Error(`VidSave homepage returned HTTP ${response?.status() ?? 'no response'}`)
+   await page.waitForTimeout(2500)
+
+   const inputSelector = 'input:not([type="hidden"]), textarea'
+   const controls = await page.locator(inputSelector).evaluateAll(inputs => inputs.map(input => ({
+      type: input.type || 'textarea',
+      placeholder: input.placeholder,
+      name: input.name,
+      aria: input.getAttribute('aria-label'),
+      visible: Boolean(input.offsetWidth || input.offsetHeight || input.getClientRects().length)
+   })))
+   const buttons = await page.locator('button').evaluateAll(items => items.map(button => ({
+      text: (button.innerText || '').trim().slice(0, 100),
+      aria: button.getAttribute('aria-label'),
+      type: button.type,
+      visible: Boolean(button.offsetWidth || button.offsetHeight || button.getClientRects().length)
+   })))
+   console.log(`Page: ${JSON.stringify({ title: await page.title(), url: page.url(), controls, buttons })}`)
+
+   const inputIndex = controls.findIndex(input => input.visible && /url|link|video|youtube/i.test(`${input.type} ${input.placeholder} ${input.name} ${input.aria}`))
+   const fallbackIndex = controls.findIndex(input => input.visible && ['text', 'url', 'search'].includes(input.type))
+   const selectedInput = inputIndex >= 0 ? inputIndex : fallbackIndex
+   if (selectedInput < 0) throw new Error('VidSave page did not expose a visible URL input.')
+
+   const inputs = page.locator(inputSelector)
+   await inputs.nth(selectedInput).fill(videoUrl)
+   const form = inputs.nth(selectedInput).locator('xpath=ancestor::form[1]')
+   const buttonIndex = buttons.findIndex(button => button.visible && /download|start|convert|fetch|get/i.test(`${button.text} ${button.aria}`))
+   if (buttonIndex >= 0) {
+      await page.locator('button').nth(buttonIndex).click({ timeout: 10000 })
+   } else if (await form.count()) {
+      await form.evaluate(element => element.requestSubmit())
+   } else {
+      await inputs.nth(selectedInput).press('Enter')
+   }
+
+   await page.waitForTimeout(12000)
+   const bodyText = (await page.locator('body').innerText()).replace(/\s+/g, ' ').trim()
+   const anchors = await page.locator('a[href]').evaluateAll(items => items.map(anchor => {
+      try {
+         const link = new URL(anchor.href)
+         return { text: (anchor.innerText || '').trim().slice(0, 80), host: link.hostname, path: link.pathname }
+      } catch { return null }
+   }).filter(Boolean).slice(0, 30))
+   const summary = {
+      url: page.url(),
+      text: bodyText.slice(0, 1500),
+      anchors,
+      requests: observedRequests.slice(0, 50),
+      resourceOptions: observedResources
+   }
+   console.log(`Result page: ${JSON.stringify(summary)}`)
+   const annotation = JSON.stringify(summary).slice(0, 4000)
+      .replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')
+   console.log(`::notice title=VidSave Chromium diagnostics::${annotation}`)
+
+   if (!observedResources.length && !/\b(?:\d{3,4}\s*p|\d{2,4}\s*kbps)\b/i.test(bodyText))
+      throw new Error('Chromium loaded VidSave but did not observe any downloadable quality options. Check the action logs for page/API diagnostics; bot protection or IP blocking may be active.')
+   console.log('VidSave Chromium probe found quality options.')
+} catch (error) {
+   const detail = `${error?.name || 'Error'}: ${error?.message || String(error)}`.slice(0, 1000)
+   console.error(detail)
+   const annotation = detail.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')
+   console.error(`::error title=VidSave Chromium probe::${annotation}`)
+   process.exitCode = 1
+} finally {
+   await page.screenshot({ path: 'vidsave-chromium-probe.png', fullPage: true }).catch(() => {})
+   await browser.close()
+}

@@ -1,4 +1,4 @@
-name: VidSave live integration check
+name: VidSave Chromium live probe
 
 on:
   push:
@@ -6,12 +6,14 @@ on:
       - arena/91d63e25-roccky-bot
     paths:
       - 'lib/scrapers/vidsave.js'
-      - 'scripts/vidsave-live-check.mjs'
+      - 'plugins/download/youtube-audio.js'
+      - 'plugins/download/youtube-video.js'
+      - 'scripts/vidsave-chromium-probe.mjs'
       - '.github/workflows/vidsave-live-check.yml'
   workflow_dispatch:
     inputs:
       youtube_url:
-        description: YouTube video URL to check
+        description: YouTube video URL to test in Chromium
         required: true
         default: https://youtu.be/tt9U3MjpTm0
         type: string
@@ -20,10 +22,10 @@ permissions:
   contents: read
 
 jobs:
-  live-check:
-    name: Check VidSave API access
+  chromium-probe:
+    name: Open VidSave in Chromium and inspect qualities
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     steps:
       - name: Check out branch
         uses: actions/checkout@v4
@@ -33,7 +35,23 @@ jobs:
         with:
           node-version: '22.12'
 
-      - name: Parse video and prepare audio/video links
+      - name: Install Playwright in an isolated directory
+        run: |
+          mkdir -p "$RUNNER_TEMP/playwright"
+          npm install --prefix "$RUNNER_TEMP/playwright" --no-save --no-package-lock playwright
+          "$RUNNER_TEMP/playwright/node_modules/.bin/playwright" install --with-deps chromium
+          ln -s "$RUNNER_TEMP/playwright/node_modules" "$GITHUB_WORKSPACE/node_modules"
+
+      - name: Probe VidSave with Chromium
         env:
           YOUTUBE_URL: ${{ github.event.inputs.youtube_url || 'https://youtu.be/tt9U3MjpTm0' }}
-        run: node scripts/vidsave-live-check.mjs
+        run: node scripts/vidsave-chromium-probe.mjs
+
+      - name: Upload Chromium screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vidsave-chromium-probe
+          path: vidsave-chromium-probe.png
+          if-no-files-found: ignore
+          retention-days: 3
