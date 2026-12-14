@@ -10,6 +10,7 @@ import { AVAILABLE_MODELS } from '../../lib/constants.js'
 import { createFileName, toArray, isMimeAudio, isMimeImage } from '../../lib/functions/common.js'
 import { persistToFile, resizeImage } from '../../lib/functions/utilities.js'
 import { ModuleCache } from '../../lib/plugins.js'
+import { resetUserLimit } from '../../lib/user-progression.js'
 
 const TOP_PATH = 'roccky_bot-main/'
 
@@ -270,10 +271,10 @@ export default {
       }
       else if (command === 'resetlimit') {
          for (const user of db.users.values())
-            user.limit = defaultLimit
+            resetUserLimit(user)
          setting.lastReset = Date.now()
          await atomicWrite(db, store)
-         await m.reply('✅ Successfully reset limit for all user to default.')
+         await m.reply('✅ Limit semua pengguna direset sesuai level dan status premium.')
       }
       else if (command === 'restart') {
          await m.reply('🔃 Restarting...')

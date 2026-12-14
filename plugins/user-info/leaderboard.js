@@ -1,4 +1,4 @@
-import { areJidsSameUser } from 'baileys'
+import { isUnlimitedUser, prepareUser, dailyLimit, nextLevelExp } from '../../lib/user-progression.js'
 
 import { frame } from '../../lib/functions/utilities.js'
 import { medal } from '../../lib/functions/common.js'
@@ -14,10 +14,9 @@ export default {
       command
    }) {
       const users = [...new Set(db.users.values())]
-      const isPartnerOrOwner = (user) =>
-         areJidsSameUser(sock.user.decodedId, user.jid) ||
-            user.jid?.startsWith(ownerNumber) ||
-               setting.partner.includes(user.jid)
+      for (const user of users) prepareUser(user)
+      db.requestWrite()
+      const isPartnerOrOwner = user => isUnlimitedUser(user, sock, setting)
       const sorted = users.sort((a, b) => {
          const aIsPartner = isPartnerOrOwner(a)
          const bIsPartner = isPartnerOrOwner(b)
@@ -30,16 +29,19 @@ export default {
       const leaderboard = sorted.slice(0, 10).flatMap((userData, index, array) => {
          const lines = [
             `${medal(index)} ${userData.name}`,
-            `*Limit*: ${isPartnerOrOwner(userData) ? '`ꝏ Unlimited`' : userData.limit}`
+            `*Limit*: ${isPartnerOrOwner(userData) ? '`♾️ Tidak terbatas`' : userData.limit}`
          ]
          if (index !== array.length - 1)
             lines.push('')
          return lines
       })
       const printMyLeaderboard = frame('LIMIT', [
-         `*Name*: ${senderData.name}`,
-         `*Limit*: ${isPartnerOrOwner(senderData) ? '`ꝏ Unlimited`' : senderData.limit}`,
-         `*Ranked At*: ${users.findIndex(user => user.jid === senderData.jid) + 1} of ${users.length} users`
+         `*Nama*: ${senderData.name}`,
+         `*Level*: ${senderData.level} | *EXP*: ${senderData.exp}/${nextLevelExp(senderData)}`,
+         `*Jatah harian*: ${dailyLimit(senderData)} limit`,
+         `*Reset*: 00.00 (${global.localTimezone || 'Asia/Jakarta'})`,
+         `*Limit*: ${isPartnerOrOwner(senderData) ? '`♾️ Tidak terbatas`' : senderData.limit}`,
+         `*Peringkat*: ${users.findIndex(user => user.jid === senderData.jid) + 1} dari ${users.length} pengguna`
       ], '👤')
       if (command === 'limit')
          return m.reply(printMyLeaderboard)

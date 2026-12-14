@@ -5,7 +5,8 @@ import { extractNumber } from '../../lib/serialize.js'
 import { formatTime } from '../../lib/functions/date-time.js'
 import { frame } from '../../lib/functions/utilities.js'
 
-const EXTRA_LIMIT = 20
+import { dailyLimit, prepareUser } from '../../lib/user-progression.js'
+
 const EXTRA_ENERGY = 35
 
 export default {
@@ -22,48 +23,52 @@ export default {
       const userId = extractNumber(m)
       if (!userId)
          return m.reply(
-            frame('EXAMPLE', [
+            frame('CONTOH', [
                `${isPrefix + command} 7 <reply user message>`,
                `${isPrefix + command} @0 7`,
                `${isPrefix + command} ${m.sender.split('@')[0]} 7`
             ], '👉🏻')
          )
       if (isLidUser(userId))
-         return m.reply('❌ LID detected, can\'t add premium access.')
+         return m.reply('❌ Identitas LID belum dapat dikelola untuk akses premium.')
       if (userId.startsWith(ownerNumber))
-         return m.reply('❌ Can\'t manage owner premium access.')
+         return m.reply('❌ Owner sudah memiliki akses tanpa batas.')
       if (userId === sock.user.decodedId)
-         return m.reply('❌ Can\'t manage bot premium access.')
+         return m.reply('❌ Akun bot sudah memiliki akses tanpa batas.')
       if (setting.partner.includes(userId))
-         return m.reply('❌ Can\'t manage partner premium access.')
+         return m.reply('❌ Partner sudah memiliki akses tanpa batas.')
       const userData = db.getUser(userId)
       if (!userData?.jid)
-         return m.reply('❌ User not found.')
+         return m.reply('❌ Pengguna tidak ditemukan.')
+      const now = Date.now()
+      prepareUser(userData, now)
       if (command === '+premium' || command === '+prem') {
-         const days = parseInt(
+         const days = Number(
             m.args.find(arg => {
-               const num = Number(arg)
-               return Number.isInteger(num) && arg.length <= 4
+               return /^\d{1,4}$/.test(arg)
             })
          )
-         if (!days)
-            return m.reply('💭 Please specify the duration in days.')
-         const isPremium = userData.premiumExpiry > 0
+         if (!Number.isSafeInteger(days) || days <= 0)
+            return m.reply('💭 Masukkan durasi premium dalam jumlah hari yang positif.')
+         const isPremium = userData.premiumExpiry > now
+         const previousLimit = dailyLimit(userData, now)
          const expiry = DAY * days
-         userData.limit += EXTRA_LIMIT * days
          userData.energy += EXTRA_ENERGY * days
          userData.premiumExpiry = isPremium ?
             userData.premiumExpiry + expiry :
             Date.now() + expiry
+         userData.limit += dailyLimit(userData, now) - previousLimit
          userData._notifiedPremium = false
-         await m.reply(`✅ Successfully add premium access for @${userData.jid.split('@')[0]} and will expired at ${formatTime(undefined, userData.premiumExpiry)}.`)
+         db.requestWrite()
+         await m.reply(`✅ Premium @${userData.jid.split('@')[0]} aktif sampai ${formatTime(undefined, userData.premiumExpiry)}. Jatah limit harian: ${dailyLimit(userData)}.`)
       }
       else if (command === '-premium' || command === '-prem') {
-         userData.limit = defaultLimit
          userData.energy = 100
          userData.premiumExpiry = 0
+         userData.limit = Math.min(userData.limit, dailyLimit(userData, now))
+         db.requestWrite()
          userData._notifiedPremium = false
-         await m.reply(`✅ Successfully removed premium access for @${userData.jid.split('@')[0]}.`)
+         await m.reply(`✅ Akses premium @${userData.jid.split('@')[0]} telah dihapus.`)
       }
    },
    partner: true

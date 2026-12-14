@@ -38,6 +38,44 @@ formats and cloud pending-upload markers remain compatible. Restart the worker
 after updating source. See the memory/latency audit in [ARCHITECTURE.md](ARCHITECTURE.md)
 for measured synthetic results and their limits.
 
+## Limit, EXP, dan level
+
+Atur `defaultLimit` (bawaan 25), `localTimezone` (bawaan `Asia/Jakarta`), dan
+`botGroupUrl` di `config.js`. Isi `botGroupUrl` dengan URL undangan grup utama
+`https://chat.whatsapp.com/KODE_UNDANGAN`; kosongkan jika tidak dipakai. Bot membaca
+JID melalui `groupGetInviteInfo()` tanpa bergabung otomatis. Hasilnya disimpan
+selama koneksi aktif; kegagalan dicoba lagi paling cepat setiap 5 menit.
+
+Limit direset menjadi jatah harian pukul 00.00 sesuai zona waktu konfigurasi,
+termasuk mengejar reset setelah bot mati. Saldo tambahan dari transfer, hadiah,
+dan perubahan owner mengikuti reset yang sama. Migrasi pertama menjaga saldo
+lama hingga pergantian hari berikutnya. Jatah level 1 adalah 25; setiap level
+menambah 15% dari jatah dasar (dibulatkan ke bawah, tidak majemuk): level 2 = 28,
+level 3 = 32. Premium memperoleh tepat 4x jatah level yang sama: 100, 112, 128.
+Owner dan partner tetap bebas biaya sesuai model izin sebelumnya.
+
+- `.limit` dan `.profile`: lihat saldo, level, EXP, dan jatah harian.
+- `.claim`: tambah 20% jatah harian, maksimal sampai jatah harian, setiap 2 jam.
+- `.transferlimit @pengguna 10` / `.tflimit @pengguna 10`: transfer saldo;
+  bisa memakai nomor atau membalas pesan dengan `.transferlimit 10`.
+  Penerima harus sudah tercatat. Transfer memakai saldo nyata, termasuk owner.
+- Owner: `.setlimit @pengguna 100`, `.addlimit @pengguna 10`,
+  `.dellimit @pengguna 10`, dan `.resetlimit` untuk semua pengguna.
+  Alias lama `+limit` / `-limit` tetap tersedia untuk partner dan owner.
+
+Pesan yang diterima di chat pribadi atau grup yang diizinkan memberikan 10 EXP
+paling cepat setiap 60 detik per pengguna, lintas chat. Di grup utama, pengguna
+mendapat 15 EXP paling cepat setiap 30 detik. Pesan bot sendiri, status, reaksi,
+update protokol, dan pengguna diblokir tidak mendapat EXP. Batas total EXP untuk
+level berikutnya adalah `100 × level²`: level 2 membutuhkan 100, level 3 membutuhkan
+400. Naik level memberikan 5 limit bonus per level ditambah selisih kenaikan
+jatah, serta ucapan dengan tombol profil dan claim (fallback teks jika gagal).
+
+Command kategori `download`, `maker`, `explore`, dan `ai` menghabiskan 1 limit
+jika metadata biaya tidak ditentukan. Metadata `limit` eksplisit tetap berlaku,
+termasuk `limit: false` atau `0` untuk pengecualian. Event pasif tidak dikenai
+biaya kategori. Setelah memperbarui kode atau konfigurasi, restart worker.
+
 ```text
 index.js / socket.js     supervised launcher / WhatsApp worker
 config.js                operator configuration

@@ -177,3 +177,23 @@ environment after the initial media check reported `ENOENT`; no npm dependency
 or lockfile change was required. Final source/path checks and `git diff --check`
 cover the renamed and newly added files. Live WhatsApp behavior, remote database
 availability and real AI/provider responses still require integration validation.
+
+## Limit dan progres pengguna
+
+`lib/user-progression.js` menjadi pusat perhitungan jatah, migrasi field EXP/level,
+reset tanggal lokal, biaya kategori, dan cache resolusi undangan grup utama.
+Listener menghitung EXP sesudah pemeriksaan mode/izin chat dan menerapkan biaya
+command sesudah pemeriksaan izin plugin. Metadata biaya eksplisit tetap diutamakan.
+Maintenance menjadwalkan batas tanggal dari helper `getNextMidnight()` yang aman
+terhadap DST; setiap akses saldo juga mengejar reset yang terlewat. Field tanggal
+reset disimpan per pengguna agar operasi bersamaan tidak mengisi saldo dua kali.
+Transfer memvalidasi lalu mengubah kedua saldo tanpa await di antara mutasi,
+kemudian menandai database dirty sebelum mengirim balasan.
+
+Premium mengubah jatah sebesar 4x dengan tambahan selisih saat aktivasi pertama;
+perpanjangan tidak menggandakan saldo. Kedaluwarsa membatasi saldo ke jatah biasa
+tanpa mengisi ulang saldo yang sudah habis. Izin owner/partner dan semua alias
+lama dipertahankan. Handler manipulasi saldo digunakan bersama command partner
+lama dan command owner baru; tidak ada dispatcher atau penyimpanan paralel.
+`test/user-progression.test.js` menguji reset/DST, premium, claim, transfer, biaya,
+bonus EXP, cache undangan, dan tombol ucapan memakai socket palsu.

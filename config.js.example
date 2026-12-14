@@ -22,8 +22,12 @@ Object.assign(globalThis, {
    // Pairing using code method (set to true for pairing code, false for QR pairing)
    pairingCode: false,
 
-   // User default limit (used for reset too)
+   // Jatah limit harian pengguna biasa; premium 4x, bertambah 15% dasar per level.
    defaultLimit: 25,
+
+   // URL undangan grup utama. JID dibaca otomatis tanpa bergabung ke grup.
+   // Kosongkan untuk menonaktifkan bonus EXP grup utama.
+   botGroupUrl: '',
 
    // Sticker pack name
    stickerPackName: '📦 Rockyy Sticker',

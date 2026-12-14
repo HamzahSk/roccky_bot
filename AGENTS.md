@@ -124,7 +124,14 @@ includes partner. Keep this existing trust model. Never rely on the plugin folde
 name for authorization. Add `owner: true` to privileged operations.
 
 `limit` and `energy` accept booleans or finite nonnegative numbers; `true` costs 1.
-Partners bypass costs. Optional `onConnect(sock)` and `onDisconnect(sock)` hooks
+Partners bypass costs. `lib/user-progression.js` owns daily allowances, local-date
+resets, claim cooldowns, EXP/level rewards, and main-group invite resolution.
+Commands in download/maker/explore/ai default to one limit when metadata is absent;
+explicit `limit: false`/`0` stays free. Premium allowances are four times regular
+allowances at the same level. Keep transfer balance mutations synchronous and
+mark writes before awaiting replies. Preserve the partner `+limit`/`-limit` aliases
+and use owner gates for `setlimit`/`addlimit`/`dellimit`. Optional `onConnect(sock)`
+and `onDisconnect(sock)` hooks
 must be functions; release plugin-owned timers/resources on disconnect.
 
 `m` comes from `serialize.js`: chat/sender IDs, type/body, command/text/args,

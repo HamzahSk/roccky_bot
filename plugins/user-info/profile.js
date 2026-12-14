@@ -1,4 +1,4 @@
-import { areJidsSameUser } from 'baileys'
+import { isUnlimitedUser, prepareUser, dailyLimit, nextLevelExp } from '../../lib/user-progression.js'
 
 import { extractNumber } from '../../lib/serialize.js'
 import { fetchAsBuffer, frame } from '../../lib/functions/utilities.js'
@@ -16,27 +16,28 @@ export default {
       const userId = extractNumber(m) || m.sender
       const userData = db.getUser(userId)
       if (!userData)
-         return m.reply('❌ User not found.')
-      const isPartnerOrOwner = (user) =>
-         areJidsSameUser(sock.user.decodedId, user.jid) ||
-            user.jid?.startsWith(ownerNumber) ||
-               setting.partner.includes(user.jid)
+         return m.reply('❌ Pengguna tidak ditemukan.')
+      const isPartnerOrOwner = user => isUnlimitedUser(user, sock, setting)
       let warningPoint
       if (m.isGroup)
          warningPoint = db.getGroup(m.chat).participants[userId]?.warningPoint
       const isPartner = isPartnerOrOwner(userData)
+      prepareUser(userData)
+      db.requestWrite()
       const profilePicture = await sock.profilePicture(userData.jid)
-      const printUserInfo = frame('USER INFO', [
-         `*Name*: ${userData.name}`,
-         `*Limit*: ${isPartner ? '`ꝏ Unlimited`' : userData.limit}`,
-         `*Energy*: ${isPartner ? '`ꝏ Unlimited`' : userData.energy}`,
+      const printUserInfo = frame('INFO PENGGUNA', [
+         `*Nama*: ${userData.name}`,
+         `*Level*: ${userData.level} | *EXP*: ${userData.exp}/${nextLevelExp(userData)}`,
+         `*Jatah harian*: ${dailyLimit(userData)} limit`,
+         `*Limit*: ${isPartner ? '`♾️ Tidak terbatas`' : userData.limit}`,
+         `*Energi*: ${isPartner ? '`♾️ Tidak terbatas`' : userData.energy}`,
       ], '👤')
-      const printUserStats = frame('USER STATS', [
-         `*Hit Command*: ${userData.commandUsage}x`,
-         `*Warning*: ${warningPoint ?? '-'} point`,
+      const printUserStats = frame('STATISTIK PENGGUNA', [
+         `*Perintah digunakan*: ${userData.commandUsage}x`,
+         `*Peringatan*: ${warningPoint ?? '-'} poin`,
          `*Partner*: ${isPartner ? '✅' : '❌'}`,
-         `*Premium*: ${userData.premiumExpiry > 0 ? '✅' : '❌'}`,
-         `*Banned*: ${userData.banned ? '✅' : '❌'}`
+         `*Premium*: ${userData.premiumExpiry > Date.now() ? '✅' : '❌'}`,
+         `*Diblokir*: ${userData.banned ? '✅' : '❌'}`
       ], '📊')
       await m.reply(printUserInfo + '\n\n' +
          printUserStats, {
