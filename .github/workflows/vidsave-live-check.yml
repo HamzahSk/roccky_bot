@@ -1,0 +1,39 @@
+name: VidSave live integration check
+
+on:
+  push:
+    branches:
+      - arena/91d63e25-roccky-bot
+    paths:
+      - 'lib/scrapers/vidsave.js'
+      - 'scripts/vidsave-live-check.mjs'
+      - '.github/workflows/vidsave-live-check.yml'
+  workflow_dispatch:
+    inputs:
+      youtube_url:
+        description: YouTube video URL to check
+        required: true
+        default: https://youtu.be/tt9U3MjpTm0
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  live-check:
+    name: Check VidSave API access
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out branch
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.12'
+
+      - name: Parse video and prepare audio/video links
+        env:
+          YOUTUBE_URL: ${{ github.event.inputs.youtube_url || 'https://youtu.be/tt9U3MjpTm0' }}
+        run: node scripts/vidsave-live-check.mjs
