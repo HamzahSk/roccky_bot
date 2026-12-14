@@ -1,8 +1,7 @@
-import { isUnlimitedUser, prepareUser, dailyLimit, nextLevelExp } from '../../lib/user-progression.js'
+import { isUnlimitedUser, prepareUser, dailyLimit, nextLevelExp, findProgressionUser } from '../../lib/user-progression.js'
 
 import { extractNumber } from '../../lib/serialize.js'
-import { fetchAsBuffer, frame } from '../../lib/functions/utilities.js'
-import { greeting } from '../../lib/functions/date-time.js'
+import { frame } from '../../lib/functions/utilities.js'
 
 export default {
    command: 'profile',
@@ -14,19 +13,23 @@ export default {
       setting
    }) {
       const userId = extractNumber(m) || m.sender
-      const userData = db.getUser(userId)
+      const userData = findProgressionUser(db, userId)
       if (!userData)
          return m.reply('❌ Pengguna tidak ditemukan.')
-      const isPartnerOrOwner = user => isUnlimitedUser(user, sock, setting)
-      let warningPoint
-      if (m.isGroup)
-         warningPoint = db.getGroup(m.chat).participants[userId]?.warningPoint
-      const isPartner = isPartnerOrOwner(userData)
+
+      const isPartner = isUnlimitedUser(userData, sock, setting)
       prepareUser(userData)
       db.requestWrite()
-      const profilePicture = await sock.profilePicture(userData.jid)
+
+      // Informasi warning tersimpan berdasarkan JID peserta. Gunakan JID milik
+      // record juga sebagai fallback untuk mention/quoted dari akun LID.
+      const participants = m.isGroup ? db.getGroup(m.chat)?.participants : null
+      const warningPoint = participants?.[userId]?.warningPoint ??
+         participants?.[userData.jid]?.warningPoint ??
+         participants?.[userData.lid]?.warningPoint
+
       const printUserInfo = frame('INFO PENGGUNA', [
-         `*Nama*: ${userData.name}`,
+         `*Nama*: ${userData.name || 'Tidak diketahui'}`,
          `*Level*: ${userData.level} | *EXP*: ${userData.exp}/${nextLevelExp(userData)}`,
          `*Jatah harian*: ${dailyLimit(userData)} limit`,
          `*Limit*: ${isPartner ? '`♾️ Tidak terbatas`' : userData.limit}`,
@@ -39,14 +42,11 @@ export default {
          `*Premium*: ${userData.premiumExpiry > Date.now() ? '✅' : '❌'}`,
          `*Diblokir*: ${userData.banned ? '✅' : '❌'}`
       ], '📊')
-      await m.reply(printUserInfo + '\n\n' +
-         printUserStats, {
-         externalAdReply: {
-            title: botName,
-            body: greeting(),
-            thumbnail: await fetchAsBuffer(profilePicture),
-            largeThumbnail: true
-         }
-      })
+
+      // Gunakan sendMessage secara langsung agar pesan profile tidak bergantung
+      // pada wrapper reply atau pengunduhan thumbnail/foto profil.
+      return sock.sendMessage(m.chat, {
+         text: printUserInfo + '\n\n' + printUserStats
+      }, { quoted: m })
    }
 }

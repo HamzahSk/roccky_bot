@@ -5,6 +5,7 @@ import { localDateKey, getNextMidnight } from '../lib/functions/date-time.js'
 import { prepareUser, dailyLimit, gainExp, levelFromExp, createMainGroupResolver, announceLevelUp, featureLimitCost, isUnlimitedUser } from '../lib/user-progression.js'
 import claim from '../plugins/user-info/claim.js'
 import transfer from '../plugins/user-info/transfer-limit.js'
+import profile from '../plugins/user-info/profile.js'
 import ownerLimit from '../plugins/owner/manage-limit.js'
 import partnerLimit from '../plugins/partner/manage-limit.js'
 import premium from '../plugins/partner/manage-premium.js'
@@ -116,6 +117,31 @@ test('claim sesuai premium dan level, cooldown tidak bergantung lastSeen', async
    assert.match(m.replies.at(-1), /klaim lagi/)
    await claim.run(m, { user, db, isPartner: true })
    assert.match(m.replies.at(-1), /tidak terbatas/)
+})
+
+test('profile mengirim langsung via sendMessage dan mendukung target LID di grup', async () => {
+   const user = makeUser({ lid: '777@lid', name: 'Pengguna', commandUsage: 12 })
+   const db = makeDb([user])
+   db.getGroup = () => ({ participants: { [user.jid]: { warningPoint: 2 } } })
+   const m = message({
+      isGroup: true,
+      chat: 'group@g.us',
+      mentionedJid: ['777@lid']
+   })
+   let sent
+   await profile.run(m, {
+      sock: {
+         user: {},
+         async sendMessage(chat, content, options) { sent = { chat, content, options } }
+      },
+      db,
+      setting: { partner: [] }
+   })
+   assert.equal(sent.chat, m.chat)
+   assert.equal(sent.options.quoted, m)
+   assert.match(sent.content.text, /INFO PENGGUNA/)
+   assert.match(sent.content.text, /STATISTIK PENGGUNA/)
+   assert.match(sent.content.text, /Peringatan.*2 poin/)
 })
 
 test('transfer menolak input buruk, diri sendiri lewat LID, saldo kurang dan tidak menggandakan saldo', async () => {
