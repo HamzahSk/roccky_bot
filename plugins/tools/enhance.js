@@ -1,6 +1,6 @@
 import { faa } from '../../lib/request.js'
 import { uguu } from '../../lib/scrapers/uploader.js'
-import { upscaleImage } from '../../lib/scrapers/iloveimg.js'
+import { upscaleImage, normalizeMultiplier } from '../../lib/scrapers/iloveimg.js'
 import { isMimeImage, isMimeVideo } from '../../lib/functions/common.js'
 
 export default {
@@ -19,9 +19,11 @@ export default {
          if (!isMimeImage(mimetype) && !isVideo)
             return m.reply('💭 Kirim atau balas gambar dengan perintah .hd [2|4].')
 
-         const scale = Number(args?.[0] || 2)
-         if (!isVideo && ![2, 4].includes(scale))
-            return m.reply('💭 Skala HD hanya mendukung 2x atau 4x. Contoh: .hd 4')
+         let scale = 2
+         if (!isVideo) {
+            try { scale = normalizeMultiplier(args?.[0] || 2) }
+            catch { return m.reply('💭 Skala HD hanya mendukung 2x atau 4x. Contoh: .hd 4') }
+         }
          if (isVideo && !isPremium)
             return m.reply('⚠️ Fitur HD video hanya tersedia untuk pengguna premium.')
 
@@ -34,8 +36,11 @@ export default {
             return sock.sendMedia(m.chat, data.result?.download_url || data, '', m)
          }
 
-         const result = await upscaleImage(image, scale)
-         return sock.sendMedia(m.chat, result.buffer, `✅ Gambar berhasil ditingkatkan ke HD ${result.scale}x.`, m)
+         const result = await upscaleImage(image, { multiplier: scale })
+         const output = result.result.files[0]?.data
+         if (!Buffer.isBuffer(output))
+            throw new Error('iLoveIMG tidak mengembalikan hasil gambar.')
+         return sock.sendMedia(m.chat, output, `✅ Gambar berhasil ditingkatkan ke HD ${scale}x.`, m)
       }
       catch (error) {
          console.error(error)
