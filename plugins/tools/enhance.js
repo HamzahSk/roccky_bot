@@ -1,5 +1,6 @@
-import { faa, nexray } from '../../lib/request.js'
+import { faa } from '../../lib/request.js'
 import { uguu } from '../../lib/scrapers/uploader.js'
+import { upscaleImage, normalizeMultiplier } from '../../lib/scrapers/iloveimg.js'
 import { isMimeImage, isMimeVideo } from '../../lib/functions/common.js'
 
 export default {
@@ -9,35 +10,41 @@ export default {
    async run(m, {
       sock,
       isPremium,
-      isPrefix,
-      command
+      args
    }) {
       try {
          const q = m.quoted?.url ? m.quoted : m
          const mimetype = (q.msg || q).mimetype
          const isVideo = isMimeVideo(mimetype)
          if (!isMimeImage(mimetype) && !isVideo)
-            return m.reply('💭 Provide an image or video to enhance it.')
+            return m.reply('💭 Kirim atau balas gambar dengan perintah .hd [2|4].')
+
+         let scale = 2
+         if (!isVideo) {
+            try { scale = normalizeMultiplier(args?.[0] || 2) }
+            catch { return m.reply('💭 Skala HD hanya mendukung 2x atau 4x. Contoh: .hd 4') }
+         }
          if (isVideo && !isPremium)
-            return m.reply('⚠️ This command only for premium.')
+            return m.reply('⚠️ Fitur HD video hanya tersedia untuk pengguna premium.')
+
          await m.react('🕒')
-         const upload = await uguu(
-            await q.download()
-         )
-         const endpoint = isVideo ?
-            faa :
-            nexray
-         const path = isVideo ?
-            'hdvid' :
-            'tools/remini'
-         const data = await endpoint(path, {
-            url: upload
-         })
-         await sock.sendMedia(m.chat, data.result?.download_url || data, '', m)
+         const image = await q.download()
+         if (isVideo) {
+            // Pertahankan fitur HD video yang sudah ada; iLoveIMG dipakai untuk gambar.
+            const upload = await uguu(image)
+            const data = await faa('hdvid', { url: upload })
+            return sock.sendMedia(m.chat, data.result?.download_url || data, '', m)
+         }
+
+         const result = await upscaleImage(image, { multiplier: scale })
+         const output = result.result.files[0]?.data
+         if (!Buffer.isBuffer(output))
+            throw new Error('iLoveIMG tidak mengembalikan hasil gambar.')
+         return sock.sendMedia(m.chat, output, `✅ Gambar berhasil ditingkatkan ke HD ${scale}x.`, m)
       }
       catch (error) {
          console.error(error)
-         await m.reply('❌ ' + error.message)
+         return m.reply('❌ Gagal memproses gambar HD: ' + error.message)
       }
    },
    limit: 1
