@@ -30,7 +30,7 @@ const summarizePayload = (value, found = []) => {
 page.on('request', request => {
    try {
       const url = new URL(request.url())
-      const isApiRequest = request.resourceType() === 'xhr' || request.resourceType() === 'fetch' || request.method() !== 'GET'
+      const isApiRequest = ['xhr', 'fetch', 'document'].includes(request.resourceType()) || request.method() !== 'GET'
       if (isApiRequest && !url.pathname.includes('pushlog_sdk'))
          observedRequests.push(`${request.method()} ${url.hostname}${url.pathname}`)
    } catch { /* Ignore non-URL requests. */ }
@@ -126,6 +126,19 @@ try {
          return { text: (anchor.innerText || '').trim().slice(0, 80), host: link.hostname, path: link.pathname }
       } catch { return null }
    }).filter(Boolean).slice(0, 30))
+   const resultActions = await page.locator('a[href],button,input[type="submit"]').evaluateAll(items => items.flatMap(element => {
+      const text = (element.innerText || element.value || '').replace(/\s+/g, ' ').trim().slice(0, 120)
+      const parentText = (element.parentElement?.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 220)
+      if (!/download|mp4|mp3|\d{3,4}p|kbps/i.test(`${text} ${parentText}`)) return []
+      let link = null
+      try {
+         if (element.href) {
+            const url = new URL(element.href)
+            link = { host: url.hostname, path: url.pathname, queryKeys: [...url.searchParams.keys()] }
+         }
+      } catch { /* Element has no URL. */ }
+      return [{ tag: element.tagName, text, parentText, link, data: { ...element.dataset } }]
+   }).slice(0, 30))
    const findQualityLabels = text => [...new Set(
       [...text.matchAll(/\b(?:\d{3,4}\s*p|\d{2,4}\s*kbps)\b/gi)].map(match => match[0].replace(/\s+/g, '').toUpperCase())
    )]
@@ -137,9 +150,10 @@ try {
       controls,
       buttons,
       forms,
-      text: bodyText.slice(0, 1200),
-      anchors: anchors.slice(0, 12),
-      requests: observedRequests.slice(0, 30),
+      text: bodyText.slice(0, 700),
+      anchors: anchors.slice(0, 5),
+      resultActions,
+      requests: observedRequests.slice(0, 20),
       resourceOptions: observedResources,
       newQualityOptions,
       failedRequests: failedRequests.slice(0, 20),
