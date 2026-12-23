@@ -19,6 +19,7 @@ jobs:
         with:
           bun-version: '1.4.4'
       - run: |
+          bun install --frozen-lockfile
           bun install --cwd .github/chromium --frozen-lockfile
           ./.github/chromium/node_modules/.bin/playwright-core install-deps chromium
       - run: node .github/chromium/fdl-probe.mjs && wc -c /tmp/probe.b64

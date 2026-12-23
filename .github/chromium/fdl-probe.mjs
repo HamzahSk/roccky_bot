@@ -5,6 +5,7 @@ if (process.argv[2] === 'emit') {
    for (let i = n * 10; i < n * 10 + 10; i++) { const part = blob.slice(i * 3500, (i + 1) * 3500); if (part) console.log(`::notice title=P${String(i).padStart(3, '0')}::${part}`) }
    process.exit()
 }
+process.on("uncaughtException", e => { console.log(`::error title=ERR::${String(e.stack || e).replace(/\n/g, " | ").slice(0, 1500)}`); process.exit(1) })
 const { launchChromium } = await import('./browser.mjs')
 const out = {}, browser = await launchChromium()
 try {
