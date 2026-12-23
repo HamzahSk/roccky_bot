@@ -18,6 +18,11 @@ incoming and quoted messages, `listener.js` applies permissions and dispatches
 plugins, and `socket-client.js` supplies send/media helpers. MongoDB and PostgreSQL
 remain optional backends behind local atomic snapshots and pending-upload markers.
 Downloader and AI providers remain in `lib/scrapers/` and their existing plugins.
+ImageTools adds `lib/scrapers/imagetools.js` for its static catalog, bounded gallery
+API and YouTube thumbnails, and `lib/functions/image-tools.js` for 40 local image
+operations using the existing Sharp dependency, loaded lazily and serialized to
+one active edit. Chromium is isolated under `.github/chromium/`; it is not
+installed by or loaded into the WhatsApp runtime.
 
 The previous launcher unconditionally imported a nonexistent HTTP AI server unless
 an environment flag disabled it. Its scripts and Hono dependencies were stale;
@@ -49,8 +54,10 @@ All static imports, package aliases, and active dynamic-discovery roots were che
 before removal. The reference application had its own entry points, plugins, and
 package manifest; no ROCCKY runtime, workflow, or script referenced it. Existing
 agent workflows still use `prompt.md`, so that file and those workflows remain.
-The manual bot workflow now invokes the real repository entry point instead of a
-missing script outside the checkout. Bundled media paths and data remain intact.
+The direct launcher is `index.js`. The existing manual bot workflow still
+references `../codex-output/roccky-bot/run-bot.sh`, a sibling path not supplied
+by the checkout/workflow; it is not a verified launch path. Bundled media paths
+and data remain intact.
 
 ## Helpers and plugins
 
@@ -71,9 +78,9 @@ the offline validator also rejects command collisions. Command and event executi
 now share one context and one permission table. Uncached quoted-message sender IDs
 are preserved, including LIDs, instead of becoming undefined.
 
-Existing command/alias declarations remain intact. Current offline discovery
-yields 124 plugin files, 195 handlers, 446 commands/aliases, and 25 passive events.
-No commands were added or removed by the memory/latency changes below.
+Existing command/alias declarations remain intact. After the ImageTools feature,
+offline discovery yields 129 plugin files, 203 handlers, 486 commands/aliases,
+and 25 passive events; `npm run check:plugins` is the authoritative count.
 
 ## Dependencies and deployment
 
@@ -82,8 +89,11 @@ Removed direct dependencies: `@hono/node-server`, `hono`, `awesome-phonenumber`,
 `fluent-ffmpeg` remain because Baileys loads them dynamically for image/video
 previews. `fluent-ffmpeg` is deprecated upstream, but replacing it is outside this
 maintenance change. Baileys is explicitly pinned to the already documented 1.4.7.
-A missing `bun.lock` was generated and a frozen reinstall verified. No new direct
-packages were added. There is one PM2 configuration using the Node launcher.
+A missing `bun.lock` was generated and a frozen reinstall verified during the
+earlier migration. Chromium has its own package and lockfile under
+`.github/chromium/`; `playwright-core`, `@sparticuz/chromium` and `tar-fs` are
+absent from the bot's root manifest and lockfile. There is one PM2 configuration
+using the Node launcher.
 
 ## Validation and limits
 
@@ -102,8 +112,12 @@ old-path searches, and diff whitespace checks are also available via the README
 commands. No standalone lint configuration existed in the runtime application;
 `npm run check` provides syntax and reference validation without a new dependency.
 
-Live WhatsApp login/reconnect, remote MongoDB/PostgreSQL services, and third-party
-AI/downloader API responses were not integration-tested. The startup test executes the real launcher and worker with fake Baileys
+The Chromium workflow runs the bot checks before installing its isolated browser
+package, then runs an offline browser fixture and optional public scrape. It
+uploads JSON/PNG artifacts without secrets. ImageTools gallery tests mock the
+provider; live Pinterest/Reddit/Twitter availability is not asserted. Live
+WhatsApp login/reconnect, remote MongoDB/PostgreSQL services, and third-party
+AI/downloader API responses still require separate verification. The startup test executes the real launcher and worker with fake Baileys
 transport/authentication; it does not certify a live connection. Provider endpoints, credentials,
 and upstream availability can still cause individual commands to fail. The large
 `DOCS_BAILEYS.md` reference is unchanged; its upstream setup examples do not override

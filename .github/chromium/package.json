@@ -1,0 +1,16 @@
+{
+   "name": "roccky-chromium-ci",
+   "private": true,
+   "type": "module",
+   "packageManager": "bun@1.4.4",
+   "scripts": {
+      "test": "node --test test.mjs",
+      "smoke": "node scrape.mjs --smoke",
+      "scrape": "node scrape.mjs"
+   },
+   "dependencies": {
+      "@sparticuz/chromium": "141.0.0",
+      "playwright-core": "1.56.1",
+      "tar-fs": "3.1.4"
+   }
+}

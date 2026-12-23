@@ -9,6 +9,7 @@ lockfile, and **FFmpeg/ffprobe** on PATH.
 
 ```sh
 bun install --frozen-lockfile
+cp -n config.js.example config.js
 # Edit config.js privately: owner/bot numbers, pairing mode, provider credentials.
 npm run start:node
 ```
@@ -26,7 +27,9 @@ preferences and prefixes persist in the database. The default command prefix is
 MongoDB and PostgreSQL are supported cloud backends. Keep configuration, session
 files, and database snapshots private. The Docker image excludes `config.js`;
 mount it and the configured state paths when deploying. PM2 uses
-`ecosystem.config.cjs`; the manual runtime workflow starts the same `index.js`.
+`ecosystem.config.cjs`. The direct launcher is `index.js`; the existing manual
+bot workflow currently references a sibling recovery script outside this checkout
+and is not a verified launch path.
 
 Message and contact caches enforce the configured `storeMaxTotalMessages`,
 `storeMaxMessagesPerChat`, and `storeMaxContacts` as entries arrive. The oldest
@@ -80,8 +83,8 @@ biaya kategori. Setelah memperbarui kode atau konfigurasi, restart worker.
 index.js / socket.js     supervised launcher / WhatsApp worker
 config.js                operator configuration
 lib/                     events, dispatch, serialization, persistence, transport
-  functions/             shared helpers (#func)
-  scrapers/              downloader and AI providers (#scrap)
+  functions/             shared helpers (#func), including local image tools
+  scrapers/              downloader and AI providers (#scrap), including ImageTools.org
   components/            quizzes, scheduler, maintenance, reminders, moderation
 plugins/                 commands and passive events, grouped by responsibility
 media/                   images, audio, quiz data
@@ -107,3 +110,27 @@ bun test test/architecture.test.js test/media.test.js test/persistence.test.js t
 These checks load plugins without connecting to WhatsApp or calling providers.
 Media tests use local files and require FFmpeg/ffprobe. Live pairing, external
 APIs, and remote database operation need separate integration verification.
+
+## ImageTools.org (WhatsApp)
+
+Fitur ini mengikuti katalog/kontrak publik dari [gist ImageTools.org](https://gist.github.com/ayashiiiyo/51eab4fab66faf87238d15958eccba2d); implementasi lokal ditulis sendiri. Katalog mencakup 49 tool, 6 kategori, 21 tautan konversi dan 6 bahasa.
+
+- `.imagetools` / `.imgtools`: bantuan, kategori, pencarian (`.imagetools cari resize`), detail (`.imagetools info grayscale`) dan `.imagetools formats`.
+- `.imgedit <tool> [opsi]`: kirim gambar dengan caption atau balas gambar. Contoh: `.imgedit grayscale`, `.imgedit resize 800x600`, `.imgedit brightness 25`, `.imgedit convert webp 85`. 40 operasi lokal tersedia; gambar tidak diunggah.
+- `.imgedit compare` / `.imgedit composite 10 20`: kirim gambar kedua dengan caption sambil membalas gambar pertama, atau gunakan `--url <gambar-kedua>`.
+- `.gallery <url>`: daftar 10 gambar per halaman; `.gallery <url> --page 2`; `.gallery <url> --send 1,3-4` mengirim maksimal 3 gambar. Bisa membalas pesan yang berisi URL. Alias khusus: `.pinterestimg`, `.redditimg`, `.twitterimg`.
+- `.ytthumb <url|id> [max|sd|hq|mq|default|list]`: unduh thumbnail terbaik yang tersedia atau tampilkan 5 tautan; fallback otomatis ke ukuran lebih kecil.
+
+Input raster: PNG/JPEG/WebP/GIF/TIFF/AVIF (frame pertama untuk GIF), maksimal 8 MB, 4 juta piksel dan 2048 px per sisi. Sharp dimuat lazily, edit global diserialkan (satu aktif), dan antrean dibatasi agar panel tetap ringan. Output default PNG; konversi lokal: PNG, JPG/JPEG, WebP, AVIF, GIF, TIFF, BMP dan PPM. `strip-metadata` mendukung PNG/JPEG tanpa mengubah piksel. `deskew`, `rescale`, `oil-paint` dan `annotate` ditandai tidak tersedia; JXL/HEIC/ICO/SVG/TGA tidak di-encode lokal. `compare` hanya kemiripan RGB; `canny-edge`, `sketch` dan `charcoal` adalah perkiraan. Galeri memakai API anonim ImageTools; Pinterest/Reddit/Twitter menggunakan extractor bersama dan ketersediaan situs bisa berubah.
+
+## Chromium di GitHub Actions
+
+Workflow [Chromium scraping and testing](.github/workflows/chromium.yml) berjalan pada push `main`/`arena/**`, pull request, manual dispatch, dan `workflow_call`. Bot diuji terlebih dahulu tanpa Chromium. Setelah itu workflow saja memasang paket terisolasi di `.github/chromium/`, menjalankan tes browser dan smoke offline; artefak `result.json`/`screenshot.png` disimpan 7 hari. Pada manual/reusable run, isi `url` publik dan opsional `selector` CSS untuk scraping halaman nyata; hasil tambahan tersimpan di `artifacts/chromium/manual/`. Tidak ada secret atau sesi WhatsApp yang dipakai.
+
+Chromium tidak ada di `package.json`/`bun.lock` root, tidak dimuat bot, dan tidak perlu dipasang di panel Pterodactyl. URL pribadi/lokal diblokir secara default; fixture CI memakai izin lokal eksplisit. Perintah ekuivalen yang dijalankan workflow (bukan untuk panel):
+
+```sh
+bun install --cwd .github/chromium --frozen-lockfile
+npm --prefix .github/chromium run test
+npm --prefix .github/chromium run smoke
+```
