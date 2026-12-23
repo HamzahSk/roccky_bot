@@ -1,0 +1,23 @@
+name: FDownloader probe (temporary)
+on:
+  push:
+    branches: ['arena/6c6afb2f-roccky-bot']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      FB_URL: https://www.facebook.com/share/v/1CEcqKVKnv/
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node .github/chromium/fdl-probe.mjs && wc -c /tmp/probe.b64
+      - run: node .github/chromium/fdl-probe.mjs emit 0
+      - run: node .github/chromium/fdl-probe.mjs emit 1
+      - run: node .github/chromium/fdl-probe.mjs emit 2
+      - run: node .github/chromium/fdl-probe.mjs emit 3
+      - run: node .github/chromium/fdl-probe.mjs emit 4
