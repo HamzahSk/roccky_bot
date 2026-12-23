@@ -46,6 +46,7 @@ lib/
     downloader-utils.js    public URL, format, selection and polling helpers
     real-y2mate.js         YouTube hub v3, search, playlist and metadata
     vidsave.js             YouTube MP3/MP4 fallback and quality listing
+    fdownloader.js         only Facebook provider: FDownloader.net MP4/MP3/private scraper
     ytdownloaderhub.js     social/YouTube job API (TikTok marked not live)
     imagetools.js          ImageTools.org catalog, gallery API and YouTube thumbnails
   components/              scheduler, maintenance, quizzes, reminders, moderation

@@ -11,7 +11,8 @@ import { ytDownloaderHub, ytDownloaderHubCancel, ytDownloaderHubDownload, ytDown
 import { getSocialDownloadInfo, getYouTubeInfo, getYouTubeQualities, resolveSocialDownload, resolveYouTubeDownload, searchYouTube } from '../lib/scrapers/downloader.js'
 import youtubePlugins, { parseYouTubeCutArguments, parseYouTubeDownloadArguments, parseYouTubeMultiArguments, parseYouTubePlaylistArguments } from '../plugins/download/youtube-audio.js'
 import socialPlugins, { parseSocialDownloadArguments } from '../plugins/download/social.js'
-import facebookPlugin from '../plugins/download/facebook.js'
+import facebookPlugin, { parseFacebookArguments } from '../plugins/download/facebook.js'
+import { fDownloader, fDownloaderSanitizeSource, parseFDownloaderResult } from '../lib/scrapers/fdownloader.js'
 import instagramPlugin from '../plugins/download/instagram.js'
 import twitterPlugin from '../plugins/download/twitter.js'
 import pinterestPlugin from '../plugins/download/pin.js'
@@ -168,11 +169,13 @@ const mockReal = (overrides = {}) => ({ resolve: async () => ({ downloadUrl: 'ht
  test('social fallback uses Hub for reels and existing Rocky providers for overlapping platforms', async () => {
    const hub = mockHub(), calls = []
    const facebook = 'https://www.facebook.com/reel/1', instagram = 'https://www.instagram.com/reel/1', post = 'https://www.instagram.com/p/1/', pinterest = 'https://pin.it/1', twitter = 'https://x.com/a/status/1', reddit = 'https://www.reddit.com/r/test/comments/1'
-   assert.equal((await resolveSocialDownload(facebook, { providers: { hub } })).source, 'ytdownloaderhub')
    assert.equal((await resolveSocialDownload(instagram, { providers: { hub } })).source, 'ytdownloaderhub')
    assert.equal((await resolveSocialDownload(pinterest, { providers: { hub } })).source, 'ytdownloaderhub')
    assert.equal((await resolveSocialDownload(twitter, { providers: { hub } })).source, 'ytdownloaderhub')
-   assert.equal((await resolveSocialDownload(facebook, { providers: { hub: { info: unavailable }, facebook: async () => { calls.push('facebook'); return { status: true, result: { video_hd: 'https://cdn.example.test/fb.mp4' } } } } })).source, 'nexray')
+   const noHub = { info: () => { throw new Error('must not call') } }, facebookProvider = { info: async () => ({ source: 'fdownloader', options: [] }), download: async () => { calls.push('facebook'); return { source: 'fdownloader', media: [] } } }
+   assert.equal((await resolveSocialDownload(facebook, { providers: { hub: noHub, facebook: facebookProvider } })).source, 'fdownloader')
+   assert.equal((await getSocialDownloadInfo(facebook, { providers: { hub: noHub, facebook: facebookProvider } })).source, 'fdownloader')
+   await assert.rejects(resolveSocialDownload(facebook, { providers: { hub: noHub, facebook: { download: unavailable } } }), { code: 'DOWNLOADER_BLOCKED' })
    assert.equal((await resolveSocialDownload(post, { providers: { hub: { info: () => { throw new Error('must not call') } }, instagram: async () => { calls.push('instagram'); return { media: [{ type: 'image', url: 'https://cdn.example.test/a.jpg' }, { type: 'image', url: 'https://cdn.example.test/b.jpg' }] } } } })).source, 'reelsvideo')
    assert.equal((await resolveSocialDownload(twitter, { providers: { hub: mockHub({ download: unavailable }), twitter: async () => { calls.push('twitter'); return { status: true, result: { download_url: [{ type: 'video', url: 'https://cdn.example.test/twitter.mp4' }] } } } } })).source, 'nexray')
    assert.equal((await resolveSocialDownload(pinterest, { providers: { hub: { info: unavailable }, pinterest: async () => { calls.push('pinterest'); return { success: true, result: { medias: [{ type: 'video', url: 'https://cdn.example.test/pin.mp4' }] } } } } })).source, 'nekolabs')
@@ -287,4 +290,113 @@ test('auto-download routes social platforms and YouTube through the shared fallb
    const cut = youtubePlugins.find(plugin => plugin.command === 'ytcut')
    await cut.run(m, { sock, Func, isPrefix: '.', text: `${video} 00:01 00:02`, Scrap: { resolveYouTubeDownload: async () => ({ downloadUrl: 'https://cdn.example.test/source.mp4', title: 'Source' }) } })
    assert.equal(m.replies.length, 0); assert.equal(sent.length, 1); assert.ok(sent[0].duration >= 0.9 && sent[0].duration <= 1.1); assert.equal(sent[0].options.type, 'video')
+})
+
+const fdPage = '<script>var k_url_search="https://v3.fdownloader.net/api/ajaxSearch",k_exp="111",k_token="page-token",k_url_convert="https://s1.convert.example/api/json/convert",k_prefix_name="FDownloader.net"</script>'
+const fdHtml = `<div class="thumbnail"><div class="image-fb"><img src="https://cdn.example.test/t.jpg?a=1&amp;b=2"></div></div>
+<div class="content"><div class="clearfix"><h3>Video uji</h3><p>1:05</p></div></div>
+<input type="hidden" id="audioUrl" value="https://cdn.example.test/audio.mp4?x=1&amp;y=2"><input type="hidden" id="audioType" value="audio/mp4"><input type="hidden" id="FbId" value="987">
+<table class="table"><thead><tr><th>Quality</th><th>Render</th><th></th></tr></thead><tbody>
+<tr><td class="video-quality">1080p</td><td>Yes</td><td><button onclick="convertFile(this,'mp4')" data-videourl="https://cdn.example.test/1080.mp4" data-videotype="video/mp4" data-videocodec="avc1" data-fquality="1080p">Render</button></td></tr>
+<tr><td class="video-quality">720p (HD)</td><td>No</td><td><a href="https://dl.example.test/hd?token=1" class="download-link-fb" title="Download 720p (HD)">Download</a></td></tr>
+<tr><td class="video-quality">360p (SD)</td><td>No</td><td><a href="https://dl.example.test/sd?token=1" class="download-link-fb" title="Download 360p (SD)">Download</a></td></tr></tbody></table>
+<table class="table"><tbody>${[128, 192, 256, 320].map(rate => `<tr><td class="video-quality">${rate}kbps</td><td>Yes</td><td><button onclick="convertFile(this,'mp3')" data-fquality="${rate}">Convert</button></td></tr>`).join('')}</tbody></table>
+<script>k_url_convert = "https://s3.convert.example/api/json/convert"; k_exp = "222"; c_token = "convert-token"; var k_live = false;</script>`
+const fdFetch = ({ html = fdHtml, search, verify, convert } = {}) => {
+   const calls = []
+   const fetchImpl = async (input, init) => {
+      const url = new URL(input), body = Object.fromEntries(new URLSearchParams(init.body))
+      calls.push({ url: url.href, body })
+      if (url.pathname.startsWith('/en')) return new Response(fdPage)
+      if (url.pathname === '/api/userverify') return verify ? verify() : json({ success: true, token: 'verify-token' })
+      if (url.pathname === '/api/ajaxSearch') return search ? search() : json({ status: 'ok', data: html })
+      if (url.pathname === '/api/json/convert') return convert ? convert(body) : json({ status: 'success', statusCode: 200, result: `https://dl.example.test/${body.ftype}-${body.fquality}`, fileSize: '3 MB' })
+      throw new Error(`unexpected ${url}`)
+   }
+   return { calls, fetchImpl }
+}
+const fbUrl = 'https://www.facebook.com/share/v/1CEcqKVKnv/'
+
+test('FDownloader parses MP4, render and MP3 rows and follows the site token flow', async () => {
+   const parsed = parseFDownloaderResult(fdHtml)
+   assert.deepEqual(parsed.formats.map(item => item.formatId), ['video:1080:render', 'video:720', 'video:360', 'audio:128', 'audio:192', 'audio:256', 'audio:320', 'audio:original'])
+   assert.equal(parsed.title, 'Video uji'); assert.equal(parsed.duration, 65); assert.equal(parsed.id, '987'); assert.equal(parsed.live, false)
+   assert.equal(parsed.thumbnail, 'https://cdn.example.test/t.jpg?a=1&b=2'); assert.equal(parsed.audio.url, 'https://cdn.example.test/audio.mp4?x=1&y=2')
+   const { calls, fetchImpl } = fdFetch(), info = await getSocialDownloadInfo(fbUrl, { fetchImpl })
+   assert.equal(info.source, 'fdownloader'); assert.equal(info.options.length, 8); assert.ok(info.options.every(item => !('url' in item) && !('convert' in item)))
+   assert.deepEqual(calls.map(call => new URL(call.url).pathname), ['/en', '/api/userverify', '/api/ajaxSearch'])
+   assert.deepEqual(calls[2].body, { k_exp: '111', k_token: 'page-token', q: fbUrl, html: '', lang: 'en', web: 'fdownloader.net', v: 'v2', w: '', cftoken: 'verify-token' })
+})
+
+test('FDownloader selects direct, rendered, MP3 and original audio formats', async () => {
+   const { calls, fetchImpl } = fdFetch(), run = options => resolveSocialDownload(fbUrl, { fetchImpl, ...options })
+   assert.equal((await run()).media[0].url, 'https://dl.example.test/hd?token=1')
+   assert.equal((await run({ quality: '480p' })).media[0].quality, '360p (SD)')
+   const render = await run({ quality: 'highest' })
+   assert.equal(render.media[0].url, 'https://dl.example.test/mp4-1080p')
+   assert.deepEqual(calls.at(-1), { url: 'https://s3.convert.example/api/json/convert', body: { ftype: 'mp4', v_id: '987', videoUrl: 'https://cdn.example.test/1080.mp4', videoType: 'video/mp4', videoCodec: 'avc1', audioUrl: 'https://cdn.example.test/audio.mp4?x=1&y=2', audioType: 'audio/mp4', fquality: '1080p', fname: 'FDownloader.net', exp: '222', token: 'convert-token', cv: 'v2' } })
+   assert.equal((await run({ type: 'audio', bitrate: '320' })).media[0].url, 'https://dl.example.test/mp3-320')
+   assert.ok(!('videoUrl' in calls.at(-1).body))
+   assert.deepEqual((await run({ type: 'audio', format: 'm4a' })).media[0], { type: 'audio', url: 'https://cdn.example.test/audio.mp4?x=1&y=2', format: 'm4a', quality: 'original', formatId: 'audio:original' })
+   assert.equal((await run({ formatId: 'video:360' })).media[0].url, 'https://dl.example.test/sd?token=1')
+   await assert.rejects(run({ formatId: 'video:9999' }), { code: 'DOWNLOADER_BAD_FORMAT' })
+   await assert.rejects(run({ type: 'audio', format: 'flac' }), { code: 'DOWNLOADER_BAD_FORMAT' })
+   const failing = fdFetch({ convert: () => json({ status: 'success', statusCode: 500 }) })
+   assert.equal((await resolveSocialDownload(fbUrl, { ...failing, quality: 'highest' })).media[0].quality, '720p (HD)')
+   const silent = fdFetch({ html: fdHtml.replace(/<input[^>]*id="audioUrl"[^>]*>/, '') })
+   assert.deepEqual((await resolveSocialDownload(fbUrl, { ...silent, type: 'audio' })).media.map(item => [item.type, item.quality]), [['video', '360p (SD)']])
+})
+
+test('FDownloader waits for queued conversions over WebSocket and bounds the wait', async () => {
+   const opened = []
+   const fake = events => class {
+      constructor(url) { opened.push(url); this.handlers = {}; queueMicrotask(() => { for (const event of events) this.handlers.message?.(Buffer.from(event)) }) }
+      on(name, handler) { this.handlers[name] = handler }
+      terminate() { this.handlers.close?.() }
+   }
+   const queuedJob = () => json({ status: 'success', statusCode: 300, jobId: 'job/1' }), run = (events, extra) => fDownloader.download(fbUrl, { ...fdFetch({ convert: queuedJob }), formatId: 'video:1080:render', WebSocketImpl: fake(events), ...extra })
+   const data = await run(['not json', JSON.stringify({ action: 'progress', value: 40 }), JSON.stringify({ action: 'success', url: 'https://dl.example.test/done.mp4' })])
+   assert.equal(data.media[0].url, 'https://dl.example.test/done.mp4'); assert.equal(opened[0], 'wss://s3.convert.example/sub/job%2F1?fname=FDownloader.net')
+   await assert.rejects(run([JSON.stringify({ action: 'error' })]), { code: 'DOWNLOADER_UNAVAILABLE' })
+   await assert.rejects(run([], { convertTimeoutMs: 5 }), { code: 'DOWNLOADER_TIMEOUT' })
+   await assert.rejects(run([JSON.stringify({ action: 'success', url: 'http://127.0.0.1/a' })]), { code: 'DOWNLOADER_UNAVAILABLE' })
+})
+
+test('FDownloader reports Cloudflare, private, live and invalid links without retrying other providers', async () => {
+   const challenge = () => new Response('<title>Just a moment...</title>', { status: 403 })
+   await assert.rejects(resolveSocialDownload(fbUrl, { fetchImpl: async () => challenge() }), error => error.code === 'DOWNLOADER_BLOCKED' && /Cloudflare/.test(error.message))
+   await assert.rejects(resolveSocialDownload(fbUrl, fdFetch({ search: challenge })), { code: 'DOWNLOADER_BLOCKED' })
+   await assert.rejects(resolveSocialDownload(fbUrl, fdFetch({ search: () => json({ status: 'ok', mess: '<b>This video is private</b>' }) })), { code: 'DOWNLOADER_PRIVATE' })
+   await assert.rejects(resolveSocialDownload(fbUrl, fdFetch({ search: () => json({ status: 'ok', data: '<p>k</p><script>k_live = true</script>' }) })), /Livestream/)
+   const optional = fdFetch({ verify: () => new Response('missing', { status: 404 }) })
+   await resolveSocialDownload(fbUrl, optional); assert.equal(optional.calls[2].body.cftoken, '')
+   await assert.rejects(fDownloader.info('https://facebook.com.evil.test/a', { fetchImpl: unavailable }), { code: 'DOWNLOADER_BAD_URL' })
+})
+
+test('FDownloader private mode strips session tokens from the uploaded page source', async () => {
+   const source = '<html><script>["DTSGInitialData",[],{"token":"SECRET1"}];{"async_get_token":"SECRET2","browser_native_hd_url":"https://video.fbcdn.net/a.mp4"}</script><input type="hidden" name="fb_dtsg" value="SECRET3"></html>'
+   const { calls, fetchImpl } = fdFetch()
+   await resolveSocialDownload(fbUrl, { fetchImpl, html: source })
+   assert.match(calls[0].url, /download-private-video$/); assert.doesNotMatch(calls[2].body.html, /SECRET/); assert.match(calls[2].body.html, /browser_native_hd_url/)
+   assert.throws(() => fDownloaderSanitizeSource('hello'), { code: 'DOWNLOADER_BAD_INPUT' })
+})
+
+test('Facebook command exposes quality, bitrate, list and private flows interactively', async () => {
+   assert.deepEqual(facebookPlugin.command, ['facebook', 'fbmp3', 'fbvn', 'fbprivate']); assert.equal(facebookPlugin.hidden, 'fb')
+   assert.deepEqual(parseFacebookArguments([fbUrl, '1080p'], 'fb'), { type: 'video', list: false, quality: '1080p', format: 'mp4' })
+   assert.equal(parseFacebookArguments([fbUrl, '320kbps'], 'fbmp3').bitrate, '320'); assert.equal(parseFacebookArguments([fbUrl, 'mp3'], 'fbprivate').type, 'audio')
+   assert.throws(() => parseFacebookArguments([fbUrl, 'xyz'], 'fb'), { code: 'DOWNLOADER_BAD_INPUT' })
+   const lists = [], sock = { ...socket(), sendList: async (...args) => { lists.push(args) } }, { fetchImpl } = fdFetch(), delivered = []
+   const Scrap = { getSocialDownloadInfo: (url, options) => getSocialDownloadInfo(url, { ...options, fetchImpl }), resolveSocialDownload: (url, options) => resolveSocialDownload(url, { ...options, fetchImpl }) }
+   const Func = { persistToFile: async url => { delivered.push(url); return '/nonexistent/fb.mp3' }, sendDownloaderMedia: async (m, _sock, _Func, data) => { delivered.push(data.media[0].url) } }
+   const run = (command, args, extra = {}) => { const m = message(extra); return facebookPlugin.run(m, { sock, Func, Scrap, isPrefix: '.', command, args }).then(() => m) }
+   await run('fb', [fbUrl, 'list'])
+   assert.equal(lists[0][1].image, 'https://cdn.example.test/t.jpg?a=1&b=2'); assert.deepEqual(lists[0][1].sections[0].rows.map(row => row.id), ['1080p', '720p', '360p'].map(value => `.fb ${fbUrl} ${value}`))
+   assert.equal(lists[0][1].sections[1].rows.length, 5); assert.match(lists[0][1].fallbackText, /\.fbmp3 .* 320/)
+   await run('fb', [fbUrl]); assert.equal(delivered.at(-1), 'https://dl.example.test/hd?token=1'); assert.match(lists.at(-1)[1].text, /Terkirim: MP4 720p/)
+   await run('fbmp3', [fbUrl, '320']); assert.equal(delivered.at(-1), 'https://dl.example.test/mp3-320'); assert.equal(sock.messages.at(-1)[1].mimetype, 'audio/mpeg')
+   const before = delivered.length, quoted = { mimetype: 'text/html', download: async () => Buffer.from('<html>facebook</html>') }
+   assert.match((await run('fbprivate', [fbUrl], { isGroup: true, quoted })).replies[0], /chat pribadi/)
+   assert.match((await run('fbprivate', [fbUrl])).replies[0], /Ctrl\+U/); assert.equal(delivered.length, before)
+   await run('fbprivate', [fbUrl, '360p'], { quoted }); assert.equal(delivered.at(-1), 'https://dl.example.test/sd?token=1')
 })
