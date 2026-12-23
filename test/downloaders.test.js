@@ -12,6 +12,7 @@ import { getSocialDownloadInfo, getYouTubeInfo, getYouTubeQualities, resolveSoci
 import youtubePlugins, { parseYouTubeCutArguments, parseYouTubeDownloadArguments, parseYouTubeMultiArguments, parseYouTubePlaylistArguments } from '../plugins/download/youtube-audio.js'
 import socialPlugins, { parseSocialDownloadArguments } from '../plugins/download/social.js'
 import facebookPlugin, { parseFacebookArguments } from '../plugins/download/facebook.js'
+import { fdown, parseFdownResult } from '../lib/scrapers/fdown.js'
 import { fDownloader, fDownloaderSanitizeSource, parseFDownloaderResult } from '../lib/scrapers/fdownloader.js'
 import instagramPlugin from '../plugins/download/instagram.js'
 import twitterPlugin from '../plugins/download/twitter.js'
@@ -175,7 +176,8 @@ const mockReal = (overrides = {}) => ({ resolve: async () => ({ downloadUrl: 'ht
    const noHub = { info: () => { throw new Error('must not call') } }, facebookProvider = { info: async () => ({ source: 'fdownloader', options: [] }), download: async () => { calls.push('facebook'); return { source: 'fdownloader', media: [] } } }
    assert.equal((await resolveSocialDownload(facebook, { providers: { hub: noHub, facebook: facebookProvider } })).source, 'fdownloader')
    assert.equal((await getSocialDownloadInfo(facebook, { providers: { hub: noHub, facebook: facebookProvider } })).source, 'fdownloader')
-   await assert.rejects(resolveSocialDownload(facebook, { providers: { hub: noHub, facebook: { download: unavailable } } }), { code: 'DOWNLOADER_BLOCKED' })
+   await assert.rejects(resolveSocialDownload(facebook, { providers: { hub: noHub, facebook: { download: unavailable }, facebookFallback: { download: unavailable } } }), { code: 'DOWNLOADER_BLOCKED' })
+   assert.equal((await resolveSocialDownload(facebook, { providers: { hub: noHub, facebook: { download: unavailable }, facebookFallback: { download: async () => ({ source: 'fdown', media: [] }) } } })).source, 'fdown')
    assert.equal((await resolveSocialDownload(post, { providers: { hub: { info: () => { throw new Error('must not call') } }, instagram: async () => { calls.push('instagram'); return { media: [{ type: 'image', url: 'https://cdn.example.test/a.jpg' }, { type: 'image', url: 'https://cdn.example.test/b.jpg' }] } } } })).source, 'reelsvideo')
    assert.equal((await resolveSocialDownload(twitter, { providers: { hub: mockHub({ download: unavailable }), twitter: async () => { calls.push('twitter'); return { status: true, result: { download_url: [{ type: 'video', url: 'https://cdn.example.test/twitter.mp4' }] } } } } })).source, 'nexray')
    assert.equal((await resolveSocialDownload(pinterest, { providers: { hub: { info: unavailable }, pinterest: async () => { calls.push('pinterest'); return { success: true, result: { medias: [{ type: 'video', url: 'https://cdn.example.test/pin.mp4' }] } } } } })).source, 'nekolabs')
@@ -362,7 +364,7 @@ test('FDownloader waits for queued conversions over WebSocket and bounds the wai
    await assert.rejects(run([JSON.stringify({ action: 'success', url: 'http://127.0.0.1/a' })]), { code: 'DOWNLOADER_UNAVAILABLE' })
 })
 
-test('FDownloader reports Cloudflare, private, live and invalid links without retrying other providers', async () => {
+test('FDownloader reports Cloudflare, private, live and invalid links', async () => {
    const challenge = () => new Response('<title>Just a moment...</title>', { status: 403 })
    await assert.rejects(resolveSocialDownload(fbUrl, { fetchImpl: async () => challenge() }), error => error.code === 'DOWNLOADER_BLOCKED' && /Cloudflare/.test(error.message))
    await assert.rejects(resolveSocialDownload(fbUrl, fdFetch({ search: challenge })), { code: 'DOWNLOADER_BLOCKED' })
@@ -399,4 +401,63 @@ test('Facebook command exposes quality, bitrate, list and private flows interact
    assert.match((await run('fbprivate', [fbUrl], { isGroup: true, quoted })).replies[0], /chat pribadi/)
    assert.match((await run('fbprivate', [fbUrl])).replies[0], /Ctrl\+U/); assert.equal(delivered.length, before)
    await run('fbprivate', [fbUrl, '360p'], { quoted }); assert.equal(delivered.at(-1), 'https://dl.example.test/sd?token=1')
+})
+
+const fdownItem = (badge, name, action, audio) => `<div class="media-item ${audio ? 'media-item--audio' : ''}"><div class="media-item__info"><span class="badge"><svg></svg>${badge}</span> <span class="media-item__quality">${name}</span> <span class="media-item__size">N/A</span> <span class="media-item__ext">${audio ? 'MP3' : 'MP4'}</span></div><div class="media-item__action">${action}</div></div>`
+const fdownRender = id => `<button class="btn btn-render" data-media-id="${id}" data-download-url="url-${id}" data-provider="provider-${id}">Render</button>`
+const fdownLink = `https://fdown.vn/media/stream/${'a'.repeat(3900)}=`
+const fdownHtml = `<img class="media-result__thumb" src="https://cdn.example.test/t.jpg?a=1&amp;b=2"><h3 class="media-result__title">Facebook Video</h3><span class="media-result__duration">4:51</span><div class="media-result__list">
+${fdownItem('720p (HD)', 'High Quality', `<a href="${fdownLink}" class="btn btn-download">Download now</a>`)}${fdownItem('360p (SD)', 'Standard Quality', '<a href="/media/stream/sd=" class="btn btn-download">Download now</a>')}
+${fdownItem('1080p', 'Best Quality', fdownRender('3'))}${fdownItem('MP3', 'Audio', fdownRender('8'), true)}${fdownItem('MP3', 'Audio', fdownRender('9'), true)}</div>`
+const fdownFetch = ({ search, progress = [{ status: 'processing', progress: 40 }, { status: 'completed', download_url: '/media/stream/done=' }] } = {}) => {
+   const calls = [], steps = [...progress]
+   const fetchImpl = async (input, init) => {
+      const url = new URL(input), body = init.body ? JSON.parse(init.body) : null
+      if (url.hostname !== 'fdown.vn') return new Response('<title>Just a moment...</title>', { status: 403 })
+      calls.push({ path: url.pathname, body, headers: new Headers(init.headers) })
+      if (url.pathname === '/en') return new Response('<meta name="csrf-token" content="csrf-1">', { headers: [['set-cookie', 'XSRF-TOKEN=xsrf%3D; path=/; secure'], ['set-cookie', 'session=abc; httponly']] })
+      if (url.pathname === '/api/download') return search ? search() : json({ success: true, html: fdownHtml })
+      if (url.pathname === '/api/download/render') return json({ success: true, process_id: 'job-1', download_url: 'next-url', provider: 'next-provider' })
+      if (url.pathname === '/api/download/progress') return json({ success: true, ...steps.shift() })
+      throw new Error(`unexpected ${url}`)
+   }
+   return { calls, fetchImpl, pollIntervalMs: 1 }
+}
+
+test('fdown.vn takes over when FDownloader is blocked and follows its session, render and progress flow', async () => {
+   const parsed = parseFdownResult(fdownHtml)
+   assert.deepEqual(parsed.formats.map(item => item.formatId), ['video:720', 'video:360', 'video:1080:render', 'audio:default:render', 'audio:default:render:2'])
+   assert.equal(parsed.duration, 291); assert.equal(parsed.thumbnail, 'https://cdn.example.test/t.jpg?a=1&b=2')
+   const direct = fdownFetch(), data = await resolveSocialDownload(fbUrl, direct)
+   assert.equal(data.source, 'fdown'); assert.equal(data.media[0].url, fdownLink)
+   const sent = []
+   await sendDownloaderMedia(message(), { ...socket(), sendMedia: async (_chat, url) => { sent.push(url) } }, {}, data)
+   assert.deepEqual(sent, [fdownLink])
+   const { headers, body } = direct.calls[1]
+   assert.deepEqual(body, { url: fbUrl }); assert.equal(headers.get('x-csrf-token'), 'csrf-1'); assert.equal(headers.get('x-xsrf-token'), 'xsrf='); assert.equal(headers.get('cookie'), 'XSRF-TOKEN=xsrf%3D; session=abc')
+   const info = await getSocialDownloadInfo(fbUrl, fdownFetch())
+   assert.equal(info.source, 'fdown'); assert.ok(info.options.every(item => !('url' in item) && !('job' in item)))
+   const render = fdownFetch(), high = await resolveSocialDownload(fbUrl, { ...render, quality: '1080p' })
+   assert.equal(high.media[0].url, 'https://fdown.vn/media/stream/done='); assert.deepEqual(render.calls[2].body, { download_url: 'url-3', provider: 'provider-3' })
+   assert.deepEqual(render.calls.at(-1).body, { process_id: 'job-1', download_url: 'next-url', provider: 'next-provider' })
+   const audio = await resolveSocialDownload(fbUrl, { ...fdownFetch(), type: 'audio', bitrate: '320' })
+   assert.equal(audio.media[0].type, 'audio'); assert.equal(audio.media[0].format, 'mp3')
+   const lists = [], sock = { ...socket(), sendList: async (...args) => { lists.push(args) } }
+   await facebookPlugin.run(message(), { sock, Scrap: { getSocialDownloadInfo: url => getSocialDownloadInfo(url, fdownFetch()) }, isPrefix: '.', command: 'fb', args: [fbUrl, 'list'] })
+   assert.equal(lists[0][1].footer, 'Sumber: fdown.vn'); assert.equal(lists[0][1].sections[0].rows.length, 3)
+})
+
+test('fdown.vn reports refusals clearly and never receives private page sources', async () => {
+   const run = (search, extra) => fdown.info(fbUrl, { ...fdownFetch({ search }), ...extra })
+   await assert.rejects(run(() => new Response('<title>Attention Required! | Cloudflare</title>', { status: 403 })), { code: 'DOWNLOADER_BLOCKED', provider: 'fdown' })
+   await assert.rejects(run(() => json({ d: 'ZW5jcnlwdGVk' })), { code: 'DOWNLOADER_BLOCKED' })
+   await assert.rejects(run(() => json({ success: false, code: 'turnstile_required' }, 403)), /Turnstile/)
+   await assert.rejects(run(() => json({}, 429)), /satu menit/)
+   await assert.rejects(run(() => json({ message: 'x', errors: { url: ['Invalid link'] } }, 422)), /Invalid link/)
+   await assert.rejects(run(() => json({ success: true, html: '<p></p>' })), { code: 'DOWNLOADER_UNAVAILABLE' })
+   await assert.rejects(fdown.download(fbUrl, { ...fdownFetch({ progress: [{ status: 'failed' }] }), formatId: 'video:1080:render' }), /gagal memproses/)
+   await assert.rejects(fdown.download(fbUrl, { ...fdownFetch({ progress: Array(200).fill({ status: 'processing' }) }), formatId: 'video:1080:render', convertTimeoutMs: 20 }), { code: 'DOWNLOADER_TIMEOUT' })
+   await assert.rejects(resolveSocialDownload(fbUrl, fdownFetch({ search: () => json({ d: 'x' }) })), error => error.code === 'DOWNLOADER_BLOCKED' && /FDownloader[^]*Cadangan: fdown\.vn/.test(error.message))
+   const secret = fdownFetch()
+   await assert.rejects(resolveSocialDownload(fbUrl, { ...secret, html: '<html>facebook</html>' }), { code: 'DOWNLOADER_BLOCKED' }); assert.equal(secret.calls.length, 0)
 })
