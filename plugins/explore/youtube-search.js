@@ -1,8 +1,6 @@
 import { isJidNewsletter } from 'baileys'
-import ytsearch from 'yt-search'
 
-import { y2mate } from '../../lib/scrapers/y2mate.js'
-import { youtubeToolkit } from '../../lib/scrapers/youtube-toolkit.js'
+import { resolveYouTubeDownload, searchYouTube } from '../../lib/scrapers/downloader.js'
 import { frame } from '../../lib/functions/utilities.js'
 import { formatNumber } from '../../lib/functions/common.js'
 
@@ -11,10 +9,7 @@ export default {
    hidden: ['yts', 'ytsa', 'ytsv'],
    category: 'explore',
    async run(m, {
-      sock,
-      isPrefix,
-      command,
-      text
+      sock, Scrap, isPrefix, command, text
    }) {
       try {
          const keyCache = m.sender + 'youtube-search'
@@ -32,27 +27,27 @@ export default {
                return m.reply('❌ Video is too long. Maximum duration is 24 minutes.')
             const shouldAsAudio = command === 'ytsa'
             if (shouldAsAudio) {
-               const data = await y2mate(result.url)
+               const data = await (Scrap?.resolveYouTubeDownload || resolveYouTubeDownload)(result.url, { type: 'audio', format: 'mp3' })
                await sock.sendMedia(m.chat, data.downloadUrl, data.title || result.title, m, {
                   audio: true,
                   ptt: isJidNewsletter(m.chat)
                })
             }
             else {
-               const data = await youtubeToolkit(result.url)
-               if (data.result.duration_seconds > 1440)
+               const data = await (Scrap?.resolveYouTubeDownload || resolveYouTubeDownload)(result.url, { type: 'video', format: 'mp4', quality: '720p' })
+               if (data.duration > 1440)
                   return m.reply('❌ Video is too long. Maximum duration is 24 minutes.')
-               await sock.sendMedia(m.chat, data.result.download_url, data.result.title || result.title, m)
+               await sock.sendMedia(m.chat, data.downloadUrl, data.title || result.title, m)
             }
          }
          else {
             if (!text)
                return m.reply(`👉🏻 *Example*: ${isPrefix + command} abnormal heat`)
             await m.react('🕒')
-            const data = await ytsearch(text)
-            if (!data.all?.length)
+            const data = await (Scrap?.searchYouTube || searchYouTube)(text)
+            if (!data.videos?.length)
                return m.reply('❌ Failed to get data.')
-            const flattedResult = data.all.flatMap((result, index, array) => {
+            const flattedResult = data.videos.flatMap((result, index, array) => {
                const lines = [
                   `${index + 1}. ${result.title}`,
                   `*Views*: ${formatNumber(result.views || 0)}`,
@@ -68,7 +63,7 @@ export default {
                `*Example*: ${isPrefix}ytsv 1`
             ], '📄')
             const printList = frame('YOUTUBE SEARCH', flattedResult, '🎥')
-            ExploreSession.set(keyCache, data.all)
+            ExploreSession.set(keyCache, data.videos)
             await m.reply(printHowTo + '\n\n' +
                printList)
          }

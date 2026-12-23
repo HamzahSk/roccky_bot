@@ -18,11 +18,18 @@ incoming and quoted messages, `listener.js` applies permissions and dispatches
 plugins, and `socket-client.js` supplies send/media helpers. MongoDB and PostgreSQL
 remain optional backends behind local atomic snapshots and pending-upload markers.
 Downloader and AI providers remain in `lib/scrapers/` and their existing plugins.
-ImageTools adds `lib/scrapers/imagetools.js` for its static catalog, bounded gallery
-API and YouTube thumbnails, and `lib/functions/image-tools.js` for 40 local image
-operations using the existing Sharp dependency, loaded lazily and serialized to
-one active edit. Chromium is isolated under `.github/chromium/`; it is not
-installed by or loaded into the WhatsApp runtime.
+The downloader feature adds `real-y2mate.js` (YouTube hub v3, search, playlist and
+metadata), `ytdownloaderhub.js` (social/YouTube jobs) and `downloader.js` for
+provider fallback/queueing. `downloader-utils.js` shares public URL validation,
+format selection and bounded polling; `lib/functions/downloader.js` sends social
+media and albums. The old convert1s planes are not called. TikTok stays on
+Rocky's TikWM because YTDownloaderHub reports it as not live; Reddit can fall back
+to ImageTools for images. ImageTools adds `lib/scrapers/imagetools.js` for its
+static catalog, bounded gallery API and YouTube thumbnails, and
+`lib/functions/image-tools.js` for 40 local image operations using the existing
+Sharp dependency, loaded lazily and serialized to one active edit. Chromium is
+isolated under `.github/chromium/`; it is not installed by or loaded into the
+WhatsApp runtime.
 
 The previous launcher unconditionally imported a nonexistent HTTP AI server unless
 an environment flag disabled it. Its scripts and Hono dependencies were stale;
@@ -79,8 +86,10 @@ now share one context and one permission table. Uncached quoted-message sender I
 are preserved, including LIDs, instead of becoming undefined.
 
 Existing command/alias declarations remain intact. After the ImageTools feature,
-offline discovery yields 129 plugin files, 203 handlers, 486 commands/aliases,
-and 25 passive events; `npm run check:plugins` is the authoritative count.
+offline discovery yielded 129 plugin files, 203 handlers and 486 commands/aliases;
+after downloader integration it yields 130 files, 211 handlers, 514 commands/aliases,
+and 25 passive events. `npm run check:plugins` is the authoritative count. The
+`ytmp3`/`ytmp4` commands and `yta`/`ytaudio` aliases share one download plugin.
 
 ## Dependencies and deployment
 
@@ -114,9 +123,11 @@ commands. No standalone lint configuration existed in the runtime application;
 
 The Chromium workflow runs the bot checks before installing its isolated browser
 package, then runs an offline browser fixture and optional public scrape. It
-uploads JSON/PNG artifacts without secrets. ImageTools gallery tests mock the
-provider; live Pinterest/Reddit/Twitter availability is not asserted. Live
-WhatsApp login/reconnect, remote MongoDB/PostgreSQL services, and third-party
+uploads JSON/PNG artifacts without secrets. ImageTools gallery and downloader
+provider tests mock the APIs; live Pinterest/Reddit/Twitter and YouTube
+availability is not asserted. YTDownloaderHub reports YouTube mostly paused and
+TikTok not live; real-y2mate can gate individual videos through app/DMCA policy.
+Live WhatsApp login/reconnect, remote MongoDB/PostgreSQL services, and third-party
 AI/downloader API responses still require separate verification. The startup test executes the real launcher and worker with fake Baileys
 transport/authentication; it does not certify a live connection. Provider endpoints, credentials,
 and upstream availability can still cause individual commands to fail. The large

@@ -37,7 +37,12 @@ lib/
   media-process.js         bounded, timed external process runner
   functions/               named ESM helpers, assembled into #func's Func namespace
     image-tools.js         bounded local image operations (Sharp + pixel helpers)
+    downloader.js          shared social media delivery and album handling
   scrapers/                external provider implementations, assembled into #scrap
+    downloader.js          YouTube/social provider orchestration and fallbacks
+    downloader-utils.js    public URL, format, selection and polling helpers
+    real-y2mate.js         YouTube hub v3, search, playlist and metadata
+    ytdownloaderhub.js     social/YouTube job API (TikTok marked not live)
     imagetools.js          ImageTools.org catalog, gallery API and YouTube thumbnails
   components/              scheduler, maintenance, quizzes, reminders, moderation
 plugins/                   bot commands and passive events, grouped by responsibility
@@ -52,7 +57,10 @@ Plugin folders are `admin-tools`, `ai`, `download`, `explore`, `group`, `maker`,
 `other`, `owner`, `partner`, `tools`, and `user-info`. Display metadata may use
 spaces (`admin tools`, `user info`, `sound effect`) and additional categories such
 as `games` and `reaction`; do not rename command/category strings just to match
-paths. `plugins/menu.js` and `plugins/_quiz-registry.js` are also plugins.
+paths. `plugins/menu.js` and `plugins/_quiz-registry.js` are also plugins. Downloader
+commands belong to `download`; `ytmp3` and `ytmp4` share `plugins/download/youtube-audio.js`.
+The existing `yta`/`ytaudio` aliases stay there. Use the shared scraper fallback
+chain instead of calling an expired provider directly.
 
 Use `lib/` for shared runtime code; do not add a parallel `src/` implementation.
 Put general helpers in `functions/common.js`, media helpers in the existing media

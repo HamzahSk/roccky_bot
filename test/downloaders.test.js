@@ -1,0 +1,267 @@
+import '../config.js'
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DownloaderError, downloaderFilename, downloaderSelection, downloaderUrl, downloaderUrls, youtubeDownloaderId, youtubeDownloaderItemUrl, youtubeDownloaderPlaylistId } from '../lib/scrapers/downloader-utils.js'
+import { realY2mate, realY2mateAllowedFeatures, realY2mateAppPolicy, realY2mateCheckBlocked, realY2mateFormats, realY2matePlaylist, realY2matePricing, realY2mateResolve, realY2mateSearch, realY2mateVideoInfo, realY2mateVpnStatus } from '../lib/scrapers/real-y2mate.js'
+import { ytDownloaderHub, ytDownloaderHubCancel, ytDownloaderHubDownload, ytDownloaderHubFileUrl, ytDownloaderHubHealth, ytDownloaderHubInfo, ytDownloaderHubJob, ytDownloaderHubSelectFormat, ytDownloaderHubStart } from '../lib/scrapers/ytdownloaderhub.js'
+import { getSocialDownloadInfo, getYouTubeInfo, resolveSocialDownload, resolveYouTubeDownload, searchYouTube } from '../lib/scrapers/downloader.js'
+import youtubePlugins, { parseYouTubeCutArguments, parseYouTubeDownloadArguments, parseYouTubeMultiArguments, parseYouTubePlaylistArguments } from '../plugins/download/youtube-audio.js'
+import socialPlugins, { parseSocialDownloadArguments } from '../plugins/download/social.js'
+import facebookPlugin from '../plugins/download/facebook.js'
+import instagramPlugin from '../plugins/download/instagram.js'
+import twitterPlugin from '../plugins/download/twitter.js'
+import pinterestPlugin from '../plugins/download/pin.js'
+import autoDownloadPlugin from '../plugins/download/_auto-download.js'
+import { sendDownloaderMedia } from '../lib/functions/downloader.js'
+
+const id = 'jNQXAC9IVRw', second = 'dQw4w9WgXcQ', jobId = '0123456789abcdef0123456789abcdef'
+const video = `https://www.youtube.com/watch?v=${id}`
+const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } })
+const unavailable = () => { throw new DownloaderError('DOWNLOADER_BLOCKED', 'Provider paused') }
+const message = (extra = {}) => { const replies = [], reactions = []; return { chat: 'test@g.us', sender: 'sender@s.whatsapp.net', replies, reactions, async reply(value) { replies.push(value) }, async react(value) { reactions.push(value) }, ...extra } }
+const socket = () => { const media = [], messages = []; return { media, messages, async sendMedia(...args) { media.push(args) }, async sendMessage(...args) { messages.push(args) } } }
+const hubOption = (formatId, kind, ext, qualityHeight, hasAudio = true) => ({ format_id: formatId, kind, ext, quality_height: qualityHeight, has_audio: hasAudio, quality_label: qualityHeight ? `${qualityHeight}p` : null })
+const mockHub = (overrides = {}) => ({ info: async () => ({ platform: 'facebook', title: 'Hub video', duration: 20, options: [{ formatId: 'video:720', kind: 'video', ext: 'mp4', qualityHeight: 720, hasAudio: true }] }), download: async () => ({ downloadUrl: 'https://cdn.example.test/hub.mp4', filename: 'hub.mp4' }), ...overrides })
+const mockReal = (overrides = {}) => ({ resolve: async () => ({ downloadUrl: 'https://cdn.example.test/real.mp4', title: 'Real', duration: 19, format: 'mp4', type: 'video' }), ...overrides })
+
+ test('downloader URL and selection helpers reject private, credentialed and spoofed hosts', () => {
+   for (const value of [id, `http://youtu.be/${id}`, `https://www.youtube.com/watch?v=${id}`, `https://m.youtube.com/shorts/${id}`, `https://www.youtube.com/embed/${id}`, `https://youtube.com/live/${id}`]) assert.equal(youtubeDownloaderId(value), id)
+   assert.equal(youtubeDownloaderId(`https://youtube.com.evil.test/watch?v=${id}`), null)
+   assert.equal(youtubeDownloaderId(`https://youtube.com:8443/watch?v=${id}`), null)
+   assert.equal(youtubeDownloaderPlaylistId('PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf'), 'PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf')
+   assert.equal(youtubeDownloaderPlaylistId(`http://www.youtube.com/playlist?list=PLabc123`), 'PLabc123')
+   assert.equal(youtubeDownloaderItemUrl({ type: 'stream', id }), video)
+   assert.equal(youtubeDownloaderItemUrl({ type: 'stream', url: 'https://evil.test/a', id }), video)
+   assert.equal(youtubeDownloaderItemUrl({ type: 'stream', id: `/watch?v=${id}` }), video)
+   assert.equal(youtubeDownloaderItemUrl({ type: 'stream', id: 'https://evil.test/a' }), null)
+   assert.equal(youtubeDownloaderItemUrl({ type: 'playlist', id: 'PLabc123' }), 'https://www.youtube.com/playlist?list=PLabc123')
+   assert.equal(downloaderUrl('http://example.test/a', undefined, { httpsOnly: false }), 'http://example.test/a')
+   assert.throws(() => downloaderUrl('http://example.test/a'), { code: 'DOWNLOADER_BAD_URL' })
+   for (const value of ['https://127.0.0.1/a', 'https://user:pass@example.com/a', 'https://[::1]/a', 'file:///etc/passwd', {}]) assert.throws(() => downloaderUrl(value, 'https://example.test'), { code: 'DOWNLOADER_BAD_URL' })
+   assert.deepEqual(downloaderSelection('1,3-4'), [1, 3, 4])
+   assert.throws(() => downloaderSelection('1-4'), { code: 'DOWNLOADER_BAD_INPUT' })
+   assert.equal(downloaderFilename('a/b:video', 'mp4'), 'a_b_video.mp4')
+   assert.deepEqual(downloaderUrls(`Lihat ${video}, dan https://x.com/a/status/1!`), [video, 'https://x.com/a/status/1'])
+})
+
+ test('real-y2mate exposes its catalog and public search, playlist and metadata contract', async () => {
+   assert.deepEqual(realY2mateFormats().audio[0], { format: 'mp3', bitrates: ['320kbps', '192kbps', '128kbps', '64kbps'] })
+   assert.deepEqual(realY2mateFormats().video.map(item => item.format), ['mp4', 'webm', 'mkv'])
+   assert.equal(realY2mate.tools()[0].id, 'youtube')
+   assert.equal(realY2mate.detect(video), 'youtube')
+   assert.equal(realY2mate.detect('https://facebook.com/a'), null)
+   const calls = []
+   const fetchImpl = async (url, options) => {
+      const address = new URL(url); calls.push({ address, options })
+      if (address.hostname === 'yt-meta.convert1s.com' && address.pathname === '/search') return json({ items: [{ type: 'stream', id: video, title: 'Video', thumbnailUrl: 'https://i.ytimg.com/a.jpg', duration: 19, viewCount: 42 }, { type: 'channel', id: 'UCabcdef', title: 'Channel' }, { type: 'playlist', id: 'PLabc123', title: 'Playlist' }], nextPageToken: 'next', hasNextPage: true })
+      if (address.pathname === '/playlist') return json({ playlist: { title: 'List' }, items: [{ id, title: 'One' }, { id, title: 'Duplicate' }, { id: second, title: 'Two' }] })
+      if (address.pathname === '/oembed') return json({ title: 'Me at the zoo', author_name: 'jawed', thumbnail_url: 'https://i.ytimg.com/a.jpg' })
+      if (address.pathname === '/allowed-features') return json({ allowed_features: ['download_multi', 'download_playlist'], country: 'ID' })
+      if (address.pathname === '/vpn-status') return json({ blocked: 0, country: 'ID' })
+      if (address.pathname === '/api/pricing') return json({ country: 'ID', tier: 'free', plans: { monthly: { price: 5 } } })
+      if (address.pathname === '/api/app-policy') return json({ appRequired: false, code: 'OK' })
+      if (address.pathname === '/api/check') return json({ blocked: true, message: 'DMCA' })
+      throw new Error(`Unexpected ${address.href}`)
+   }
+   const search = await realY2mateSearch('lofi', { limit: 3, pageToken: 'token', fetchImpl })
+   assert.equal(search.total, 3); assert.equal(search.videos.length, 1); assert.equal(search.channels.length, 1); assert.equal(search.playlists.length, 1); assert.equal(search.nextPageToken, 'next')
+   assert.equal(calls[0].address.searchParams.get('q'), 'lofi'); assert.equal(calls[0].address.searchParams.get('limit'), '3'); assert.equal(calls[0].address.searchParams.get('page'), 'token')
+   const playlist = await realY2matePlaylist('https://www.youtube.com/playlist?list=PLabc123', { fetchImpl })
+   assert.equal(playlist.title, 'List'); assert.deepEqual(playlist.items.map(item => item.id), [id, second])
+   assert.equal((await realY2mateVideoInfo(id, { fetchImpl })).title, 'Me at the zoo')
+   assert.deepEqual((await realY2mateAllowedFeatures({ fetchImpl })).allowedFeatures, ['download_multi', 'download_playlist'])
+   assert.equal((await realY2mateVpnStatus({ fetchImpl })).blocked, false)
+   assert.equal((await realY2matePricing({ fetchImpl })).plans[0].price, 5)
+   assert.equal((await realY2mateAppPolicy(video, { fetchImpl })).appRequired, false)
+   assert.equal((await realY2mateCheckBlocked(video, { fetchImpl })).blocked, true)
+   assert.equal(calls[0].options.headers.get('origin'), 'https://real-y2mate.com')
+})
+
+ test('real-y2mate uses hub v3, polls status and honors app policy and format validation', async () => {
+   const calls = []
+   const fetchImpl = async (url, options) => {
+      const address = new URL(url); calls.push({ address, options })
+      if (address.pathname === '/api/app-policy') return json({ appRequired: false })
+      if (address.pathname === '/api/download') return json({ statusUrl: 'https://worker.example.test/status/one', title: 'Title' })
+      if (address.pathname === '/status/one') return json({ download_url: 'https://worker.example.test/files/one/output.mp4?token=short', filename: 'one.mp4', duration: 19, status: 'completed', qualityChanged: true, selectedQuality: '360p' })
+      throw new Error(`Unexpected ${address.href}`)
+   }
+   const data = await realY2mateResolve(`https://youtu.be/${id}`, { type: 'video', format: 'mp4', quality: '720p', pollIntervalMs: 1, fetchImpl })
+   assert.equal(data.downloadUrl, 'https://worker.example.test/files/one/output.mp4?token=short'); assert.equal(data.duration, 19); assert.equal(data.qualityChanged, true); assert.equal(data.provider, 'real-y2mate')
+   assert.deepEqual(JSON.parse(calls[1].options.body), { url: video, os: 'windows', output: { type: 'video', format: 'mp4', quality: '720p' } })
+   assert.equal(calls[2].address.hostname, 'worker.example.test')
+   const audio = await realY2mateResolve(video, { type: 'audio', format: 'mp3', bitrate: '192kbps', fetchImpl: async (url, options) => { if (new URL(url).pathname === '/api/app-policy') return json({ appRequired: false }); assert.deepEqual(JSON.parse(options.body).audio, { bitrate: '192k' }); return json({ downloadUrl: 'https://cdn.example.test/a.mp3', title: 'Audio' }) } })
+   assert.equal(audio.format, 'mp3')
+   await assert.rejects(realY2mateResolve(video, { type: 'video', format: 'avi', fetchImpl }), { code: 'DOWNLOADER_BAD_FORMAT' })
+   await assert.rejects(realY2mateResolve(video, { type: 'audio', format: 'wav', bitrate: '320k', fetchImpl }), { code: 'DOWNLOADER_BAD_FORMAT' })
+   await assert.rejects(realY2mateResolve(video, { fetchImpl: async () => json({ appRequired: true, code: 'APP_REQUIRED' }) }), error => error.code === 'DOWNLOADER_BLOCKED' && error.message.includes('APP_REQUIRED'))
+})
+
+ test('YTDownloaderHub exposes platforms, normalizes info and selects safe formats', async () => {
+   assert.deepEqual(ytDownloaderHub.tools().map(item => item.platform), ['youtube', 'youtube-shorts', 'tiktok', 'facebook', 'instagram', 'twitter', 'pinterest', 'reddit'])
+   assert.equal(ytDownloaderHub.limits().maxFileMb, 500); assert.equal(ytDownloaderHub.limits().playlist, false); assert.equal(ytDownloaderHub.limits().tiktokStatus, 'not-live')
+   for (const [value, platform] of [['https://www.facebook.com/reel/1', 'facebook'], ['https://fb.watch/1', 'facebook'], ['https://www.instagram.com/reel/1', 'instagram'], ['https://x.com/a/status/1', 'twitter'], ['https://pin.it/a', 'pinterest'], ['https://www.pinterest.co.uk/pin/1', 'pinterest'], ['https://www.reddit.com/r/test/comments/1', 'reddit'], ['https://vt.tiktok.com/a', 'tiktok'], [`https://youtu.be/${id}`, 'youtube']]) assert.equal(ytDownloaderHub.detect(value), platform)
+   assert.equal(ytDownloaderHub.detect('https://facebook.com.evil.test/a'), null); assert.equal(ytDownloaderHub.detect('https://facebook.com:8443/a'), null)
+   const calls = []
+   const fetchImpl = async (url, options) => { calls.push({ url: String(url), options }); return json({ platform: 'instagram', title: 'Reel', uploader: 'NASA', duration: 30, thumbnail: 'https://cdn.example.test/a.jpg', options: [hubOption('video:1080', 'video', 'mp4', 1080), hubOption('video:720', 'video', 'mp4', 720), hubOption('video:360', 'video', 'mp4', 360), hubOption('audio:mp3', 'audio', 'mp3'), hubOption('audio:m4a', 'audio', 'm4a'), { ...hubOption('video:large', 'video', 'mp4', 2160), size_over_limit: true }] }) }
+   const data = await ytDownloaderHubInfo('http://www.instagram.com/reel/1', { fetchImpl })
+   assert.equal(data.title, 'Reel'); assert.equal(data.options.length, 6); assert.equal(calls[0].url, 'https://ytdownloaderhub.com/api/info'); assert.deepEqual(JSON.parse(calls[0].options.body), { url: 'https://www.instagram.com/reel/1' })
+   assert.equal(ytDownloaderHubSelectFormat(data.options, { type: 'video', format: 'mp4' }).formatId, 'video:720')
+   assert.equal(ytDownloaderHubSelectFormat(data.options, { type: 'video', format: 'mp4', quality: '480p' }).formatId, 'video:360')
+   assert.equal(ytDownloaderHubSelectFormat(data.options, { type: 'audio', format: 'm4a' }).formatId, 'audio:m4a')
+   assert.equal(ytDownloaderHubSelectFormat(data.options, { formatId: 'video:large' }), null)
+})
+
+ test('YTDownloaderHub starts, polls, cancels and resolves relative job files without calling TikTok', async () => {
+   const calls = []
+   const fetchImpl = async (url, options) => {
+      const address = new URL(url); calls.push({ address, options })
+      if (address.pathname === '/health') return json({ ok: true })
+      if (address.pathname === '/api/download') return json({ job: { id: jobId, status: 'queued' } })
+      if (address.pathname === `/api/jobs/${jobId}` && options.method === 'DELETE') return json({ job: { id: jobId, status: 'cancelled' } })
+      if (address.pathname === `/api/jobs/${jobId}`) return json({ job: { id: jobId, status: 'completed', download_url: `/api/files/${jobId}`, filename: 'video.mp4', filesize: 42 } })
+      throw new Error(`Unexpected ${address.href}`)
+   }
+   assert.equal((await ytDownloaderHubHealth({ fetchImpl })).ok, true)
+   const started = await ytDownloaderHubStart('https://www.facebook.com/reel/1', 'video:720', { fetchImpl }); assert.equal(started.status, 'queued')
+   assert.equal((await ytDownloaderHubJob(jobId, { fetchImpl })).filesize, 42)
+   const result = await ytDownloaderHubDownload('https://www.facebook.com/reel/1', 'video:720', { fetchImpl, pollIntervalMs: 1 })
+   assert.equal(result.downloadUrl, `https://ytdownloaderhub.com/api/files/${jobId}`); assert.equal(result.filename, 'video.mp4')
+   assert.equal((await ytDownloaderHubCancel(jobId, { fetchImpl })).status, 'cancelled')
+   assert.equal(ytDownloaderHubFileUrl(jobId), `https://ytdownloaderhub.com/api/files/${jobId}`)
+   await assert.rejects(ytDownloaderHubDownload('https://vt.tiktok.com/a', 'video:mp4', { fetchImpl: () => { throw new Error('must not call') } }), { code: 'DOWNLOADER_BLOCKED' })
+   await assert.rejects(ytDownloaderHubInfo('https://www.reddit.com/r/a', { fetchImpl: async () => json({ ok: false, error: 'Private video' }, 422) }), error => error.code === 'DOWNLOADER_BLOCKED' && error.status === 422)
+})
+
+ test('YouTube fallback chain prefers real-y2mate, then existing Rocky, then Hub', async () => {
+   const calls = []
+   const real = mockReal({ resolve: async (url, options) => { calls.push(['real', url, options.type]); return { downloadUrl: 'https://cdn.example.test/real.mp4', title: 'Real' } } })
+   const providers = { real, legacy: async () => { calls.push(['legacy']); return { downloadUrl: 'https://cdn.example.test/legacy.mp3' } }, toolkit: async () => { calls.push(['toolkit']); return { result: { download_url: 'https://cdn.example.test/toolkit.mp4' } } }, hub: mockHub({ download: async () => { calls.push(['hub']); return { downloadUrl: 'https://cdn.example.test/hub.mp4' } } }) }
+   assert.equal((await resolveYouTubeDownload(video, { type: 'video', providers })).provider, 'real-y2mate'); assert.deepEqual(calls, [['real', video, 'video']])
+   calls.length = 0
+   assert.equal((await resolveYouTubeDownload(video, { type: 'audio', providers: { ...providers, real: { resolve: unavailable } } })).provider, 'y2mate-legacy'); assert.deepEqual(calls, [['legacy']])
+   calls.length = 0
+   assert.equal((await resolveYouTubeDownload(video, { type: 'video', providers: { ...providers, real: { resolve: unavailable } } })).provider, 'youtubetoolkit'); assert.deepEqual(calls, [['toolkit']])
+   calls.length = 0
+   assert.equal((await resolveYouTubeDownload(video, { type: 'video', providers: { real: { resolve: unavailable }, toolkit: unavailable, hub: providers.hub } })).provider, 'ytdownloaderhub'); assert.deepEqual(calls, [['hub']])
+   await assert.rejects(resolveYouTubeDownload(video, { type: 'video', format: 'avi', providers }), { code: 'DOWNLOADER_BAD_FORMAT' })
+})
+
+ test('search and metadata preserve yt-search fallback and real result types', async () => {
+   const real = { search: async () => ({ items: [{ type: 'stream', id, url: video, title: 'Real', duration: 19 }], videos: [{ id }], nextPageToken: 'next', hasNextPage: true }), videoInfo: async () => ({ title: 'Metadata' }) }
+   assert.equal((await searchYouTube('query', { providers: { real } })).videos[0].timestamp, '0:19')
+   const fallback = await searchYouTube('query', { providers: { real: { search: unavailable }, searchFallback: async () => ({ all: [{ type: 'video', videoId: id, url: video, title: 'Fallback', duration: { seconds: 19, timestamp: '0:19' }, views: 5, author: { name: 'A' } }] }) } })
+   assert.equal(fallback.source, 'yt-search'); assert.equal(fallback.videos[0].seconds, 19); assert.equal(fallback.videos[0].uploader, 'A')
+   assert.equal((await getYouTubeInfo(id, { providers: { real } })).title, 'Metadata')
+   assert.equal((await getYouTubeInfo(id, { providers: { real: { videoInfo: unavailable }, hub: { info: async () => ({ title: 'Hub', uploader: 'Uploader', options: [] }) } } })).source, 'ytdownloaderhub')
+   assert.equal((await getSocialDownloadInfo(video, { providers: { hub: { info: unavailable }, real: { videoInfo: async () => ({ title: 'Real', authorName: 'Uploader' }) } } })).source, 'real-y2mate')
+})
+
+ test('social fallback uses Hub for reels and existing Rocky providers for overlapping platforms', async () => {
+   const hub = mockHub(), calls = []
+   const facebook = 'https://www.facebook.com/reel/1', instagram = 'https://www.instagram.com/reel/1', post = 'https://www.instagram.com/p/1/', pinterest = 'https://pin.it/1', twitter = 'https://x.com/a/status/1', reddit = 'https://www.reddit.com/r/test/comments/1'
+   assert.equal((await resolveSocialDownload(facebook, { providers: { hub } })).source, 'ytdownloaderhub')
+   assert.equal((await resolveSocialDownload(instagram, { providers: { hub } })).source, 'ytdownloaderhub')
+   assert.equal((await resolveSocialDownload(pinterest, { providers: { hub } })).source, 'ytdownloaderhub')
+   assert.equal((await resolveSocialDownload(twitter, { providers: { hub } })).source, 'ytdownloaderhub')
+   assert.equal((await resolveSocialDownload(facebook, { providers: { hub: { info: unavailable }, facebook: async () => { calls.push('facebook'); return { status: true, result: { video_hd: 'https://cdn.example.test/fb.mp4' } } } } })).source, 'nexray')
+   assert.equal((await resolveSocialDownload(post, { providers: { hub: { info: () => { throw new Error('must not call') } }, instagram: async () => { calls.push('instagram'); return { media: [{ type: 'image', url: 'https://cdn.example.test/a.jpg' }, { type: 'image', url: 'https://cdn.example.test/b.jpg' }] } } } })).source, 'reelsvideo')
+   assert.equal((await resolveSocialDownload(twitter, { providers: { hub: mockHub({ download: unavailable }), twitter: async () => { calls.push('twitter'); return { status: true, result: { download_url: [{ type: 'video', url: 'https://cdn.example.test/twitter.mp4' }] } } } } })).source, 'nexray')
+   assert.equal((await resolveSocialDownload(pinterest, { providers: { hub: { info: unavailable }, pinterest: async () => { calls.push('pinterest'); return { success: true, result: { medias: [{ type: 'video', url: 'https://cdn.example.test/pin.mp4' }] } } } } })).source, 'nekolabs')
+   assert.equal((await resolveSocialDownload(reddit, { providers: { hub: { info: unavailable }, reddit: async () => ({ images: [{ url: 'https://cdn.example.test/a.jpg', extension: 'jpg' }] }) } })).source, 'imagetools')
+   const tiktok = { title: 'TikTok', duration: 12, music: 'https://cdn.example.test/a.mp3', play: 'https://cdn.example.test/a.mp4' }
+   assert.equal((await resolveSocialDownload('https://vt.tiktok.com/a', { providers: { hub: { info: () => { throw new Error('must not call') } }, tiktok: async () => tiktok } })).source, 'tikwm')
+   assert.equal((await getSocialDownloadInfo('https://vt.tiktok.com/a', { providers: { tiktok: async () => tiktok } })).source, 'tikwm')
+   assert.deepEqual(calls, ['facebook', 'instagram', 'twitter', 'pinterest'])
+})
+
+test('Facebook, Instagram, X/Twitter, Pinterest and Reddit commands use the shared fallback routes', async () => {
+   const calls = [], sent = [], sock = socket()
+   const Scrap = { resolveSocialDownload: async (url, options) => { calls.push({ url, options }); return { platform: ytDownloaderHub.detect(url), title: 'Test', media: [{ type: 'video', url: 'https://cdn.example.test/a.mp4' }] } } }
+   const Func = { sendDownloaderMedia: async (m, socket, functions, data, options) => { sent.push({ platform: data.platform, options }) } }
+   const cases = [
+      [facebookPlugin, 'facebook', 'https://www.facebook.com/reel/1', 'video'],
+      [facebookPlugin, 'fbmp3', 'https://fb.watch/1', 'audio'],
+      [facebookPlugin, 'fbvn', 'https://www.facebook.com/reel/1', 'audio'],
+      [instagramPlugin, 'ig', 'https://www.instagram.com/reel/1'],
+      [twitterPlugin, 'tw', 'https://x.com/a/status/1'],
+      [pinterestPlugin, 'pin', 'https://www.pinterest.com/pin/1'],
+      [socialPlugins.find(plugin => plugin.command === 'reddit'), 'reddit', 'https://www.reddit.com/r/test/comments/1', 'video']
+   ]
+   for (const [plugin, command, url, type] of cases) {
+      const m = message({ quoted: { body: url, text: 'invalid parsed text' } })
+      await plugin.run(m, { sock, Func, Scrap, isPrefix: '.', command, args: command === 'ig' ? [] : [url], text: url })
+      assert.equal(calls.at(-1).url, url)
+      if (type) assert.equal(calls.at(-1).options?.type, type)
+      assert.equal(plugin.category, 'download')
+   }
+   assert.equal(sent[1].options.audio, true); assert.equal(sent[2].options.ptt, true)
+   assert.equal(sent[3].options.all, true); assert.equal(sent[4].options.all, true); assert.equal(sent[5].options.last, true); assert.equal(sent[6].options.all, true)
+   const wrong = message(), before = calls.length
+   await facebookPlugin.run(wrong, { sock, Func, Scrap, isPrefix: '.', command: 'facebook', args: ['https://x.com/a/status/1'] })
+   assert.equal(calls.length, before); assert.match(wrong.replies[0], /Invalid URL/)
+})
+
+test('auto-download routes social platforms and YouTube through the shared fallback chain', async () => {
+   const calls = [], sent = [], sock = socket()
+   const Scrap = { resolveSocialDownload: async url => { calls.push(['social', url]); return { platform: ytDownloaderHub.detect(url), media: [{ type: 'video', url: 'https://cdn.example.test/a.mp4' }] } }, resolveYouTubeDownload: async (url, options) => { calls.push(['youtube', url, options.type]); return { downloadUrl: 'https://cdn.example.test/a.mp4', title: 'YouTube', duration: 20 } } }
+   const Func = { sendDownloaderMedia: async (m, socket, functions, data, options) => { sent.push({ platform: data.platform, options }) } }
+   for (const url of ['https://www.facebook.com/reel/1', 'https://www.instagram.com/reel/1', 'https://x.com/a/status/1', 'https://pin.it/1', 'https://www.reddit.com/r/test/comments/1', 'https://vt.tiktok.com/a']) {
+      const m = message()
+      await autoDownloadPlugin.run(m, { sock, Func, Scrap, body: url, user: { limit: 10 }, setting: { autoDownload: true, prefixes: ['.'] }, isPartner: true, isPremium: true })
+      assert.equal(calls.at(-1)[0], 'social')
+   }
+   assert.equal(sent[3].options.last, true); assert.equal(sent[4].platform, 'reddit'); assert.equal(sent[5].platform, 'tiktok')
+   await autoDownloadPlugin.run(message(), { sock, Func, Scrap, body: video, user: { limit: 10 }, setting: { autoDownload: true, prefixes: ['.'] }, isPartner: true, isPremium: true })
+   assert.deepEqual(calls.at(-1), ['youtube', video, 'video'])
+})
+
+ test('social audio selects M4A when MP3 is absent and preserves gallery albums', async () => {
+   const hub = mockHub({ info: async () => ({ platform: 'instagram', title: 'Reel', options: [{ formatId: 'audio:m4a', kind: 'audio', ext: 'm4a' }] }), download: async () => ({ downloadUrl: 'https://cdn.example.test/a.m4a', filename: 'a.m4a' }) })
+   const data = await resolveSocialDownload('https://www.instagram.com/reel/1', { type: 'audio', providers: { hub } })
+   assert.equal(data.media[0].format, 'm4a'); assert.equal(data.media[0].type, 'audio')
+   const m = message(), sock = socket()
+   await sendDownloaderMedia(m, sock, {}, { media: [{ type: 'image', url: 'https://cdn.example.test/a.jpg' }, { type: 'image', url: 'https://cdn.example.test/b.jpg' }, { type: 'image', url: 'https://cdn.example.test/c.jpg' }, { type: 'image', url: 'https://cdn.example.test/d.jpg' }, { type: 'audio', url: 'https://cdn.example.test/a.mp3' }] }, { all: true })
+   assert.equal(sock.messages[0][1].album.length, 4)
+   await sendDownloaderMedia(m, sock, {}, { media: [{ type: 'video', url: 'https://cdn.example.test/a.mp4' }, { type: 'audio', url: 'https://cdn.example.test/a.mp3' }] }, { audio: true })
+   assert.equal(sock.media[0][1], 'https://cdn.example.test/a.mp3'); assert.equal(sock.media[0][4].audio, true)
+})
+
+ test('YouTube commands share one plugin file and all new commands use download category', async () => {
+   const download = youtubePlugins.find(plugin => Array.isArray(plugin.command) && plugin.command.includes('ytmp3'))
+   assert.deepEqual(download.command, ['ytmp3', 'ytmp4']); assert.ok(download.hidden.includes('yta')); assert.ok(download.hidden.includes('ytaudio'))
+   assert.equal(download.category, 'download'); assert.ok(youtubePlugins.every(plugin => plugin.category === 'download')); assert.ok(socialPlugins.every(plugin => plugin.category === 'download'))
+   assert.equal(parseYouTubeDownloadArguments(`${video} 720p`, 'video').quality, '720p')
+   assert.equal(parseYouTubeDownloadArguments(`${video} 192kbps`, 'audio').bitrate, '192kbps')
+   assert.equal(parseYouTubeDownloadArguments(`${video} --format=wav`, 'audio').format, 'wav')
+   assert.deepEqual(parseYouTubePlaylistArguments('PLabc123 --send 1,3-4').send, [1, 3, 4]); assert.equal(parseYouTubePlaylistArguments('PLabc123 --send 1').type, 'audio')
+   assert.equal(parseYouTubeMultiArguments(`${video} https://youtu.be/${second} --audio`).urls.length, 2)
+   assert.equal(parseYouTubeMultiArguments(`${video} ${id}`).urls.length, 1)
+   assert.deepEqual(parseYouTubeCutArguments(`${video} 00:10 00:25`), { input: video, start: 10, end: 25, duration: 15 })
+   assert.throws(() => parseYouTubeCutArguments(`${video} 00:10 01:20`), { code: 'DOWNLOADER_BAD_INPUT' })
+   assert.equal(parseSocialDownloadArguments('https://x.com/a/status/1 --audio --format=m4a').format, 'm4a')
+   const m = message(), sock = socket(), calls = []
+   await download.run(m, { sock, command: 'ytmp4', text: video, isPrefix: '.', Scrap: { resolveYouTubeDownload: async (input, options) => { calls.push([input, options.type, options.quality]); return { downloadUrl: 'https://cdn.example.test/a.mp4', title: 'Video', type: 'video', format: 'mp4' } } } })
+   assert.deepEqual(calls, [[video, 'video', '720p']]); assert.equal(sock.media[0][4].type, 'video')
+   const quoted = message({ quoted: { body: video, text: 'ttps://www.youtube.com/watch?v=jNQXAC9IVRw' } })
+   await download.run(quoted, { sock, command: 'yta', isPrefix: '.', Scrap: { resolveYouTubeDownload: async (input, options) => { assert.equal(input, video); assert.equal(options.type, 'audio'); return { downloadUrl: 'https://cdn.example.test/a.mp3', type: 'audio', format: 'mp3' } } } })
+   assert.equal(sock.media[1][4].audio, true)
+})
+
+ test('ytcut creates an accurate local MP4 clip and removes temporary files', async t => {
+   const directory = await mkdtemp(join(tmpdir(), 'roccky-downloader-cut-'))
+   t.after(() => rm(directory, { recursive: true, force: true }))
+   const input = join(directory, 'source.mp4'), output = join(directory, 'clip.mp4')
+   const generated = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=64x64:r=10:d=3', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', input], { encoding: 'utf8' })
+   assert.equal(generated.status, 0, generated.error?.message || generated.stderr)
+   const m = message(), sent = []
+   const sock = { async sendMedia(chat, source, caption, quoted, options) { const probe = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'json', source], { encoding: 'utf8' }); assert.equal(probe.status, 0, probe.stderr); sent.push({ duration: Number(JSON.parse(probe.stdout).format.duration), options }) } }
+   const Func = { persistToFile: async () => input, probeMedia: async () => ({ format: { duration: 3 } }), ffmpeg: async (source, inputArgs, outputArgs) => { const result = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', ...inputArgs, '-i', source, ...outputArgs, output], { encoding: 'utf8' }); assert.equal(result.status, 0, result.error?.message || result.stderr); return output } }
+   const cut = youtubePlugins.find(plugin => plugin.command === 'ytcut')
+   await cut.run(m, { sock, Func, isPrefix: '.', text: `${video} 00:01 00:02`, Scrap: { resolveYouTubeDownload: async () => ({ downloadUrl: 'https://cdn.example.test/source.mp4', title: 'Source' }) } })
+   assert.equal(m.replies.length, 0); assert.equal(sent.length, 1); assert.ok(sent[0].duration >= 0.9 && sent[0].duration <= 1.1); assert.equal(sent[0].options.type, 'video')
+})
