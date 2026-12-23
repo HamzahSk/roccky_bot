@@ -1,30 +1,26 @@
-import { nekolabs } from '../../lib/request.js'
+import { resolveSocialDownload } from '../../lib/scrapers/downloader.js'
+import { sendDownloaderMedia } from '../../lib/functions/downloader.js'
+import { ytDownloaderHub } from '../../lib/scrapers/ytdownloaderhub.js'
+import { DownloaderError, downloaderUrls } from '../../lib/scrapers/downloader-utils.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: 'pin',
    category: 'download',
    async run(m, {
-      sock,
-      isPrefix,
-      command,
-      args
+      sock, Func, Scrap, isPrefix, command, args
    }) {
       try {
-         if (!args[0])
-            return m.reply(`👉🏻 *Example*: ${isPrefix + command} https://pin.it/5fXaAWE/`)
-         if (!args[0].includes('pin.it'))
-            return m.reply('❌ Invalid URL.')
+         const url = downloaderUrls(args?.[0])[0] || downloaderUrls(m.quoted?.body)[0] || downloaderUrls(m.quoted?.text)[0] || args?.[0]
+         if (!url) return m.reply(`👉🏻 *Example*: ${isPrefix + command} https://pin.it/5fXaAWE/`)
+         if (ytDownloaderHub.detect(url) !== 'pinterest') return m.reply('❌ Invalid URL.')
          await m.react('🕒')
-         const data = await nekolabs('downloader/pinterest', {
-            url: args[0]
-         })
-         if (!data.success)
-            return m.reply('❌ Failed to get data.')
-         await sock.sendMedia(m.chat, data.result.medias.at(-1).url, '', m)
+         const data = await (Scrap?.resolveSocialDownload || resolveSocialDownload)(url)
+         return (Func?.sendDownloaderMedia || sendDownloaderMedia)(m, sock, Func, data, { last: true })
       }
       catch (error) {
-         console.error(error)
-         await m.reply('❌ ' + error.message)
+         if (!(error instanceof DownloaderError)) reportError('Pinterest downloader', error)
+         await m.reply('❌ ' + (error instanceof DownloaderError ? error.message : 'Failed to download Pinterest media.'))
       }
    },
    limit: 1

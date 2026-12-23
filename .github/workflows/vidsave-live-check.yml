@@ -7,8 +7,8 @@ on:
     paths:
       - 'lib/scrapers/vidsave.js'
       - 'plugins/download/youtube-audio.js'
-      - 'plugins/download/youtube-video.js'
-      - 'scripts/vidsave-chromium-probe.mjs'
+      - 'lib/scrapers/downloader.js'
+      - '.github/chromium/vidsave-probe.mjs'
       - '.github/workflows/vidsave-live-check.yml'
   workflow_dispatch:
     inputs:
@@ -45,7 +45,7 @@ jobs:
       - name: Probe VidSave with Chromium
         env:
           YOUTUBE_URL: ${{ github.event.inputs.youtube_url || 'https://youtu.be/tt9U3MjpTm0' }}
-        run: node scripts/vidsave-chromium-probe.mjs
+        run: node .github/chromium/vidsave-probe.mjs
 
       - name: Upload Chromium screenshot
         if: always()

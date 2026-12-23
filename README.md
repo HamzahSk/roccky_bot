@@ -84,7 +84,7 @@ index.js / socket.js     supervised launcher / WhatsApp worker
 config.js                operator configuration
 lib/                     events, dispatch, serialization, persistence, transport
   functions/             shared helpers (#func), including local image tools
-  scrapers/              downloader and AI providers (#scrap), including ImageTools.org
+  scrapers/              downloader and AI providers (#scrap), including ImageTools.org and YouTube/social fallbacks
   components/            quizzes, scheduler, maintenance, reminders, moderation
 plugins/                 commands and passive events, grouped by responsibility
 media/                   images, audio, quiz data
@@ -122,6 +122,17 @@ Fitur ini mengikuti katalog/kontrak publik dari [gist ImageTools.org](https://gi
 - `.ytthumb <url|id> [max|sd|hq|mq|default|list]`: unduh thumbnail terbaik yang tersedia atau tampilkan 5 tautan; fallback otomatis ke ukuran lebih kecil.
 
 Input raster: PNG/JPEG/WebP/GIF/TIFF/AVIF (frame pertama untuk GIF), maksimal 8 MB, 4 juta piksel dan 2048 px per sisi. Sharp dimuat lazily, edit global diserialkan (satu aktif), dan antrean dibatasi agar panel tetap ringan. Output default PNG; konversi lokal: PNG, JPG/JPEG, WebP, AVIF, GIF, TIFF, BMP dan PPM. `strip-metadata` mendukung PNG/JPEG tanpa mengubah piksel. `deskew`, `rescale`, `oil-paint` dan `annotate` ditandai tidak tersedia; JXL/HEIC/ICO/SVG/TGA tidak di-encode lokal. `compare` hanya kemiripan RGB; `canny-edge`, `sketch` dan `charcoal` adalah perkiraan. Galeri memakai API anonim ImageTools; Pinterest/Reddit/Twitter menggunakan extractor bersama dan ketersediaan situs bisa berubah.
+
+## Downloader YouTube & sosial (WhatsApp)
+
+Implementasi lokal mengikuti kontrak publik [real-y2mate](https://gist.github.com/ayashiiiyo/daddfb223db6bcc2e73117456b6f3111) dan [YTDownloaderHub](https://gist.github.com/ayashiiiyo/71c79c36075461103030263ec7b807e7); tidak menambah dependency atau browser ke runtime.
+
+- `.ytmp3 <url|id> [format] [bitrate]` dan `.ytmp4 <url|id> [format] [kualitas]` berada dalam satu plugin, kategori `download`. Alias lama `.yta` / `.ytaudio`, `.ytv` / `.ytvideo` / `.ytmp4dl` / `.ytdl` tetap tersedia. Contoh: `.ytmp3 https://youtu.be/jNQXAC9IVRw 192k`, `.ytmp4 https://youtu.be/jNQXAC9IVRw 720p`. MP4 default 720p; `auto`, `highest` dan `list` tersedia.
+- `.ytinfo <url|id>`: metadata; tambahkan `--policy` untuk gerbang aplikasi dan `--blocked` untuk DMCA. `.ytformats`: katalog audio MP3/WAV/M4A/OGG/Opus/FLAC dan video MP4/WEBM/MKV 144p–2160p.
+- `.ytplaylist <url|id>`: daftar 10 item per halaman; `--page 2`, `--send 1,3-4` mengunduh maksimal 3 item (default MP3), `--video` untuk MP4. `.ytmulti <url1> <url2> [--audio]`: maksimal 3 URL. `.ytcut <url> 00:10 00:25`: potongan MP4 maksimal 60 detik, memakai FFmpeg lokal.
+- `.ytstatus [--features] [--vpn] [--pricing]`: kesehatan Hub dan opsi diagnostik real-y2mate. `.socialdl <url> [--info] [--audio] [--format mp3|m4a|mp4]`: Facebook, Instagram, X/Twitter, Pinterest, Reddit dan YouTube; `.reddit <url>` juga tersedia. TikTok memakai TikWM Rocky, bukan Hub.
+
+YouTube memakai hub v3 real-y2mate sebagai sumber utama; VidSave, scraper Rocky yang masih relevan dan YTDownloaderHub dipakai sebagai fallback. VidSave juga menyediakan daftar kualitas per video. Endpoint lama `ytdl.convert1s.com`, `cnv.y2mp3.co` dan `nobetube.y2mp3.co` tidak dipakai. Facebook/Instagram reel/X/Pinterest memakai Hub dengan fallback Rocky; Instagram post/carousel mempertahankan Rocky terlebih dahulu, dan Reddit bisa memakai ImageTools untuk gambar jika Hub gagal. Hub YouTube sering dijeda upstream dan TikTok tidak aktif menurut gist; MP3/MP4 real-y2mate terbukti di gist, sedangkan format lain adalah katalog UI. Tidak ada klaim bahwa semua video selalu tersedia. Batas situs Hub 500 MB/2 jam, tetapi bot tetap mengikuti `maxDownloadBytes` konfigurasi (default 32 MB). Tautan unduhan bersifat sementara dan tidak disimpan sebagai tautan permanen.
 
 ## Chromium di GitHub Actions
 
