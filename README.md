@@ -132,7 +132,22 @@ Implementasi lokal mengikuti kontrak publik [real-y2mate](https://gist.github.co
 - `.ytplaylist <url|id>`: daftar 10 item per halaman; `--page 2`, `--send 1,3-4` mengunduh maksimal 3 item (default MP3), `--video` untuk MP4. `.ytmulti <url1> <url2> [--audio]`: maksimal 3 URL. `.ytcut <url> 00:10 00:25`: potongan MP4 maksimal 60 detik, memakai FFmpeg lokal.
 - `.ytstatus [--features] [--vpn] [--pricing]`: kesehatan Hub dan opsi diagnostik real-y2mate. `.socialdl <url> [--info] [--audio] [--format mp3|m4a|mp4]`: Facebook, Instagram, X/Twitter, Pinterest, Reddit dan YouTube; `.reddit <url>` juga tersedia. TikTok memakai TikWM Rocky, bukan Hub.
 
-YouTube memakai hub v3 real-y2mate sebagai sumber utama; VidSave, scraper Rocky yang masih relevan dan YTDownloaderHub dipakai sebagai fallback. VidSave juga menyediakan daftar kualitas per video. Endpoint lama `ytdl.convert1s.com`, `cnv.y2mp3.co` dan `nobetube.y2mp3.co` tidak dipakai. Facebook/Instagram reel/X/Pinterest memakai Hub dengan fallback Rocky; Instagram post/carousel mempertahankan Rocky terlebih dahulu, dan Reddit bisa memakai ImageTools untuk gambar jika Hub gagal. Hub YouTube sering dijeda upstream dan TikTok tidak aktif menurut gist; MP3/MP4 real-y2mate terbukti di gist, sedangkan format lain adalah katalog UI. Tidak ada klaim bahwa semua video selalu tersedia. Batas situs Hub 500 MB/2 jam, tetapi bot tetap mengikuti `maxDownloadBytes` konfigurasi (default 32 MB). Tautan unduhan bersifat sementara dan tidak disimpan sebagai tautan permanen.
+YouTube memakai hub v3 real-y2mate sebagai sumber utama; VidSave, scraper Rocky yang masih relevan dan YTDownloaderHub dipakai sebagai fallback. VidSave juga menyediakan daftar kualitas per video. Endpoint lama `ytdl.convert1s.com`, `cnv.y2mp3.co` dan `nobetube.y2mp3.co` tidak dipakai. Instagram reel/X/Pinterest memakai Hub dengan fallback Rocky; Instagram post/carousel mempertahankan Rocky terlebih dahulu, dan Reddit bisa memakai ImageTools untuk gambar jika Hub gagal. Hub YouTube sering dijeda upstream dan TikTok tidak aktif menurut gist; MP3/MP4 real-y2mate terbukti di gist, sedangkan format lain adalah katalog UI. Tidak ada klaim bahwa semua video selalu tersedia. Batas situs Hub 500 MB/2 jam, tetapi bot tetap mengikuti `maxDownloadBytes` konfigurasi (default 32 MB). Tautan unduhan bersifat sementara dan tidak disimpan sebagai tautan permanen.
+
+### Facebook (FDownloader.net)
+
+Semua unduhan Facebook (`.fb`, `.socialdl`, unduh otomatis) memakai satu scraper, `lib/scrapers/fdownloader.js`; API Nexray dan YTDownloaderHub tidak lagi dipakai untuk Facebook.
+
+- `.facebook` / `.fb <url> [360p|720p|1080p|highest]`: video, reels, dan story. Bawaan 720p atau yang terdekat. Kualitas bertanda render digabung di server FDownloader sehingga lebih lama.
+- `.fbmp3 <url> [128|192|256|320]`: MP3; `.fbvn <url>`: voice note.
+- `.fb <url> list`: pratinjau dan daftar semua kualitas yang bisa dipilih.
+- `.fbprivate <url> [720p|mp3]`: video privat, hanya di chat pribadi. Balas file `.html`/`.txt` berisi source halaman (Ctrl+U) dari browser yang sudah login. Token sesi dihapus sebelum source dikirim ke FDownloader.net, tetapi isi lainnya tetap terkirim; gunakan hanya bila setuju.
+
+FDownloader.net memakai Cloudflare dan memblokir sebagian IP datacenter, termasuk GitHub Actions. Tidak ada provider cadangan, jadi bot menampilkan pesan pemblokiran bila itu terjadi. Uji dari server bot dengan:
+
+```sh
+node -e "import('./lib/scrapers/fdownloader.js').then(m => m.fDownloader.info(process.argv[1])).then(console.log, e => console.error(e.code, e.message))" "https://www.facebook.com/share/v/..."
+```
 
 ## Chromium di GitHub Actions
 

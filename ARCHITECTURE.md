@@ -22,7 +22,8 @@ The downloader feature adds `real-y2mate.js` (YouTube hub v3, search, playlist a
 metadata), `ytdownloaderhub.js` (social/YouTube jobs), `vidsave.js` (YouTube
 MP3/MP4 fallback and quality listing) and `downloader.js` for provider fallback/queueing. `downloader-utils.js` shares public URL validation,
 format selection and bounded polling; `lib/functions/downloader.js` sends social
-media and albums. The old convert1s planes are not called. TikTok stays on
+media and albums. `fdownloader.js` scrapes FDownloader.net and is the only Facebook
+provider (the Nexray API and YTDownloaderHub are no longer used for Facebook). The old convert1s planes are not called. TikTok stays on
 Rocky's TikWM because YTDownloaderHub reports it as not live; Reddit can fall back
 to ImageTools for images. ImageTools adds `lib/scrapers/imagetools.js` for its
 static catalog, bounded gallery API and YouTube thumbnails, and
