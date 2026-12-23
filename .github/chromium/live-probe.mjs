@@ -4,7 +4,7 @@ import '../../config.js'
 const out = {}
 const slim = v => JSON.stringify(v, (k, x) => typeof x === 'string' && x.length > 300 ? x.slice(0, 300) + '…' + x.length : Array.isArray(x) && x.length > 14 ? x.slice(0, 14) : x)
 const errs = e => { const l = []; for (let c = e; c && l.length < 4; c = c.cause) l.push(`${c.name}:${c.code || ''}:${c.message}`); return l }
-const run = async (name, fn) => { const t = Date.now(); let r; try { r = { ok: true, v: slim(await Promise.race([fn(), new Promise((_, j) => setTimeout(() => j(new Error('probe timeout')), 200000))])) } } catch (e) { r = { ok: false, e: errs(e) } } out[name] = { ...r, ms: Date.now() - t } }
+const run = async (name, fn) => { const t = Date.now(); let r; try { r = { ok: true, v: slim(await Promise.race([fn(), new Promise((_, j) => setTimeout(() => j(new Error('probe timeout')), 420000))])) } } catch (e) { r = { ok: false, e: errs(e) } } out[name] = { ...r, ms: Date.now() - t } }
 // Status, type, size and (for MP4) the coded dimensions and audio presence of the first and last bytes.
 const check = async u => {
    const r = await fetch(u, { headers: { 'user-agent': 'Mozilla/5.0' } }), b = Buffer.from(await r.arrayBuffer().catch(() => new ArrayBuffer())), o = [r.status, r.headers.get('content-type'), b.length]
@@ -25,13 +25,7 @@ await run('ip', async () => { const r = await (await fetch('https://www.cloudfla
 const M = 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1'
 const page = async (u, h = nav) => { const r = await fetch(u, { headers: h }); return { r, h: await r.text() } }
 const around = (h, re, n = 160) => [...h.matchAll(re)].slice(0, 5).map(m => h.slice(Math.max(0, m.index - 60), m.index + n))
-const one = (n, f) => run(n, async () => { const d = await f(); return [d, await check(d.downloadUrl || d.media[0].url)] })
-const { mediafire } = await import('../../lib/scrapers/mediafire.js'), { googleDrive } = await import('../../lib/scrapers/google-drive.js'), { videy } = await import('../../lib/scrapers/videy.js'), { capcut } = await import('../../lib/scrapers/capcut.js'), { douyin } = await import('../../lib/scrapers/douyin.js')
-await one('mf', () => mediafire('https://www.mediafire.com/file/1fqjqg7e8e2v3ao/YOWA.v8.87_By.SamMods.apk/file/')); await one('mf.bad', () => mediafire('https://www.mediafire.com/file/zzzzzzzzzzzzzzz/a.zip/file'))
-await one('gd', () => googleDrive('https://drive.google.com/file/d/0B9P1L--7Wd2vU3VUVlFnbTgtS2c/view')); await run('gd.big', async () => { const d = await googleDrive('https://drive.google.com/uc?id=1l_5RK28JRL19wpT22B-DY9We3TVXnnQQ'), r = await fetch(d.downloadUrl); const o = [r.status, r.headers.get('content-type'), r.headers.get('content-length'), r.headers.get('content-disposition')]; await r.body.cancel(); return [d, o] }); await one('gd.private', () => googleDrive('https://drive.google.com/file/d/1YTD7Ymux9puFNqu__5WPlYdFZHcGI3Wz/view'))
-await one('vd', () => videy('https://videy.co/v?id=7ZH1ZRIF')); await one('vd.bad', () => videy('https://videy.co/v?id=zzzzzzz1'))
-await one('cc', () => capcut('https://www.capcut.com/watch/7178705274797067521?use_new_ui=0&template_id=7178705274797067521')); await one('cc.bad', () => capcut('https://www.capcut.com/template-detail/1178705274797067529'))
-await one('dy.short', () => douyin('https://v.douyin.com/if894Bb/')); await one('dy.www', () => douyin('https://www.douyin.com/video/6961737553342991651')); await one('dy.gone', () => douyin('https://www.douyin.com/video/7298145681699622182'))
-await dl('yt.hd', Y + '9bZkp7q19f0', { type: 'video', quality: '720p' }); await dl('yt.mp3', Y + '9bZkp7q19f0', { type: 'audio' })
-await dl('tw', 'https://x.com/SpaceX/status/1845442658397049011', {}); await dl('tt', 'https://www.tiktok.com/@scout2015/video/6718335390845095173', {})
+const { ytDownloaderHub: H, ytDownloaderHubStart: start, ytDownloaderHubJob: job } = await import('../../lib/scrapers/ytdownloaderhub.js')
+const time = (n, v, quality, type = 'video') => run(n, async () => { const t = Date.now(), log = [], sec = () => Math.round((Date.now() - t) / 1000); const i = await H.info(Y + v), f = H.selectFormat(i.options, { type, quality }); log.push([sec(), f.formatId, f.filesizeMb].join('|')); let j = await start(Y + v, f.formatId), last; while (sec() < 360 && !['completed', 'failed', 'expired', 'cancelled'].includes(j.status)) { const k = [j.status, j.stage, j.queuePosition].join('|'); if (k !== last) { log.push(sec() + '|' + k); last = k } await new Promise(r => setTimeout(r, 2500)); j = await job(j.id) } log.push([sec(), j.status, j.progress, j.error, j.filesizeMb].join('|')); return log })
+await Promise.all([time('h.gang720', '9bZkp7q19f0', '720p'), raw('L', L)]); await time('h.dq360', 'dQw4w9WgXcQ', '360p'); await time('h.new720', 'kJQP7kiw5Fk', '720p'); await time('h.gang.again', '9bZkp7q19f0', '720p')
 writeFileSync('/tmp/probe.b64', gzipSync(JSON.stringify(out), { level: 9 }).toString('base64')); process.exit(0)
