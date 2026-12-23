@@ -5,7 +5,7 @@ import { sendDownloaderMedia } from '../../lib/functions/downloader.js'
 import { ytDownloaderHub } from '../../lib/scrapers/ytdownloaderhub.js'
 import { reportError } from '../../lib/runtime.js'
 
-const EXAMPLE = 'https://www.facebook.com/share/v/17n6DAqTfJ/'
+const EXAMPLE = 'https://www.facebook.com/share/v/1CEcqKVKnv/'
 const usage = (prefix, command) => command === 'fbprivate'
    ? `🔒 *Video Facebook privat*\n\n1. Buka video di browser yang sudah login, tekan Ctrl+U.\n2. Simpan source halaman sebagai file .html atau .txt, lalu kirim ke chat pribadi bot.\n3. Balas file itu dengan: ${prefix}fbprivate <url> [720p | mp3]\n\n⚠️ Source halaman bisa memuat data akun Anda. Bot membacanya sendiri; hanya jika gagal, source (tanpa token sesi) dikirim ke FDownloader.net. Gunakan hanya jika Anda setuju dan berhak mengunduh videonya.`
    : `👉🏻 *Example*: ${prefix + command} ${EXAMPLE}\n\n🎬 ${prefix}fb <url> [360p | 720p | 1080p | highest]\n🎵 ${prefix}fbmp3 <url> [128 | 192 | 256 | 320]\n🎙️ ${prefix}fbvn <url>\n📋 ${prefix}fb <url> list — semua kualitas\n🔒 ${prefix}fbprivate — video privat`
