@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runtime: [node, bun]
+        runtime: [node]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,3 +26,7 @@ jobs:
           node -e 'const b=require("fs").readFileSync("/tmp/probe.b64","utf8");for(let i=0;i<10;i++){const p=b.slice(i*3500,(i+1)*3500);if(p)console.log("::notice title=P"+String(i).padStart(3,"0")+"::"+p)}'
       - run: |
           node -e 'const b=require("fs").readFileSync("/tmp/probe.b64","utf8");for(let i=10;i<20;i++){const p=b.slice(i*3500,(i+1)*3500);if(p)console.log("::notice title=P"+String(i).padStart(3,"0")+"::"+p)}'
+      - run: |
+          node -e 'const b=require("fs").readFileSync("/tmp/probe.b64","utf8");for(let i=20;i<30;i++){const p=b.slice(i*3500,(i+1)*3500);if(p)console.log("::notice title=P"+String(i).padStart(3,"0")+"::"+p)}'
+      - run: |
+          node -e 'const b=require("fs").readFileSync("/tmp/probe.b64","utf8");for(let i=30;i<40;i++){const p=b.slice(i*3500,(i+1)*3500);if(p)console.log("::notice title=P"+String(i).padStart(3,"0")+"::"+p)}'

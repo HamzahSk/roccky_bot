@@ -6,48 +6,44 @@ const errs = e => { const l = []; for (let c = e; c && l.length < 5; c = c.cause
 const log = []
 const realFetch = globalThis.fetch
 globalThis.fetch = async (u, i) => { const row = { u: String(u?.url || u).slice(0, 160), m: i?.method }; log.push(row); try { const r = await realFetch(u, i); row.s = r.status; row.t = r.headers.get('content-type'); if (r.status >= 400) row.b = (await r.clone().text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 300); return r } catch (e) { row.e = String(e.message) + ' ' + String(e.cause || ''); throw e } }
-const run = async (name, fn) => { log.length = 0; const t = Date.now(); let r; try { r = { ok: true, v: slim(await Promise.race([fn(), new Promise((_, j) => setTimeout(() => j(new Error('probe timeout')), 100000))])) } } catch (e) { r = { ok: false, e: errs(e) } } out[name] = { ...r, ms: Date.now() - t, log: log.slice(0, 14).map(x => ({ ...x })) } }
+const run = async (name, fn) => { log.length = 0; const t = Date.now(); let r; try { r = { ok: true, v: slim(await Promise.race([fn(), new Promise((_, j) => setTimeout(() => j(new Error('probe timeout')), 100000))])) } } catch (e) { r = { ok: false, e: errs(e) } } out[name] = { ...r, ms: Date.now() - t, log: log.slice(0, 3).map(x => ({ ...x })) } }
 const S = '../../lib/scrapers/'
 const m = Object.fromEntries(await Promise.all(['real-y2mate', 'y2mate', 'vidsave', 'youtube-toolkit', 'ytdownloaderhub', 'fdownloader', 'fdown', 'reels', 'spotisaver', 'savetik', 'aio', 'imagetools', 'downloader', 'search'].map(async n => [n, await import(`${S}${n}.js`)])))
 const { nexray, nekolabs } = await import('../../lib/request.js')
 const U = { yt: 'https://www.youtube.com/watch?v=jNQXAC9IVRw', fb: 'https://www.facebook.com/share/v/1CEcqKVKnv/', fb2: 'https://www.facebook.com/reel/1195289147628387', ig: 'https://www.instagram.com/reel/Chunk8-jurw/', tw: 'https://x.com/starwars/status/665052190608723968', pin: 'https://www.pinterest.com/pin/664281013778109217/', rd: 'https://www.reddit.com/r/videos/comments/6rrwyj/that_small_heart_attack/', tt: 'https://www.tiktok.com/@leenabhushan/video/6748451240264420610', sp: 'https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT' }
-await run('y2.search', () => m['real-y2mate'].realY2mate.search('lofi'))
-await run('y2.info', () => m['real-y2mate'].realY2mate.videoInfo(U.yt))
-await run('y2.mp3', () => m['real-y2mate'].realY2mate.resolve(U.yt, { type: 'audio' }))
-await run('y2.mp4', () => m['real-y2mate'].realY2mate.resolve(U.yt, { type: 'video', quality: '360p' }))
-await run('y2mate.gs', () => m.y2mate.y2mate(U.yt, { timeoutMs: 60000 }))
-await run('vidsave.mp3', () => m.vidsave.vidSave(U.yt, { type: 'audio' }))
-await run('vidsave.mp4', () => m.vidsave.vidSave(U.yt, { type: 'video', quality: '360' }))
-await run('toolkit', () => m['youtube-toolkit'].youtubeToolkit(U.yt, { quality: '360' }))
+
 const hub = m.ytdownloaderhub.ytDownloaderHub
-await run('hub.health', () => hub.health())
-for (const k of ['yt', 'fb', 'fb2', 'ig', 'tw', 'pin', 'rd']) await run(`hub.${k}`, () => hub.info(U[k]))
-await run('hub.dl.tw', () => hub.download(U.tw, undefined, { type: 'video' }))
-await run('fdownloader', () => m.fdownloader.fDownloader.info(U.fb))
-await run('fdown', () => m.fdown.fdown.info(U.fb))
-await run('reelsvideo', () => m.reels.reelsvideo(U.ig))
-await run('tikwm', () => m.reels.tikwm(U.tt))
-await run('spotisaver', () => m.spotisaver.spotisaver(U.sp))
-await run('savetik', () => m.savetik.getTikTokVideo(U.tt))
-await run('aio', () => m.aio.socialDl(U.tw))
-await run('meloboom', () => m.search.meloboom('love'))
-await run('stickerly', () => m.search.stickerLy('cat'))
-await run('imagetools.rd', () => m.imagetools.extractImages(U.rd))
-await run('imagetools.pin', () => m.imagetools.extractImages(U.pin))
-await run('nexray.tw', () => nexray('downloader/twitter', { url: U.tw }))
-await run('nexray.fb', () => nexray('downloader/facebook', { url: U.fb }))
-await run('nekolabs.pin', () => nekolabs('downloader/pinterest', { url: U.pin }))
-const D = m.downloader
-for (const k of ['fb', 'ig', 'tw', 'pin', 'rd', 'tt']) await run(`resolve.${k}`, async () => { const r = await D.resolveSocialDownload(U[k]); const u = r.media[0].url, x = await fetch(u, { headers: { 'user-agent': 'Mozilla/5.0' } }); await x.body?.cancel(); return { r, s: x.status, ct: x.headers.get('content-type') } })
-await run('resolve.yt.mp3', () => D.resolveYouTubeDownload(U.yt, { type: 'audio' }))
-await run('resolve.yt.mp4', () => D.resolveYouTubeDownload(U.yt, { type: 'video' }))
-// Facebook's own public pages
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 const nav = { 'user-agent': UA, accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'accept-language': 'en-US,en;q=0.9', 'sec-fetch-dest': 'document', 'sec-fetch-mode': 'navigate', 'sec-fetch-site': 'none', 'sec-fetch-user': '?1', 'upgrade-insecure-requests': '1' }
-for (const k of ['fb', 'fb2']) await run(`direct.${k}`, async () => {
-   const r = await fetch(U[k], { headers: nav }), b = await r.text(), at = []
-   for (const x of b.matchAll(/"(browser_native_(?:hd|sd)_url|playable_url(?:_quality_hd)?|progressive_url|dash_manifest_url|base_url)":(null|"[^"]{0,90})/g)) at.push(x[0])
-   return { url: r.url, s: r.status, len: b.length, title: b.match(/<title>([^<]*)/)?.[1], og: b.match(/og:(?:title|video|image)"[^>]*/g)?.slice(0, 4), at: at.slice(0, 12), n: at.length, keys: [...new Set([...b.matchAll(/"([a-z_]*(?:hd|sd|playable|dash|progressive)[a-z_]*)":/g)].map(x => x[1]))].slice(0, 40), ctx: b.slice(Math.max(0, b.indexOf('progressive_url') - 700), b.indexOf('progressive_url') + 100) }
-})
+const raw = {}
+const page = async (k, u, o = {}, max = 6000) => run(k, async () => { const r = await fetch(u, { headers: nav, ...o }), b = await r.text(); raw[k] = b.slice(0, max); return { url: r.url, s: r.status, len: b.length, title: b.match(/<title>([^<]*)/)?.[1] } })
+const head = async u => { const x = await fetch(u, { headers: { 'user-agent': 'Mozilla/5.0' } }); await x.body?.cancel(); return [x.status, x.headers.get('content-type'), x.headers.get('content-length')] }
+const around = (b, re, pre = 100, post = 500, n = 2) => [...b.matchAll(re)].slice(0, n).map(x => b.slice(Math.max(0, x.index - pre), x.index + post))
+await run('fb.direct', async () => { const r = await fetch(U.fb, { headers: nav }), b = await r.text(); raw.fbctx = around(b, /browser_native_hd_url/g, 1500, 2500, 1); raw.fbdash = around(b, /"base_url"/g, 400, 1600, 2); raw.fbaudio = around(b, /"mime_type":"audio/g, 1800, 500, 1); raw.fbown = around(b, /"owner":\{|"video_owner"/g, 50, 400, 2); raw.fbdur = around(b, /playable_duration_in_ms|length_in_second/g, 100, 100, 2); const u = JSON.parse('"' + b.match(/"browser_native_hd_url":"([^"]+)"/)[1] + '"'); return { u: u.length, h: await head(u) } })
+await run('hub.fb.dl', async () => { const j = await hub.info(U.fb); const o = j.options.find(x => x.qualityHeight === 720); const d = await hub.download(U.fb, o.formatId); return { d, h: await head(d.downloadUrl) } })
+await run('hub.yt.mp3', async () => { const d = await hub.download(U.yt, 'audio:mp3'); return { d, h: await head(d.downloadUrl) } })
+await run('hub.yt.mp4', async () => { const j = await hub.info(U.yt); const d = await hub.download(U.yt, j.options[0].formatId); return { d, h: await head(d.downloadUrl) } })
+await run('hub.yt2', () => hub.info('https://www.youtube.com/watch?v=dQw4w9WgXcQ'))
+const TW = ['https://x.com/captainamerica/status/719944021058060289', 'https://x.com/historyinmemes/status/1790637656616943991', 'https://x.com/oshtru/status/1577855540407197696']
+for (const [i, u] of TW.entries()) { const id = u.split('/').at(-1)
+   await page(`tw.fx${i}`, `https://api.fxtwitter.com/status/${id}`, { headers: { 'user-agent': 'roccky-bot/1.0' } }, 5000)
+   await page(`tw.vx${i}`, `https://api.vxtwitter.com/x/status/${id}`, { headers: { 'user-agent': 'roccky-bot/1.0' } }, 2500)
+   await run(`tw.hub${i}`, () => hub.info(u)) }
+for (const [k, id] of [['a', 'Chunk8-jurw'], ['b', 'BQ0eAlwhDrw']]) {
+   await run(`ig.embed.${k}`, async () => { const r = await fetch(`https://www.instagram.com/p/${id}/embed/captioned/`, { headers: nav }), b = await r.text(); raw[`igembed${k}`] = around(b, /video_url|display_url|EmbeddedMediaImage|contextJSON/g, 200, 900, 5); return { url: r.url, s: r.status, len: b.length } })
+   await run(`ig.page.${k}`, async () => { const r = await fetch(`https://www.instagram.com/p/${id}/`, { headers: nav }), b = await r.text(); raw[`igpage${k}`] = around(b, /video_versions|"video_url|og:video|og:image|carousel_media"/g, 200, 900, 5); return { url: r.url, s: r.status, len: b.length } })
+   await run(`ig.hub.${k}`, () => hub.info(`https://www.instagram.com/p/${id}/`)) }
+const RD = ['https://www.reddit.com/r/Unexpected/comments/1cl9h0u/the_insurance_claims_will_be_interesting/', 'https://www.reddit.com/r/aww/comments/90bu6w/heat_index_was_110_degrees_so_we_offered_him_a/']
+for (const [i, u] of RD.entries()) { await page(`rd.json${i}`, `${u}.json?raw_json=1`, {}, 4000); await page(`rd.embed${i}`, u.replace('www.reddit.com', 'embed.reddit.com'), {}, 4000); await run(`rd.hub${i}`, () => hub.info(u)); await run(`rd.it${i}`, () => m.imagetools.extractImages(u)) }
+const TT = ['https://www.tiktok.com/@denidil6/video/7065799023130643713', 'https://www.tiktok.com/@_le_cannibale_/video/7139980461132074283', 'https://www.tiktok.com/@tiktok/video/7106594312292453675']
+for (const [i, u] of TT.entries()) {
+   await page(`tt.wm${i}`, 'https://www.tikwm.com/api/', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded; charset=UTF-8', 'user-agent': UA }, body: new URLSearchParams({ url: u, hd: 1 }) }, 3000)
+   await run(`tt.page${i}`, async () => { const r = await fetch(u, { headers: nav }), b = await r.text(); raw[`ttpage${i}`] = around(b, /"playAddr"|"video-detail"|"itemStruct"/g, 200, 900, 3); return { s: r.status, len: b.length, url: r.url } }) }
+for (const [k, id] of [['v', '664281013778109217'], ['i', '99360735500167749']]) await run(`pin.page.${k}`, async () => { const r = await fetch(`https://www.pinterest.com/pin/${id}/`, { headers: nav }), b = await r.text(); raw[`pin${k}`] = around(b, /V_720P|V_EXP7|"orig":|"images_orig"|og:image|og:video/g, 200, 700, 5); return { s: r.status, len: b.length, url: r.url } })
+await run('pin.widget', async () => { const r = await fetch('https://widgets.pinterest.com/v3/pidgets/pins/info/?pin_ids=664281013778109217,99360735500167749', { headers: { 'user-agent': UA } }); raw.pinwidget = (await r.text()).slice(0, 5000); return r.status })
+await page('y2.page', 'https://y2mate.gs/', {}, 9000)
+await run('y2.scripts', async () => { const b = await (await fetch('https://y2mate.gs/', { headers: nav })).text(); const l = [...b.matchAll(/<script[^>]*src=["']([^"']+)/g)].map(x => x[1]); raw.y2inline = [...b.matchAll(/<script(?![^>]*src)[^>]*>([^]*?)<\/script>/g)].map(x => x[1].slice(0, 3000)); for (const x of l.filter(x => !/google|cloudflare/.test(x)).slice(0, 2)) raw['y2js:' + x] = (await (await fetch(new URL(x, 'https://y2mate.gs/'), { headers: nav })).text()).slice(0, 14000); return l })
+await run('vs.body', async () => { const r = await fetch('https://api.vidssave.com/api/contentsite_api/media/parse', { method: 'POST', headers: { 'user-agent': UA, origin: 'https://mm.vidssave.com', referer: 'https://mm.vidssave.com/', 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ auth: '20250901majwlqo', domain: 'api-ak.vidssave.com', origin: 'source', link: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }) }); raw.vs = (await r.text()).slice(0, 3000); return r.status })
+out.raw = raw
 const blob = gzipSync(JSON.stringify(out), { level: 9 }).toString('base64')
 const { writeFileSync } = await import('node:fs'); writeFileSync('/tmp/probe.b64', blob); process.exit(0)
