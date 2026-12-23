@@ -1,5 +1,8 @@
 # Working on ROCCKY BOT
 
+Panduan tambahan khusus agen Arena: [ARENA_AGENTS.md](ARENA_AGENTS.md). Baca
+keduanya sebelum mengubah bot; aturan di bawah berlaku juga di luar Arena.
+
 ## Project and runtime
 
 ROCCKY BOT is an ESM WhatsApp bot using the pinned `baileys` alias
@@ -62,6 +65,36 @@ paths. `plugins/menu.js` and `plugins/_quiz-registry.js` are also plugins. Downl
 commands belong to `download`; `ytmp3` and `ytmp4` share `plugins/download/youtube-audio.js`.
 The existing `yta`/`ytaudio` aliases stay there. Use the shared scraper fallback
 chain instead of calling an expired provider directly.
+
+## Aturan fitur bot (wajib)
+
+- Tempatkan plugin di folder kategori yang sesuai dan isi `category` yang tepat
+  untuk perintah terlihat: misalnya unduhan di `plugins/download/` dengan
+  `category: 'download'`, pencarian/eksplorasi di `explore`, dan utilitas di
+  `tools`. Jangan mengubah kategori atau alias lama yang sudah benar tanpa
+  permintaan; pertahankan nama kategori tampilan yang sudah ada dan jangan
+  mengubah folder plugin lain hanya demi merapikan struktur.
+- Satu file plugin boleh memuat beberapa command. Gunakan `command: ['a', 'b']`
+  untuk perintah dengan handler yang sama, `hidden` untuk alias, dan default
+  array untuk handler terkait yang logikanya berbeda. Jika kategori dan fiturnya
+  sama, gabungkan ke file plugin yang sudah ada; jangan membuat satu file per
+  command, alias, atau provider yang tumpang tindih. File plugin baru boleh jika
+  memang fitur/kategori baru atau ada alasan pemisahan yang jelas.
+- Utamakan perubahan kecil. Periksa implementasi dan pemanggilnya terlebih dahulu;
+  pakai kembali helper, scraper, dan tes yang sudah ada. Jangan membuat banyak
+  file, wrapper, registri, atau folder baru tanpa kebutuhan nyata. Jangan
+  menghapus, mengganti, atau merombak fitur lain yang tidak diminta.
+- Untuk provider eksternal, pertahankan provider yang masih berfungsi dan gunakan
+  fallback bila memungkinkan (misalnya scraper lama yang tumpang tindih). Jangan
+  mengganti provider lama secara diam-diam atau mengabaikan batasan yang diminta
+  pengguna. Jika tidak ada fallback yang layak, jelaskan keterbatasannya; jangan
+  menyembunyikan kegagalan dengan hasil palsu atau pesan sukses.
+- Pastikan respons fitur yang relevan menggunakan pesan interaktif: thumbnail/
+  pratinjau, tombol, daftar, kartu, atau reaksi/quoted reply sesuai konteks.
+  Gunakan helper yang sudah ada (`sock.sendButton`, `sock.sendList`, `sock.sendCard`,
+  `sock.sendInteractiveMessage`); beri `fallbackText` yang tetap berguna dan
+  siapkan teks biasa jika interaksi tidak didukung. Jangan memaksa tombol untuk
+  respons teknis singkat; jangan menghapus interaksi yang sudah berfungsi.
 
 Use `lib/` for shared runtime code; do not add a parallel `src/` implementation.
 Put general helpers in `functions/common.js`, media helpers in the existing media
@@ -213,6 +246,22 @@ the workflow installs it only after the bot checks pass. CI-only equivalents are
 The existing manual bot
 workflow references `../codex-output/roccky-bot/run-bot.sh`, outside this checkout
 and not supplied by that workflow; the direct launcher remains `index.js`.
+
+### Emulator dan pengujian di GitHub Actions
+
+- Jika perlu browser/emulator untuk menguji scraping atau perilaku visual, gunakan
+  workflow GitHub Actions, bukan menambah Playwright/Chromium ke runtime bot.
+  Workflow utama: [Chromium scraping and testing](.github/workflows/chromium.yml).
+  Untuk target publik, jalankan manual dengan input `url` dan opsional `selector`;
+  `result.json` dan `screenshot.png` tersedia sebagai artefak jika berhasil.
+- Chromium CI menguji browser/scraping, bukan sesi WhatsApp atau hosting produksi.
+  IP GitHub Actions kadang diblokir situs/provider (misalnya 403/429, CAPTCHA, atau
+  batas geo). Kegagalan demikian bukan bukti fitur pasti rusak: fitur bisa bekerja
+  di hosting normal, tetapi itu hanya kemungkinan sampai diuji di sana. Pisahkan
+  hasil tes offline/mock dari tes live, dan laporkan pembatasan tersebut secara jujur.
+  Jangan menonaktifkan proteksi, menambahkan proxy, atau menyimpan kredensial untuk
+  mengakali blokir tanpa persetujuan.
+
 Tests use local temporary state and fake sockets. The startup test runs the real
 launcher and worker with a fake Baileys transport; it is skipped on Bun because
 it uses Node module-loader hooks. No standalone ESLint configuration is installed:
