@@ -1,6 +1,5 @@
 import { reportError } from '../../lib/runtime.js'
-import { DownloaderError, downloaderUrls } from '../../lib/scrapers/downloader-utils.js'
-import { getSocialDownloadInfo, resolveSocialDownload } from '../../lib/scrapers/downloader.js'
+import { DownloaderError, downloaderUrls, getSocialDownloadInfo, resolveSocialDownload } from '../../lib/scrapers/downloader.js'
 import { ytDownloaderHub } from '../../lib/scrapers/ytdownloaderhub.js'
 import { sendDownloaderMedia } from '../../lib/functions/downloader.js'
 

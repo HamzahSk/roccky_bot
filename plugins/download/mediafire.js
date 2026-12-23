@@ -1,4 +1,5 @@
-import { nexray } from '../../lib/request.js'
+import { sendDownloaderFile } from '../../lib/functions/downloader.js'
+import { mediafire } from '../../lib/scrapers/mediafire.js'
 
 export default {
    command: 'mediafire',
@@ -16,15 +17,7 @@ export default {
          if (!args[0].includes('mediafire.com'))
             return m.reply('❌ Invalid URL.')
          await m.react('🕒')
-         const data = await nexray('downloader/mediafire', {
-            url: args[0]
-         })
-         if (!data.status)
-            return m.reply('❌ Failed to get data.')
-         await sock.sendMedia(m.chat, data.result.download_url, '', m, {
-            fileName: args[0].split('/').filter(string => string && !string.includes('file')).at(-1),
-            document: true
-         })
+         await sendDownloaderFile(m, sock, await mediafire(args[0]), { document: true })
       }
       catch (error) {
          console.error(error)

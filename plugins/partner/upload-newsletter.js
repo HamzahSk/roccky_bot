@@ -2,7 +2,6 @@ import { isJidNewsletter } from 'baileys'
 import ytsearch from 'yt-search'
 
 import { y2mate } from '../../lib/scrapers/y2mate.js'
-import { youtubeToolkit } from '../../lib/scrapers/youtube-toolkit.js'
 import { fetchAsBuffer, frame } from '../../lib/functions/utilities.js'
 import { formatNumber, isMimeAudio, isMimeWebP } from '../../lib/functions/common.js'
 
@@ -68,10 +67,8 @@ export default {
          const firstVideo = data.all[0]
          if (firstVideo.seconds > 1440)
             return m.reply('❌ Video is too long. Maximum duration is 24 minutes.')
-         const videoData = await youtubeToolkit(firstVideo.url)
-         if (videoData.result.duration_seconds > 1440)
-            return m.reply('❌ Video is too long. Maximum duration is 24 minutes.')
-         const context = await sock.sendMedia(setting.newsletterId, videoData.result.download_url, videoData.result.title || firstVideo.title, null, {
+         const videoData = await y2mate(firstVideo.url, { format: 'mp4' })
+         const context = await sock.sendMedia(setting.newsletterId, videoData.downloadUrl, videoData.title || firstVideo.title, null, {
             ptv: command === 'ptvch'
          })
          await sock.sendText(m.chat, '✅ Successfully sent video to newsletter.', context)

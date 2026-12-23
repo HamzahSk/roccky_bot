@@ -1,4 +1,5 @@
-import { nexray } from '../../lib/request.js'
+import { sendDownloaderFile } from '../../lib/functions/downloader.js'
+import { googleDrive } from '../../lib/scrapers/google-drive.js'
 
 export default {
    command: 'gdrive',
@@ -15,12 +16,7 @@ export default {
          if (!args[0].includes('drive.google'))
             return m.reply('❌ Invalid URL.')
          await m.react('🕒')
-         const data = await nexray('downloader/googledrive', {
-            url: args[0]
-         })
-         if (!data.status)
-            return m.reply('❌ Failed to get data.')
-         await sock.sendMedia(m.chat, data.result.url, data.result.name, m)
+         await sendDownloaderFile(m, sock, await googleDrive(args[0]))
       }
       catch (error) {
          console.error(error)

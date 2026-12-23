@@ -43,12 +43,16 @@ lib/
     downloader.js          shared social media delivery and album handling
   scrapers/                external provider implementations, assembled into #scrap
     downloader.js          YouTube/social provider orchestration and fallbacks
-    downloader-utils.js    public URL, format, selection and polling helpers
-    real-y2mate.js         YouTube hub v3, search, playlist and metadata
-    vidsave.js             YouTube MP3/MP4 fallback and quality listing
-    fdownloader.js         main Facebook provider: FDownloader.net MP4/MP3/private scraper
-    fdown.js               Facebook fallback: fdown.vn public MP4/MP3 scraper
-    ytdownloaderhub.js     social/YouTube job API (TikTok marked not live)
+    facebook.js, instagram.js, twitter.js, pinterest.js, reddit.js, tiktok.js
+                           primary social sources, one self-contained file each
+    capcut.js, douyin.js, google-drive.js, mediafire.js, videy.js
+                           single-command sources, one self-contained file each
+    real-y2mate.js, vidsave.js, y2mate.js
+                           YouTube providers, in fallback order
+    ytdownloaderhub.js     YouTube/social job API, last fallback (no TikTok)
+    fdownloader.js, fdown.js
+                           Facebook fallbacks: FDownloader.net, then fdown.vn
+    savetik.js             TikTok fallback
     imagetools.js          ImageTools.org catalog, gallery API and YouTube thumbnails
   components/              scheduler, maintenance, quizzes, reminders, moderation
 plugins/                   bot commands and passive events, grouped by responsibility
@@ -66,7 +70,8 @@ as `games` and `reaction`; do not rename command/category strings just to match
 paths. `plugins/menu.js` and `plugins/_quiz-registry.js` are also plugins. Downloader
 commands belong to `download`; `ytmp3` and `ytmp4` share `plugins/download/youtube-audio.js`.
 The existing `yta`/`ytaudio` aliases stay there. Use the shared scraper fallback
-chain instead of calling an expired provider directly.
+chain instead of calling an expired provider directly. Each downloader scraper is
+one self-contained file: keep its helpers inside it and do not import sibling scrapers.
 
 ## Aturan fitur bot (wajib)
 

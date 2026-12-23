@@ -1,14 +1,13 @@
 import { unlink } from 'node:fs/promises'
 import { isURL } from '../../lib/functions/common.js'
-import { getSocialDownloadInfo, resolveSocialDownload } from '../../lib/scrapers/downloader.js'
+import { DownloaderError, downloaderError, downloaderTimestamp, downloaderUrls, getSocialDownloadInfo, resolveSocialDownload } from '../../lib/scrapers/downloader.js'
 import { sendDownloaderMedia } from '../../lib/functions/downloader.js'
-import { DownloaderError, downloaderError, downloaderTimestamp, downloaderUrls } from '../../lib/scrapers/downloader-utils.js'
 import { ytDownloaderHub } from '../../lib/scrapers/ytdownloaderhub.js'
 import { reportError } from '../../lib/runtime.js'
 
-const EXAMPLE = 'https://www.facebook.com/share/v/17n6DAqTfJ/'
+const EXAMPLE = 'https://www.facebook.com/share/v/1CEcqKVKnv/'
 const usage = (prefix, command) => command === 'fbprivate'
-   ? `🔒 *Video Facebook privat*\n\n1. Buka video di browser yang sudah login, tekan Ctrl+U.\n2. Simpan source halaman sebagai file .html atau .txt, lalu kirim ke chat pribadi bot.\n3. Balas file itu dengan: ${prefix}fbprivate <url> [720p | mp3]\n\n⚠️ Source halaman bisa memuat data akun Anda dan akan dikirim ke FDownloader.net. Token sesi dihapus lebih dulu, tetapi gunakan hanya jika Anda setuju dan berhak mengunduh videonya.`
+   ? `🔒 *Video Facebook privat*\n\n1. Buka video di browser yang sudah login, tekan Ctrl+U.\n2. Simpan source halaman sebagai file .html atau .txt, lalu kirim ke chat pribadi bot.\n3. Balas file itu dengan: ${prefix}fbprivate <url> [720p | mp3]\n\n⚠️ Source halaman bisa memuat data akun Anda. Bot membacanya sendiri; hanya jika gagal, source (tanpa token sesi) dikirim ke FDownloader.net. Gunakan hanya jika Anda setuju dan berhak mengunduh videonya.`
    : `👉🏻 *Example*: ${prefix + command} ${EXAMPLE}\n\n🎬 ${prefix}fb <url> [360p | 720p | 1080p | highest]\n🎵 ${prefix}fbmp3 <url> [128 | 192 | 256 | 320]\n🎙️ ${prefix}fbvn <url>\n📋 ${prefix}fb <url> list — semua kualitas\n🔒 ${prefix}fbprivate — video privat`
 
 export const parseFacebookArguments = (args = [], command = 'facebook') => {
@@ -43,7 +42,7 @@ const sendMenu = async (m, sock, data, url, prefix, { sent, image } = {}) => {
    const header = '📥 Facebook Downloader', text = `${sent ? `✅ Terkirim: ${sent}\n` : ''}${describe(data)}\n\nPilih kualitas atau format lain:`
    const fallbackText = [header, text, ...sections.flatMap(section => [`*${section.title}*`, ...section.rows.map(row => `• ${row.title}: ${row.id}`)])].join('\n')
    if (typeof sock.sendList !== 'function') return m.reply(fallbackText)
-   return sock.sendList(m.chat, { header, text, footer: `Sumber: ${data.source === 'fdown' ? 'fdown.vn' : 'FDownloader.net'}`, title: 'Pilih format', sections, fallbackText, quoted: m, ...(image ? { image } : {}) })
+   return sock.sendList(m.chat, { header, text, footer: `Sumber: ${{ facebook: 'Facebook', fdown: 'fdown.vn' }[data.source] || 'FDownloader.net'}`, title: 'Pilih format', sections, fallbackText, quoted: m, ...(image ? { image } : {}) })
 }
 // Site MP3 files keep the requested bitrate; the shared sender would re-encode them.
 const sendMp3 = async (m, sock, Func, url) => {

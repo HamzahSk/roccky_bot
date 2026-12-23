@@ -1,4 +1,4 @@
-import { nexray } from '../../lib/request.js'
+import { capcut } from '../../lib/scrapers/capcut.js'
 
 export default {
    command: 'capcut',
@@ -16,12 +16,8 @@ export default {
          if (!args[0].includes('capcut.com'))
             return m.reply('❌ Invalid URL.')
          await m.react('🕒')
-         const data = await nexray('downloader/capcut', {
-            url: args[0]
-         })
-         if (!data.status)
-            return m.reply('❌ Failed to get data.')
-         await sock.sendMedia(m.chat, data.result.url, data.result.title, m)
+         const data = await capcut(args[0])
+         await sock.sendMedia(m.chat, data.downloadUrl, data.title || '', m)
       }
       catch (error) {
          console.error(error)

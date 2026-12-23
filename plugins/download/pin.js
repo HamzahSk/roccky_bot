@@ -1,7 +1,6 @@
-import { resolveSocialDownload } from '../../lib/scrapers/downloader.js'
+import { DownloaderError, downloaderUrls, resolveSocialDownload } from '../../lib/scrapers/downloader.js'
 import { sendDownloaderMedia } from '../../lib/functions/downloader.js'
 import { ytDownloaderHub } from '../../lib/scrapers/ytdownloaderhub.js'
-import { DownloaderError, downloaderUrls } from '../../lib/scrapers/downloader-utils.js'
 import { reportError } from '../../lib/runtime.js'
 
 export default {
@@ -16,7 +15,7 @@ export default {
          if (ytDownloaderHub.detect(url) !== 'pinterest') return m.reply('❌ Invalid URL.')
          await m.react('🕒')
          const data = await (Scrap?.resolveSocialDownload || resolveSocialDownload)(url)
-         return (Func?.sendDownloaderMedia || sendDownloaderMedia)(m, sock, Func, data, { last: true })
+         return (Func?.sendDownloaderMedia || sendDownloaderMedia)(m, sock, Func, data, { all: true })
       }
       catch (error) {
          if (!(error instanceof DownloaderError)) reportError('Pinterest downloader', error)
