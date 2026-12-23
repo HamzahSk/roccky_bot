@@ -132,16 +132,29 @@ Implementasi lokal mengikuti kontrak publik [real-y2mate](https://gist.github.co
 - `.ytplaylist <url|id>`: daftar 10 item per halaman; `--page 2`, `--send 1,3-4` mengunduh maksimal 3 item (default MP3), `--video` untuk MP4. `.ytmulti <url1> <url2> [--audio]`: maksimal 3 URL. `.ytcut <url> 00:10 00:25`: potongan MP4 maksimal 60 detik, memakai FFmpeg lokal.
 - `.ytstatus [--features] [--vpn] [--pricing]`: kesehatan Hub dan opsi diagnostik real-y2mate. `.socialdl <url> [--info] [--audio] [--format mp3|m4a|mp4]`: Facebook, Instagram, X/Twitter, Pinterest, Reddit dan YouTube; `.reddit <url>` juga tersedia. TikTok memakai TikWM Rocky, bukan Hub.
 
-YouTube memakai hub v3 real-y2mate sebagai sumber utama; VidSave, scraper Rocky yang masih relevan dan YTDownloaderHub dipakai sebagai fallback. VidSave juga menyediakan daftar kualitas per video. Endpoint lama `ytdl.convert1s.com`, `cnv.y2mp3.co` dan `nobetube.y2mp3.co` tidak dipakai. Instagram reel/X/Pinterest memakai Hub dengan fallback Rocky; Instagram post/carousel mempertahankan Rocky terlebih dahulu, dan Reddit bisa memakai ImageTools untuk gambar jika Hub gagal. Hub YouTube sering dijeda upstream dan TikTok tidak aktif menurut gist; MP3/MP4 real-y2mate terbukti di gist, sedangkan format lain adalah katalog UI. Tidak ada klaim bahwa semua video selalu tersedia. Batas situs Hub 500 MB/2 jam, tetapi bot tetap mengikuti `maxDownloadBytes` konfigurasi (default 32 MB). Tautan unduhan bersifat sementara dan tidak disimpan sebagai tautan permanen.
+Tiap scraper berdiri sendiri dalam satu file di `lib/scrapers/`; urutan cadangan diatur `downloader.js`.
 
-### Facebook (FDownloader.net, cadangan fdown.vn)
+| Platform | Sumber utama | Cadangan |
+| --- | --- | --- |
+| YouTube | real-y2mate | VidSave, Y2Mate, YTDownloaderHub |
+| Facebook | halaman Facebook | FDownloader.net, fdown.vn |
+| Instagram | halaman Instagram, lalu embed | YTDownloaderHub |
+| X/Twitter | FxTwitter, lalu vxTwitter | YTDownloaderHub |
+| Pinterest | API pin, lalu halaman pin | YTDownloaderHub |
+| Reddit | halaman embed Reddit | YTDownloaderHub |
+| TikTok | TikWM | SaveTik |
+| CapCut, Douyin, Google Drive, MediaFire, Videy | situs aslinya | tidak ada |
 
-Semua unduhan Facebook (`.fb`, `.socialdl`, unduh otomatis) memakai `lib/scrapers/fdownloader.js`. Bila gagal, bot mencoba `lib/scrapers/fdown.js` (fdown.vn, hanya video publik MP4/MP3). API Nexray dan YTDownloaderHub tidak lagi dipakai untuk Facebook.
+Hanya konten publik yang didukung. Y2Mate memberi MP4 720p, jadi kualitas lain meminta YTDownloaderHub lebih dulu, yang bisa butuh sampai 3 menit. Penyedia YouTube dapat menolak IP tertentu, sehingga hasilnya bisa berbeda antar server. Bot mengikuti `maxDownloadBytes` (default 32 MB); file Google Drive/MediaFire yang lebih besar dibalas dengan tautan unduhnya. Tautan unduhan bersifat sementara.
+
+### Facebook
+
+Semua unduhan Facebook (`.fb`, `.socialdl`, unduh otomatis) membaca halaman publik Facebook (MP4 360p/720p dan audio M4A). Bila gagal, atau bila diminta di atas 720p, bot mencoba FDownloader.net, lalu fdown.vn.
 
 - `.facebook` / `.fb <url> [360p|720p|1080p|highest]`: video, reels, dan story. Bawaan 720p atau yang terdekat. Kualitas bertanda render digabung di server penyedia sehingga lebih lama.
 - `.fbmp3 <url> [128|192|256|320]`: MP3; `.fbvn <url>`: voice note.
 - `.fb <url> list`: pratinjau dan daftar semua kualitas yang bisa dipilih.
-- `.fbprivate <url> [720p|mp3]`: video privat, hanya di chat pribadi. Balas file `.html`/`.txt` berisi source halaman (Ctrl+U) dari browser yang sudah login. Token sesi dihapus sebelum source dikirim ke FDownloader.net, tetapi isi lainnya tetap terkirim; gunakan hanya bila setuju. Source ini tidak pernah dikirim ke fdown.vn.
+- `.fbprivate <url> [720p|mp3]`: video privat, hanya di chat pribadi. Balas file `.html`/`.txt` berisi source halaman (Ctrl+U) dari browser yang sudah login. Bot membacanya sendiri lebih dulu; hanya bila gagal, source dikirim ke FDownloader.net. Token sesi dihapus sebelum source dikirim ke FDownloader.net, tetapi isi lainnya tetap terkirim; gunakan hanya bila setuju. Source ini tidak pernah dikirim ke fdown.vn.
 
 FDownloader.net memakai Cloudflare dan memblokir sebagian IP datacenter, termasuk GitHub Actions. fdown.vn juga menolak permintaan non-browser dari GitHub Actions (403), dan halaman webnya memakai header kunci serta respons terenkripsi. Bot tidak meniru mekanisme itu; bila kedua situs menolak, alasannya ditampilkan. Uji masing-masing dari server bot dengan:
 

@@ -18,14 +18,17 @@ incoming and quoted messages, `listener.js` applies permissions and dispatches
 plugins, and `socket-client.js` supplies send/media helpers. MongoDB and PostgreSQL
 remain optional backends behind local atomic snapshots and pending-upload markers.
 Downloader and AI providers remain in `lib/scrapers/` and their existing plugins.
-The downloader feature adds `real-y2mate.js` (YouTube hub v3, search, playlist and
-metadata), `ytdownloaderhub.js` (social/YouTube jobs), `vidsave.js` (YouTube
-MP3/MP4 fallback and quality listing) and `downloader.js` for provider fallback/queueing. `downloader-utils.js` shares public URL validation,
-format selection and bounded polling; `lib/functions/downloader.js` sends social
-media and albums. `fdownloader.js` scrapes FDownloader.net for Facebook;
-`fdown.js` (fdown.vn) is its fallback for public links only (the Nexray API and YTDownloaderHub are no longer used for Facebook). The old convert1s planes are not called. TikTok stays on
-Rocky's TikWM because YTDownloaderHub reports it as not live; Reddit can fall back
-to ImageTools for images. ImageTools adds `lib/scrapers/imagetools.js` for its
+Each downloader scraper is one self-contained file that imports only the shared HTTP
+and runtime modules; `downloader.js` alone knows the fallback order and the queue.
+Social links are read from the platform first (`facebook.js`, `instagram.js`,
+`pinterest.js`, `reddit.js`, `twitter.js` through FxTwitter, `tiktok.js` through TikWM)
+and fall back to `ytdownloaderhub.js`. Facebook instead falls back to `fdownloader.js`,
+then `fdown.js` for public links, and TikTok to `savetik.js`. YouTube tries
+`real-y2mate.js`, `vidsave.js`, `y2mate.js` and `ytdownloaderhub.js`; Y2Mate has no
+quality choice, so a video quality other than 720p asks YTDownloaderHub before it.
+`capcut.js`, `douyin.js`, `google-drive.js`, `mediafire.js` and `videy.js` serve their own
+commands. `lib/functions/downloader.js` sends media, albums and files.
+ImageTools adds `lib/scrapers/imagetools.js` for its
 static catalog, bounded gallery API and YouTube thumbnails, and
 `lib/functions/image-tools.js` for 40 local image operations using the existing
 Sharp dependency, loaded lazily and serialized to one active edit. Chromium is

@@ -112,6 +112,7 @@ const mockReal = (overrides = {}) => ({ resolve: async () => ({ downloadUrl: 'ht
    const data = await ytDownloaderHubInfo('http://www.instagram.com/reel/1', { fetchImpl })
    assert.equal(data.title, 'Reel'); assert.equal(data.options.length, 6); assert.equal(calls[0].url, 'https://ytdownloaderhub.com/api/info'); assert.deepEqual(JSON.parse(calls[0].options.body), { url: 'https://www.instagram.com/reel/1' })
    assert.equal(ytDownloaderHubSelectFormat(data.options, { type: 'video', format: 'mp4' }).formatId, 'video:720'); assert.equal(ytDownloaderHubSelectFormat(data.options, { type: 'audio', format: 'mp3' }).formatId, 'audio:mp3')
+   assert.equal(ytDownloaderHubSelectFormat([114, 40, null].map(filesizeMb => ({ formatId: `video:${filesizeMb}`, kind: 'video', ext: 'mp4', qualityHeight: 720, hasAudio: true, filesizeMb })), { type: 'video', quality: '720p' }).formatId, 'video:40')
    assert.equal(ytDownloaderHubSelectFormat(data.options, { type: 'video', format: 'mp4', quality: '480p' }).formatId, 'video:360')
    assert.equal(ytDownloaderHubSelectFormat(data.options, { type: 'audio', format: 'm4a' }).formatId, 'audio:m4a')
    assert.equal(ytDownloaderHubSelectFormat(data.options, { formatId: 'video:large' }), null)
