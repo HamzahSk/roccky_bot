@@ -4,11 +4,13 @@ import { reportError } from '../../lib/runtime.js'
 import { DownloaderError, downloaderDuration, downloaderFilename, downloaderSelection, downloaderUrls, youtubeDownloaderId, youtubeDownloaderPlaylistId } from '../../lib/scrapers/downloader-utils.js'
 import { realY2mate } from '../../lib/scrapers/real-y2mate.js'
 import { ytDownloaderHub } from '../../lib/scrapers/ytdownloaderhub.js'
-import { getYouTubeInfo, getYouTubePlaylist, resolveYouTubeDownload } from '../../lib/scrapers/downloader.js'
+import { getYouTubeInfo, getYouTubePlaylist, getYouTubeQualities, resolveYouTubeDownload } from '../../lib/scrapers/downloader.js'
 
 const AUDIO = ['mp3', 'wav', 'm4a', 'ogg', 'opus', 'flac'], VIDEO = ['mp4', 'webm', 'mkv']
 const MIME = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg: 'audio/ogg', opus: 'audio/ogg', flac: 'audio/flac', mp4: 'video/mp4', webm: 'video/webm', mkv: 'video/x-matroska' }
 const error = (message, code = 'DOWNLOADER_BAD_INPUT') => new DownloaderError(code, message)
+const qualityToken = /^(?:auto|highest|list|4k|\d{3,4}p?)$/i
+const bitrateToken = /^(?:auto|highest|\d{2,4})(?:k|kbps)?$/i
 const api = (Scrap, name, fallback) => Scrap?.[name] || fallback
 const quotedText = m => [m?.quoted?.body, m?.quoted?.text].filter(Boolean).join(' ')
 const inputFrom = (text, m) => downloaderUrls(text)[0] || downloaderUrls(quotedText(m))[0] || String(`${text || ''} ${quotedText(m)}`).trim().split(/\s+/).find(token => youtubeDownloaderId(token)) || ''
@@ -31,12 +33,17 @@ const parseOptions = (text = '', type = 'video') => {
          else throw error(`Opsi tidak dikenal: ${token}.`)
       } else if (/^https?:\/\//i.test(token) || youtubeDownloaderId(token)) { if (!output.input) output.input = token.replace(/[),.!?;]+$/, '') }
       else if (AUDIO.includes(token.toLowerCase()) || VIDEO.includes(token.toLowerCase())) output.format = token.toLowerCase()
-      else if (output.type === 'audio' && /^(?:64|128|192|320)(?:k|kbps)?$/i.test(token)) output.bitrate = token.toLowerCase()
-      else if (/^(?:4k|\d{3,4}p?)$/i.test(token)) output.quality = token.toLowerCase()
+      else if (output.type === 'audio' && bitrateToken.test(token)) output.bitrate = token.toLowerCase()
+      else if (qualityToken.test(token)) output.quality = token.toLowerCase()
       else throw error(`Argumen tidak dikenal: ${token}.`)
    }
    if (output.type === 'audio' && !AUDIO.includes(output.format)) throw error(`Format audio: ${AUDIO.join(', ')}.`)
    if (output.type === 'video' && !VIDEO.includes(output.format)) throw error(`Format video: ${VIDEO.join(', ')}.`)
+   if (output.type === 'audio' && output.quality && output.quality !== 'list') {
+      if (!bitrateToken.test(output.quality)) throw error('Gunakan kualitas audio numerik (contoh: 128 atau 192kbps).')
+      output.bitrate ||= output.quality; delete output.quality
+   }
+   if (output.type === 'video' && output.quality && !qualityToken.test(output.quality)) throw error('Gunakan kualitas video seperti 720p, 1080p, auto, highest, atau list.')
    return output
 }
 const parseList = (text = '') => {
@@ -99,8 +106,13 @@ const sendDocument = async (m, sock, Func, data, format) => {
    } finally { await cleanup(owned) }
 }
 const sendResult = async (m, sock, Func, data, options = {}) => {
-   if (data.type === 'audio' && data.format === 'mp3' && !options.document) return sock.sendMedia(m.chat, data.downloadUrl, data.title || 'YouTube audio', m, { audio: true })
-   if (data.type === 'video' && data.format === 'mp4' && !options.document) return sock.sendMedia(m.chat, data.downloadUrl, data.title || 'YouTube video', m, { type: 'video', mimetype: 'video/mp4', fileName: downloaderFilename(data.filename || data.title || 'youtube', 'mp4'), toStream: true })
+   const caption = (fallback) => {
+      const title = data.title || fallback
+      if (data.provider !== 'vidsave') return title
+      return [title, ...(data.quality ? [`Kualitas: ${data.quality}`] : []), ...(data.availableQualities?.length ? [`Tersedia: ${data.availableQualities.join(', ')}`] : [])].join('\n')
+   }
+   if (data.type === 'audio' && data.format === 'mp3' && !options.document) return sock.sendMedia(m.chat, data.downloadUrl, caption('YouTube audio'), m, { audio: true })
+   if (data.type === 'video' && data.format === 'mp4' && !options.document) return sock.sendMedia(m.chat, data.downloadUrl, caption('YouTube video'), m, { type: 'video', mimetype: 'video/mp4', fileName: downloaderFilename(data.filename || data.title || 'youtube', 'mp4'), toStream: true })
    return sendDocument(m, sock, Func, data, data.format || (data.type === 'audio' ? 'mp3' : 'mp4'))
 }
 const replyError = async (m, cause) => {
@@ -109,10 +121,10 @@ const replyError = async (m, cause) => {
    reportError('YouTube downloader', cause)
    return m.reply('❌ Fitur YouTube gagal diproses. Coba lagi nanti.')
 }
-const usage = (prefix, command) => `📥 *YouTube downloader*\n${prefix}${command} <url|id> [format] [kualitas]\nContoh: ${prefix}ytmp3 https://youtu.be/jNQXAC9IVRw\n${prefix}ytmp4 https://youtu.be/jNQXAC9IVRw 720p\nAudio: mp3, wav, m4a, ogg, opus, flac. Video: mp4, webm, mkv.`
+const usage = (prefix, command) => `📥 *YouTube downloader*\n${prefix}${command} <url|id> [format] [kualitas]\nContoh: ${prefix}ytmp3 https://youtu.be/jNQXAC9IVRw\n${prefix}ytmp4 https://youtu.be/jNQXAC9IVRw 720p\nAudio: mp3, wav, m4a, ogg, opus, flac. Video: mp4, webm, mkv.\nKualitas: auto, highest, list; audio juga menerima bitrate numerik.`
 
 const downloadPlugin = {
-   command: ['ytmp3', 'ytmp4'], hidden: ['yta', 'ytaudio', 'ytv', 'ytvideo', 'ytmp4dl'], category: 'download', limit: 1,
+   command: ['ytmp3', 'ytmp4'], hidden: ['yta', 'ytaudio', 'ytv', 'ytvideo', 'ytmp4dl', 'ytdl'], category: 'download', limit: 1,
    async run(m, { sock, Func, Scrap, isPrefix = '.', command = 'ytmp3', text = '', args = [] }) {
       const type = ['ytmp3', 'yta', 'ytaudio'].includes(command) ? 'audio' : 'video'
       try {
@@ -120,6 +132,12 @@ const downloadPlugin = {
          options.input ||= inputFrom(text || args.join(' '), m)
          if (!options.input) return m.reply(usage(isPrefix, command))
          await m.react?.('🕒')
+         if (options.quality === 'list' || options.bitrate === 'list') {
+            const listing = await api(Scrap, 'getYouTubeQualities', getYouTubeQualities)(options.input, options)
+            const qualities = Array.isArray(listing?.qualities) ? listing.qualities : []
+            if (!qualities.length) return m.reply(`❌ Tidak ada kualitas ${type === 'audio' ? 'audio' : 'video'} yang tersedia untuk tautan ini.`)
+            return m.reply(`${type === 'audio' ? '🎧 *Bitrate audio tersedia*' : '🎥 *Kualitas video tersedia*'}\n${qualities.map(value => `• ${value}`).join('\n')}\n\nGunakan: ${isPrefix}${command} ${options.input} <${type === 'audio' ? 'bitrate' : 'kualitas'}>`)
+         }
          const data = await api(Scrap, 'resolveYouTubeDownload', resolveYouTubeDownload)(options.input, options)
          return sendResult(m, sock, Func, data)
       } catch (cause) { return replyError(m, cause) }

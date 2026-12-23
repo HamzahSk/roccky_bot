@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { DownloaderError, downloaderFilename, downloaderSelection, downloaderUrl, downloaderUrls, youtubeDownloaderId, youtubeDownloaderItemUrl, youtubeDownloaderPlaylistId } from '../lib/scrapers/downloader-utils.js'
 import { realY2mate, realY2mateAllowedFeatures, realY2mateAppPolicy, realY2mateCheckBlocked, realY2mateFormats, realY2matePlaylist, realY2matePricing, realY2mateResolve, realY2mateSearch, realY2mateVideoInfo, realY2mateVpnStatus } from '../lib/scrapers/real-y2mate.js'
 import { ytDownloaderHub, ytDownloaderHubCancel, ytDownloaderHubDownload, ytDownloaderHubFileUrl, ytDownloaderHubHealth, ytDownloaderHubInfo, ytDownloaderHubJob, ytDownloaderHubSelectFormat, ytDownloaderHubStart } from '../lib/scrapers/ytdownloaderhub.js'
-import { getSocialDownloadInfo, getYouTubeInfo, resolveSocialDownload, resolveYouTubeDownload, searchYouTube } from '../lib/scrapers/downloader.js'
+import { getSocialDownloadInfo, getYouTubeInfo, getYouTubeQualities, resolveSocialDownload, resolveYouTubeDownload, searchYouTube } from '../lib/scrapers/downloader.js'
 import youtubePlugins, { parseYouTubeCutArguments, parseYouTubeDownloadArguments, parseYouTubeMultiArguments, parseYouTubePlaylistArguments } from '../plugins/download/youtube-audio.js'
 import socialPlugins, { parseSocialDownloadArguments } from '../plugins/download/social.js'
 import facebookPlugin from '../plugins/download/facebook.js'
@@ -137,17 +137,21 @@ const mockReal = (overrides = {}) => ({ resolve: async () => ({ downloadUrl: 'ht
    await assert.rejects(ytDownloaderHubInfo('https://www.reddit.com/r/a', { fetchImpl: async () => json({ ok: false, error: 'Private video' }, 422) }), error => error.code === 'DOWNLOADER_BLOCKED' && error.status === 422)
 })
 
- test('YouTube fallback chain prefers real-y2mate, then existing Rocky, then Hub', async () => {
+ test('YouTube fallback chain prefers real-y2mate, then VidSave, existing Rocky and Hub', async () => {
    const calls = []
    const real = mockReal({ resolve: async (url, options) => { calls.push(['real', url, options.type]); return { downloadUrl: 'https://cdn.example.test/real.mp4', title: 'Real' } } })
-   const providers = { real, legacy: async () => { calls.push(['legacy']); return { downloadUrl: 'https://cdn.example.test/legacy.mp3' } }, toolkit: async () => { calls.push(['toolkit']); return { result: { download_url: 'https://cdn.example.test/toolkit.mp4' } } }, hub: mockHub({ download: async () => { calls.push(['hub']); return { downloadUrl: 'https://cdn.example.test/hub.mp4' } } }) }
+   const providers = { real, vidsave: async (url, options) => { calls.push(['vidsave', url, options.type, options.quality]); throw new Error('VidSave unavailable') }, legacy: async () => { calls.push(['legacy']); return { downloadUrl: 'https://cdn.example.test/legacy.mp3' } }, toolkit: async () => { calls.push(['toolkit']); return { result: { download_url: 'https://cdn.example.test/toolkit.mp4' } } }, hub: mockHub({ download: async () => { calls.push(['hub']); return { downloadUrl: 'https://cdn.example.test/hub.mp4' } } }) }
    assert.equal((await resolveYouTubeDownload(video, { type: 'video', providers })).provider, 'real-y2mate'); assert.deepEqual(calls, [['real', video, 'video']])
    calls.length = 0
-   assert.equal((await resolveYouTubeDownload(video, { type: 'audio', providers: { ...providers, real: { resolve: unavailable } } })).provider, 'y2mate-legacy'); assert.deepEqual(calls, [['legacy']])
+   assert.equal((await resolveYouTubeDownload(video, { type: 'audio', providers: { ...providers, real: { resolve: unavailable } } })).provider, 'y2mate-legacy'); assert.deepEqual(calls, [['vidsave', video, 'audio', 'auto'], ['legacy']])
    calls.length = 0
-   assert.equal((await resolveYouTubeDownload(video, { type: 'video', providers: { ...providers, real: { resolve: unavailable } } })).provider, 'youtubetoolkit'); assert.deepEqual(calls, [['toolkit']])
+   assert.equal((await resolveYouTubeDownload(video, { type: 'video', providers: { ...providers, real: { resolve: unavailable } } })).provider, 'youtubetoolkit'); assert.deepEqual(calls, [['vidsave', video, 'video', 'auto'], ['toolkit']])
    calls.length = 0
-   assert.equal((await resolveYouTubeDownload(video, { type: 'video', providers: { real: { resolve: unavailable }, toolkit: unavailable, hub: providers.hub } })).provider, 'ytdownloaderhub'); assert.deepEqual(calls, [['hub']])
+   assert.equal((await resolveYouTubeDownload(video, { type: 'video', providers: { real: { resolve: unavailable }, vidsave: unavailable, toolkit: unavailable, hub: providers.hub } })).provider, 'ytdownloaderhub'); assert.deepEqual(calls, [['hub']])
+   calls.length = 0
+   const vidsave = async (url, options) => { calls.push(['vidsave', url, options.type, options.quality]); return { data: { metadata: { title: 'VidSave', duration: 20 }, selected_resource: { format: 'mp3', quality: '256KBPS' }, download: { download_url: 'https://cdn.example.test/vidsave.mp3' }, available_qualities: ['256KBPS', '128KBPS'] } } }
+   const fallback = await resolveYouTubeDownload(video, { type: 'audio', bitrate: '256kbps', providers: { ...providers, real: { resolve: unavailable }, vidsave } })
+   assert.equal(fallback.provider, 'vidsave'); assert.equal(fallback.quality, '256KBPS'); assert.deepEqual(fallback.availableQualities, ['256KBPS', '128KBPS']); assert.deepEqual(calls, [['vidsave', video, 'audio', '256']])
    await assert.rejects(resolveYouTubeDownload(video, { type: 'video', format: 'avi', providers }), { code: 'DOWNLOADER_BAD_FORMAT' })
 })
 
@@ -234,8 +238,13 @@ test('auto-download routes social platforms and YouTube through the shared fallb
  test('YouTube commands share one plugin file and all new commands use download category', async () => {
    const download = youtubePlugins.find(plugin => Array.isArray(plugin.command) && plugin.command.includes('ytmp3'))
    assert.deepEqual(download.command, ['ytmp3', 'ytmp4']); assert.ok(download.hidden.includes('yta')); assert.ok(download.hidden.includes('ytaudio'))
-   assert.equal(download.category, 'download'); assert.ok(youtubePlugins.every(plugin => plugin.category === 'download')); assert.ok(socialPlugins.every(plugin => plugin.category === 'download'))
+   assert.equal(download.category, 'download'); assert.ok(youtubePlugins.every(plugin => plugin.category === 'download')); assert.ok(socialPlugins.every(plugin => plugin.category === 'download')); assert.ok(download.hidden.includes('ytdl'))
    assert.equal(parseYouTubeDownloadArguments(`${video} 720p`, 'video').quality, '720p')
+   assert.equal(parseYouTubeDownloadArguments(`${video} auto`, 'video').quality, 'auto')
+   assert.equal(parseYouTubeDownloadArguments(`${video} highest`, 'video').quality, 'highest')
+   assert.equal(parseYouTubeDownloadArguments(`${video} list`, 'video').quality, 'list')
+   assert.equal(parseYouTubeDownloadArguments(`${video} 256`, 'audio').bitrate, '256')
+   assert.equal(parseYouTubeDownloadArguments(`${video} --quality highest`, 'audio').bitrate, 'highest')
    assert.equal(parseYouTubeDownloadArguments(`${video} 192kbps`, 'audio').bitrate, '192kbps')
    assert.equal(parseYouTubeDownloadArguments(`${video} --format=wav`, 'audio').format, 'wav')
    assert.deepEqual(parseYouTubePlaylistArguments('PLabc123 --send 1,3-4').send, [1, 3, 4]); assert.equal(parseYouTubePlaylistArguments('PLabc123 --send 1').type, 'audio')
@@ -250,6 +259,20 @@ test('auto-download routes social platforms and YouTube through the shared fallb
    const quoted = message({ quoted: { body: video, text: 'ttps://www.youtube.com/watch?v=jNQXAC9IVRw' } })
    await download.run(quoted, { sock, command: 'yta', isPrefix: '.', Scrap: { resolveYouTubeDownload: async (input, options) => { assert.equal(input, video); assert.equal(options.type, 'audio'); return { downloadUrl: 'https://cdn.example.test/a.mp3', type: 'audio', format: 'mp3' } } } })
    assert.equal(sock.media[1][4].audio, true)
+   const listing = message()
+   await download.run(listing, { sock, command: 'ytdl', text: `${video} list`, isPrefix: '.', Scrap: { getYouTubeQualities: async (input, options) => { assert.equal(input, video); assert.equal(options.type, 'video'); return { qualities: ['1080P', '720P'] } }, resolveYouTubeDownload: () => { throw new Error('Listing must not trigger a download') } } })
+   assert.match(listing.replies[0], /1080P/); assert.match(listing.replies[0], /720P/)
+})
+
+ test('YouTube quality listing uses VidSave and can fall back to Hub without downloading', async () => {
+   const calls = []
+   const vidsaveParse = async (url, options) => { calls.push(['vidsave', url, options.timeoutMs]); return { available_qualities: { video: ['1080P', '720P'], audio: ['256KBPS'] } } }
+   const result = await getYouTubeQualities(video, { type: 'video', providers: { vidsaveParse } })
+   assert.deepEqual(result, { type: 'video', qualities: ['1080P', '720P'], source: 'vidsave' }); assert.deepEqual(calls, [['vidsave', video, 15000]])
+   const audio = await getYouTubeQualities(video, { type: 'audio', providers: { vidsaveParse } })
+   assert.deepEqual(audio.qualities, ['256KBPS'])
+   const hub = { info: async () => ({ options: [{ kind: 'video', quality: '720p' }, { kind: 'video', quality: '720p' }, { kind: 'audio', quality: '128kbps' }] }) }
+   assert.deepEqual((await getYouTubeQualities(video, { type: 'video', providers: { vidsaveParse: unavailable, hub } })).qualities, ['720p'])
 })
 
  test('ytcut creates an accurate local MP4 clip and removes temporary files', async t => {
