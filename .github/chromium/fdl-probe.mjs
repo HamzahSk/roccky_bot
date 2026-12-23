@@ -19,7 +19,7 @@ const page = await get('page', 'https://fdownloader.net/en')
 await get('private', 'https://fdownloader.net/en/download-private-video')
 for (const [i, m] of [...page.matchAll(/<script[^>]+src="([^"]+)"/g)].entries()) { const u = new URL(m[1].replace(/&amp;/g, '&'), 'https://fdownloader.net/en'); if (/fdownloader\.net$/.test(u.hostname) && !/jquery/i.test(u.pathname)) await get('js' + i, u.href) }
 const v = name => page.match(new RegExp(`${name}\\s*=\\s*"([^"]*)"`))?.[1] || ''
-const verify = JSON.parse(await post('verify', 'https://fdownloader.net/api/userverify', { url: target }) || '{}')
+let verify = {}; const raw = await post('verify', 'https://fdownloader.net/api/userverify', { url: target }); try { verify = JSON.parse(raw) } catch {}
 const base = { k_exp: v('k_exp'), k_token: v('k_token'), q: target, html: '', lang: 'en', web: 'fdownloader.net', v: 'v2', w: '' }
 const search = v('k_url_search') || 'https://v3.fdownloader.net/api/ajaxSearch'
 await post('search', search, { ...base, cftoken: verify.token || '' })
