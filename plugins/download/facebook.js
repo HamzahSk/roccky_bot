@@ -43,7 +43,7 @@ const sendMenu = async (m, sock, data, url, prefix, { sent, image } = {}) => {
    const header = '📥 Facebook Downloader', text = `${sent ? `✅ Terkirim: ${sent}\n` : ''}${describe(data)}\n\nPilih kualitas atau format lain:`
    const fallbackText = [header, text, ...sections.flatMap(section => [`*${section.title}*`, ...section.rows.map(row => `• ${row.title}: ${row.id}`)])].join('\n')
    if (typeof sock.sendList !== 'function') return m.reply(fallbackText)
-   return sock.sendList(m.chat, { header, text, footer: 'Sumber: FDownloader.net', title: 'Pilih format', sections, fallbackText, quoted: m, ...(image ? { image } : {}) })
+   return sock.sendList(m.chat, { header, text, footer: `Sumber: ${data.source === 'fdown' ? 'fdown.vn' : 'FDownloader.net'}`, title: 'Pilih format', sections, fallbackText, quoted: m, ...(image ? { image } : {}) })
 }
 // Site MP3 files keep the requested bitrate; the shared sender would re-encode them.
 const sendMp3 = async (m, sock, Func, url) => {
