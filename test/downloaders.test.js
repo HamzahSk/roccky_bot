@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { realY2mate, realY2mateAllowedFeatures, realY2mateAppPolicy, realY2mateCheckBlocked, realY2mateFormats, realY2matePlaylist, realY2matePricing, realY2mateResolve, realY2mateSearch, realY2mateVideoInfo, realY2mateVpnStatus } from '../lib/scrapers/real-y2mate.js'
 import { ytDownloaderHub, ytDownloaderHubCancel, ytDownloaderHubDownload, ytDownloaderHubFileUrl, ytDownloaderHubHealth, ytDownloaderHubInfo, ytDownloaderHubJob, ytDownloaderHubSelectFormat, ytDownloaderHubStart } from '../lib/scrapers/ytdownloaderhub.js'
-import { DownloaderError, downloaderFilename, downloaderSelection, downloaderUrl, downloaderUrls, getSocialDownloadInfo, getYouTubeInfo, getYouTubeQualities, resolveSocialDownload, resolveYouTubeDownload, searchYouTube, youtubeDownloaderId, youtubeDownloaderItemUrl, youtubeDownloaderPlaylistId } from '../lib/scrapers/downloader.js'
+import { DownloaderError, downloaderFilename, downloaderSelection, downloaderUrl, downloaderUrls, getSocialDownloadInfo, getYouTubeInfo, getYouTubeQualities, resolveSocialDownload, resolveTikTok, resolveYouTubeDownload, searchYouTube, youtubeDownloaderId, youtubeDownloaderItemUrl, youtubeDownloaderPlaylistId } from '../lib/scrapers/downloader.js'
 import youtubePlugins, { parseYouTubeCutArguments, parseYouTubeDownloadArguments, parseYouTubeMultiArguments, parseYouTubePlaylistArguments } from '../plugins/download/youtube-audio.js'
 import socialPlugins, { parseSocialDownloadArguments } from '../plugins/download/social.js'
 import facebookPlugin, { parseFacebookArguments } from '../plugins/download/facebook.js'
@@ -138,17 +138,19 @@ const mockReal = (overrides = {}) => ({ resolve: async () => ({ downloadUrl: 'ht
    await assert.rejects(ytDownloaderHubInfo('https://www.reddit.com/r/a', { fetchImpl: async () => json({ ok: false, error: 'Private video' }, 422) }), error => error.code === 'DOWNLOADER_BLOCKED' && error.status === 422)
 })
 
- test('YouTube fallback chain prefers real-y2mate, then VidSave, existing Rocky and Hub', async () => {
+ test('YouTube fallback chain prefers real-y2mate, then VidSave, Y2Mate and Hub', async () => {
    const calls = []
    const real = mockReal({ resolve: async (url, options) => { calls.push(['real', url, options.type]); return { downloadUrl: 'https://cdn.example.test/real.mp4', title: 'Real' } } })
-   const providers = { real, vidsave: async (url, options) => { calls.push(['vidsave', url, options.type, options.quality]); throw new Error('VidSave unavailable') }, legacy: async () => { calls.push(['legacy']); return { downloadUrl: 'https://cdn.example.test/legacy.mp3' } }, toolkit: async () => { calls.push(['toolkit']); return { result: { download_url: 'https://cdn.example.test/toolkit.mp4' } } }, hub: mockHub({ download: async () => { calls.push(['hub']); return { downloadUrl: 'https://cdn.example.test/hub.mp4' } } }) }
+   const providers = { real, vidsave: async (url, options) => { calls.push(['vidsave', url, options.type, options.quality]); throw new Error('VidSave unavailable') }, legacy: async (_url, options) => { calls.push(['y2mate', options.format]); return { downloadUrl: 'https://cdn.example.test/legacy.mp3' } }, hub: mockHub({ download: async () => { calls.push(['hub']); return { downloadUrl: 'https://cdn.example.test/hub.mp4' } } }) }
    assert.equal((await resolveYouTubeDownload(video, { type: 'video', providers })).provider, 'real-y2mate'); assert.deepEqual(calls, [['real', video, 'video']])
    calls.length = 0
-   assert.equal((await resolveYouTubeDownload(video, { type: 'audio', providers: { ...providers, real: { resolve: unavailable } } })).provider, 'y2mate-legacy'); assert.deepEqual(calls, [['vidsave', video, 'audio', 'auto'], ['legacy']])
+   assert.equal((await resolveYouTubeDownload(video, { type: 'audio', providers: { ...providers, real: { resolve: unavailable } } })).provider, 'y2mate'); assert.deepEqual(calls, [['vidsave', video, 'audio', 'auto'], ['y2mate', 'mp3']])
    calls.length = 0
-   assert.equal((await resolveYouTubeDownload(video, { type: 'video', providers: { ...providers, real: { resolve: unavailable } } })).provider, 'youtubetoolkit'); assert.deepEqual(calls, [['vidsave', video, 'video', 'auto'], ['toolkit']])
+   assert.equal((await resolveYouTubeDownload(video, { type: 'video', providers: { ...providers, real: { resolve: unavailable } } })).provider, 'y2mate'); assert.deepEqual(calls, [['vidsave', video, 'video', 'auto'], ['y2mate', 'mp4']])
    calls.length = 0
-   assert.equal((await resolveYouTubeDownload(video, { type: 'video', providers: { real: { resolve: unavailable }, vidsave: unavailable, toolkit: unavailable, hub: providers.hub } })).provider, 'ytdownloaderhub'); assert.deepEqual(calls, [['hub']])
+   assert.equal((await resolveYouTubeDownload(video, { type: 'video', quality: '360p', providers: { ...providers, real: { resolve: unavailable } } })).provider, 'ytdownloaderhub'); assert.deepEqual(calls, [['vidsave', video, 'video', '360p'], ['hub']])
+   calls.length = 0
+   assert.equal((await resolveYouTubeDownload(video, { type: 'video', providers: { real: { resolve: unavailable }, vidsave: unavailable, legacy: unavailable, hub: providers.hub } })).provider, 'ytdownloaderhub'); assert.deepEqual(calls, [['hub']])
    calls.length = 0
    const vidsave = async (url, options) => { calls.push(['vidsave', url, options.type, options.quality]); return { data: { metadata: { title: 'VidSave', duration: 20 }, selected_resource: { format: 'mp3', quality: '256KBPS' }, download: { download_url: 'https://cdn.example.test/vidsave.mp3' }, available_qualities: ['256KBPS', '128KBPS'] } } }
    const fallback = await resolveYouTubeDownload(video, { type: 'audio', bitrate: '256kbps', providers: { ...providers, real: { resolve: unavailable }, vidsave } })
@@ -166,25 +168,32 @@ const mockReal = (overrides = {}) => ({ resolve: async () => ({ downloadUrl: 'ht
    assert.equal((await getSocialDownloadInfo(video, { providers: { hub: { info: unavailable }, real: { videoInfo: async () => ({ title: 'Real', authorName: 'Uploader' }) } } })).source, 'real-y2mate')
 })
 
- test('social fallback uses Hub for reels and existing Rocky providers for overlapping platforms', async () => {
-   const hub = mockHub(), calls = []
-   const facebook = 'https://www.facebook.com/reel/1', instagram = 'https://www.instagram.com/reel/1', post = 'https://www.instagram.com/p/1/', pinterest = 'https://pin.it/1', twitter = 'https://x.com/a/status/1', reddit = 'https://www.reddit.com/r/test/comments/1'
-   assert.equal((await resolveSocialDownload(instagram, { providers: { hub } })).source, 'ytdownloaderhub')
-   assert.equal((await resolveSocialDownload(pinterest, { providers: { hub } })).source, 'ytdownloaderhub')
-   assert.equal((await resolveSocialDownload(twitter, { providers: { hub } })).source, 'ytdownloaderhub')
-   const noHub = { info: () => { throw new Error('must not call') } }, facebookProvider = { info: async () => ({ source: 'fdownloader', options: [] }), download: async () => { calls.push('facebook'); return { source: 'fdownloader', media: [] } } }
-   assert.equal((await resolveSocialDownload(facebook, { providers: { hub: noHub, facebook: facebookProvider } })).source, 'fdownloader')
-   assert.equal((await getSocialDownloadInfo(facebook, { providers: { hub: noHub, facebook: facebookProvider } })).source, 'fdownloader')
-   await assert.rejects(resolveSocialDownload(facebook, { providers: { hub: noHub, facebook: { download: unavailable }, facebookFallback: { download: unavailable } } }), { code: 'DOWNLOADER_BLOCKED' })
-   assert.equal((await resolveSocialDownload(facebook, { providers: { hub: noHub, facebook: { download: unavailable }, facebookFallback: { download: async () => ({ source: 'fdown', media: [] }) } } })).source, 'fdown')
-   assert.equal((await resolveSocialDownload(post, { providers: { hub: { info: () => { throw new Error('must not call') } }, instagram: async () => { calls.push('instagram'); return { media: [{ type: 'image', url: 'https://cdn.example.test/a.jpg' }, { type: 'image', url: 'https://cdn.example.test/b.jpg' }] } } } })).source, 'reelsvideo')
-   assert.equal((await resolveSocialDownload(twitter, { providers: { hub: mockHub({ download: unavailable }), twitter: async () => { calls.push('twitter'); return { status: true, result: { download_url: [{ type: 'video', url: 'https://cdn.example.test/twitter.mp4' }] } } } } })).source, 'nexray')
-   assert.equal((await resolveSocialDownload(pinterest, { providers: { hub: { info: unavailable }, pinterest: async () => { calls.push('pinterest'); return { success: true, result: { medias: [{ type: 'video', url: 'https://cdn.example.test/pin.mp4' }] } } } } })).source, 'nekolabs')
-   assert.equal((await resolveSocialDownload(reddit, { providers: { hub: { info: unavailable }, reddit: async () => ({ images: [{ url: 'https://cdn.example.test/a.jpg', extension: 'jpg' }] }) } })).source, 'imagetools')
-   const tiktok = { title: 'TikTok', duration: 12, music: 'https://cdn.example.test/a.mp3', play: 'https://cdn.example.test/a.mp4' }
-   assert.equal((await resolveSocialDownload('https://vt.tiktok.com/a', { providers: { hub: { info: () => { throw new Error('must not call') } }, tiktok: async () => tiktok } })).source, 'tikwm')
-   assert.equal((await getSocialDownloadInfo('https://vt.tiktok.com/a', { providers: { tiktok: async () => tiktok } })).source, 'tikwm')
-   assert.deepEqual(calls, ['facebook', 'instagram', 'twitter', 'pinterest'])
+ test('social downloads read the platform first and fall back to other sites only when it fails', async () => {
+   const hub = mockHub(), noHub = { info: () => { throw new Error('must not call') } }, down = { info: unavailable, download: unavailable }
+   const found = source => ({ info: async () => ({ source, options: [] }), download: async () => ({ source, media: [{ type: 'video', url: 'https://cdn.example.test/a.mp4', quality: '720p' }] }) })
+   const links = { instagram: 'https://www.instagram.com/reel/1', pinterest: 'https://pin.it/1', twitter: 'https://x.com/a/status/1', reddit: 'https://www.reddit.com/r/test/comments/1' }
+   for (const [platform, url] of Object.entries(links)) {
+      assert.equal((await resolveSocialDownload(url, { providers: { hub: noHub, [platform]: found(platform) } })).source, platform)
+      assert.equal((await getSocialDownloadInfo(url, { providers: { hub: noHub, [platform]: found(platform) } })).source, platform)
+      assert.equal((await resolveSocialDownload(url, { providers: { hub, [platform]: down } })).source, 'ytdownloaderhub')
+      assert.equal((await getSocialDownloadInfo(url, { providers: { hub, [platform]: down } })).title, 'Hub video')
+   }
+   const secret = { download: async () => { throw new DownloaderError('DOWNLOADER_PRIVATE', 'Akun privat') } }
+   await assert.rejects(resolveSocialDownload(links.twitter, { providers: { hub: noHub, twitter: secret } }), /Akun privat/)
+   const facebook = 'https://www.facebook.com/reel/1', run = (providers, options) => resolveSocialDownload(facebook, { ...options, providers: { hub: noHub, facebook: down, fdownloader: down, fdown: down, ...providers } })
+   assert.equal((await run({ facebook: found('facebook') })).source, 'facebook')
+   assert.equal((await run({ fdownloader: found('fdownloader') })).source, 'fdownloader')
+   assert.equal((await run({ fdown: found('fdown') })).source, 'fdown')
+   await assert.rejects(run(), error => error.code === 'DOWNLOADER_BLOCKED' && error.message.split('Cadangan').length === 3)
+   // The page tops out at 720p, so a higher request asks the other sites and otherwise keeps the page result.
+   assert.equal((await run({ facebook: found('facebook'), fdownloader: found('fdownloader') }, { quality: '1080p' })).source, 'fdownloader')
+   assert.equal((await run({ facebook: found('facebook') }, { quality: 'highest' })).source, 'facebook')
+   const tiktok = { title: 'TikTok', duration: 12, music: 'https://cdn.example.test/a.mp3', play: 'https://cdn.example.test/a.mp4' }, tt = 'https://vt.tiktok.com/a'
+   assert.equal((await resolveSocialDownload(tt, { providers: { hub: noHub, tiktok: async () => tiktok } })).source, 'tikwm')
+   assert.equal((await getSocialDownloadInfo(tt, { providers: { tiktok: async () => tiktok } })).source, 'tikwm')
+   const spare = { tiktok: unavailable, tiktokFallback: async () => ({ title: 'Cadangan', photos: [{ downloadUrl: 'https://cdn.example.test/1.jpg' }, { downloadUrl: 'https://cdn.example.test/2.jpg' }] }) }
+   assert.deepEqual((await resolveSocialDownload(tt, { providers: spare })).media.map(item => item.type), ['image', 'image'])
+   await assert.rejects(resolveTikTok(tt, { providers: { tiktok: unavailable, tiktokFallback: unavailable } }), { code: 'DOWNLOADER_BLOCKED' })
 })
 
 test('Facebook, Instagram, X/Twitter, Pinterest and Reddit commands use the shared fallback routes', async () => {
@@ -208,7 +217,7 @@ test('Facebook, Instagram, X/Twitter, Pinterest and Reddit commands use the shar
       assert.equal(plugin.category, 'download')
    }
    assert.equal(sent[1].options.audio, true); assert.equal(sent[2].options.ptt, true)
-   assert.equal(sent[3].options.all, true); assert.equal(sent[4].options.all, true); assert.equal(sent[5].options.last, true); assert.equal(sent[6].options.all, true)
+   assert.equal(sent[3].options.all, true); assert.equal(sent[4].options.all, true); assert.equal(sent[5].options.all, true); assert.equal(sent[6].options.all, true)
    const wrong = message(), before = calls.length
    await facebookPlugin.run(wrong, { sock, Func, Scrap, isPrefix: '.', command: 'facebook', args: ['https://x.com/a/status/1'] })
    assert.equal(calls.length, before); assert.match(wrong.replies[0], /Invalid URL/)
@@ -223,7 +232,7 @@ test('auto-download routes social platforms and YouTube through the shared fallb
       await autoDownloadPlugin.run(m, { sock, Func, Scrap, body: url, user: { limit: 10 }, setting: { autoDownload: true, prefixes: ['.'] }, isPartner: true, isPremium: true })
       assert.equal(calls.at(-1)[0], 'social')
    }
-   assert.equal(sent[3].options.last, true); assert.equal(sent[4].platform, 'reddit'); assert.equal(sent[5].platform, 'tiktok')
+   assert.equal(sent[3].options.all, true); assert.equal(sent[4].platform, 'reddit'); assert.equal(sent[5].platform, 'tiktok')
    await autoDownloadPlugin.run(message(), { sock, Func, Scrap, body: video, user: { limit: 10 }, setting: { autoDownload: true, prefixes: ['.'] }, isPartner: true, isPremium: true })
    assert.deepEqual(calls.at(-1), ['youtube', video, 'video'])
 })
@@ -307,6 +316,7 @@ const fdFetch = ({ html = fdHtml, search, verify, convert } = {}) => {
    const calls = []
    const fetchImpl = async (input, init) => {
       const url = new URL(input), body = Object.fromEntries(new URLSearchParams(init.body))
+      if (url.hostname.endsWith('facebook.com')) return new Response('<title>Facebook</title>')
       calls.push({ url: url.href, body })
       if (url.pathname.startsWith('/en')) return new Response(fdPage)
       if (url.pathname === '/api/userverify') return verify ? verify() : json({ success: true, token: 'verify-token' })
