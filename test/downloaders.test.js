@@ -149,6 +149,7 @@ const mockReal = (overrides = {}) => ({ resolve: async () => ({ downloadUrl: 'ht
    assert.equal((await resolveYouTubeDownload(video, { type: 'video', providers: { ...providers, real: { resolve: unavailable } } })).provider, 'y2mate'); assert.deepEqual(calls, [['vidsave', video, 'video', 'auto'], ['y2mate', 'mp4']])
    calls.length = 0
    assert.equal((await resolveYouTubeDownload(video, { type: 'video', quality: '360p', providers: { ...providers, real: { resolve: unavailable } } })).provider, 'ytdownloaderhub'); assert.deepEqual(calls, [['vidsave', video, 'video', '360p'], ['hub']])
+   assert.equal((await resolveYouTubeDownload(video, { type: 'video', quality: '720p', providers: { ...providers, real: { resolve: unavailable } } })).provider, 'y2mate')
    calls.length = 0
    assert.equal((await resolveYouTubeDownload(video, { type: 'video', providers: { real: { resolve: unavailable }, vidsave: unavailable, legacy: unavailable, hub: providers.hub } })).provider, 'ytdownloaderhub'); assert.deepEqual(calls, [['hub']])
    calls.length = 0
