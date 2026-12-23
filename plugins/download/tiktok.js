@@ -73,7 +73,7 @@ export default {
          // Re-extract once when a CDN URL has expired or returns invalid content.
          for (let attempt = 0; attempt < 2; attempt++) {
             try {
-               data = await Scrap.tikwm(sourceUrl)
+               data = await Scrap.resolveTikTok(sourceUrl)
                if (!data || typeof data !== 'object') throw new Error('Invalid TikTok response')
                const images = Array.isArray(data.images) ? data.images : []
                formats = [

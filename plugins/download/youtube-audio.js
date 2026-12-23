@@ -1,10 +1,9 @@
 import { unlink } from 'node:fs/promises'
 import { downloadLimit } from '../../lib/http.js'
 import { reportError } from '../../lib/runtime.js'
-import { DownloaderError, downloaderDuration, downloaderFilename, downloaderSelection, downloaderUrls, youtubeDownloaderId, youtubeDownloaderPlaylistId } from '../../lib/scrapers/downloader-utils.js'
 import { realY2mate } from '../../lib/scrapers/real-y2mate.js'
 import { ytDownloaderHub } from '../../lib/scrapers/ytdownloaderhub.js'
-import { getYouTubeInfo, getYouTubePlaylist, getYouTubeQualities, resolveYouTubeDownload } from '../../lib/scrapers/downloader.js'
+import { DownloaderError, downloaderDuration, downloaderFilename, downloaderSelection, downloaderUrls, getYouTubeInfo, getYouTubePlaylist, getYouTubeQualities, resolveYouTubeDownload, youtubeDownloaderId, youtubeDownloaderPlaylistId } from '../../lib/scrapers/downloader.js'
 
 const AUDIO = ['mp3', 'wav', 'm4a', 'ogg', 'opus', 'flac'], VIDEO = ['mp4', 'webm', 'mkv']
 const MIME = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg: 'audio/ogg', opus: 'audio/ogg', flac: 'audio/flac', mp4: 'video/mp4', webm: 'video/webm', mkv: 'video/x-matroska' }

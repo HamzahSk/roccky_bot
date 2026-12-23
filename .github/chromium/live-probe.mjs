@@ -1,39 +1,32 @@
 import { gzipSync } from 'node:zlib'
+import { writeFileSync } from 'node:fs'
 import '../../config.js'
 const out = {}
-const slim = v => JSON.stringify(v, (k, x) => typeof x === 'string' && x.length > 220 ? x.slice(0, 220) + '…' + x.length : Array.isArray(x) && x.length > 12 ? x.slice(0, 12) : x)
-const errs = e => { const l = []; for (let c = e; c && l.length < 5; c = c.cause) l.push(`${c.name}:${c.code || ''}:${c.message}`); return l }
-const log = []
-const realFetch = globalThis.fetch
-globalThis.fetch = async (u, i) => { const row = { u: String(u?.url || u).slice(0, 160), m: i?.method }; log.push(row); try { const r = await realFetch(u, i); row.s = r.status; row.t = r.headers.get('content-type'); if (r.status >= 400) row.b = (await r.clone().text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 300); return r } catch (e) { row.e = String(e.message) + ' ' + String(e.cause || ''); throw e } }
-const run = async (name, fn) => { log.length = 0; const t = Date.now(); let r; try { r = { ok: true, v: slim(await Promise.race([fn(), new Promise((_, j) => setTimeout(() => j(new Error('probe timeout')), 100000))])) } } catch (e) { r = { ok: false, e: errs(e) } } out[name] = { ...r, ms: Date.now() - t, log: log.slice(0, 3).map(x => ({ ...x })) } }
-const S = '../../lib/scrapers/'
-const m = Object.fromEntries(await Promise.all(['real-y2mate', 'y2mate', 'vidsave', 'youtube-toolkit', 'ytdownloaderhub', 'fdownloader', 'fdown', 'reels', 'spotisaver', 'savetik', 'aio', 'imagetools', 'downloader', 'search'].map(async n => [n, await import(`${S}${n}.js`)])))
-const { nexray, nekolabs } = await import('../../lib/request.js')
-const U = { yt: 'https://www.youtube.com/watch?v=jNQXAC9IVRw', fb: 'https://www.facebook.com/share/v/1CEcqKVKnv/', fb2: 'https://www.facebook.com/reel/1195289147628387', ig: 'https://www.instagram.com/reel/Chunk8-jurw/', tw: 'https://x.com/starwars/status/665052190608723968', pin: 'https://www.pinterest.com/pin/664281013778109217/', rd: 'https://www.reddit.com/r/videos/comments/6rrwyj/that_small_heart_attack/', tt: 'https://www.tiktok.com/@leenabhushan/video/6748451240264420610', sp: 'https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT' }
-
-const hub = m.ytdownloaderhub.ytDownloaderHub
-const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
-const nav = { 'user-agent': UA, accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'accept-language': 'en-US,en;q=0.9', 'sec-fetch-dest': 'document', 'sec-fetch-mode': 'navigate', 'sec-fetch-site': 'none', 'sec-fetch-user': '?1', 'upgrade-insecure-requests': '1' }
-const raw = {}
-const page = async (k, u, o = {}, max = 6000) => run(k, async () => { const r = await fetch(u, { headers: nav, ...o }), b = await r.text(); raw[k] = b.slice(0, max); return { url: r.url, s: r.status, len: b.length, title: b.match(/<title>([^<]*)/)?.[1] } })
-const head = async u => { const x = await fetch(u, { headers: { 'user-agent': 'Mozilla/5.0' } }); await x.body?.cancel(); return [x.status, x.headers.get('content-type'), x.headers.get('content-length')] }
-const around = (b, re, pre = 100, post = 500, n = 2) => [...b.matchAll(re)].slice(0, n).map(x => b.slice(Math.max(0, x.index - pre), x.index + post))
-
-const jsons = b => [...b.matchAll(/<script type="application\/json"[^>]*>([^]*?)<\/script>/g)].flatMap(x => { try { return [JSON.parse(x[1])] } catch { return [] } })
-const walk = (v, f, path = '') => { if (!v || typeof v !== 'object') return; f(v, path); for (const [k, x] of Object.entries(v)) walk(x, f, Array.isArray(v) ? path + '[]' : path + '.' + k) }
-const shape = (o, d = 1) => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k, v && typeof v === 'object' ? (d ? shape(Array.isArray(v) ? { n: v.length, 0: v[0] } : v, d - 1) : Array.isArray(v) ? `[${v.length}]` : '{}') : typeof v === 'string' ? v.slice(0, 90) : v]))
-
-
-const TT = 'https://www.tiktok.com/@tiktok/video/7106594312292453675'
-await run('tt.savetik', async () => (await import(new URL('../../lib/scrapers/savetik.js', import.meta.url).href)).getTikTokVideo(TT))
-await run('tt.page', async () => { const r = await fetch(TT, { headers: nav }), b = await r.text(), v = JSON.parse(b.match(/__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>([^<]+)/)[1])['__DEFAULT_SCOPE__']['webapp.video-detail'].itemInfo.itemStruct; const c = r.headers.getSetCookie().map(x => x.split(';')[0]).join('; '); const g = async (u, h = {}) => { const x = await fetch(u, { headers: { 'user-agent': UA, ...h } }); await x.body?.cancel(); return [x.status, x.headers.get('content-type')] }; return { names: c.split('; ').map(x => x.split('=')[0]), plain: await g(v.video.playAddr), ref: await g(v.video.playAddr, { referer: 'https://www.tiktok.com/' }), cook: await g(v.video.playAddr, { referer: 'https://www.tiktok.com/', cookie: c }), dl: await g(v.video.downloadAddr), music: await g(v.music?.playUrl) } })
-for (const u of ['https://embed.reddit.com/r/_/comments/1cl9h0u/', 'https://embed.reddit.com/r/all/comments/6rrwyj/x/', 'https://embed.reddit.com/comments/hrrh23/x/', 'https://embed.reddit.com/gallery/hrrh23']) await run('rd.' + u.slice(26), async () => { const r = await fetch(u, { headers: nav, redirect: 'manual' }), b = await r.text(); return { s: r.status, loc: r.headers.get('location'), l: b.length, p: /<shreddit-player/.test(b), g: /gallery-carousel/.test(b), h1: b.match(/<h1[^>]*>([^<]+)/)?.[1] } })
-await run('rd.gal', async () => { const b = await (await fetch('https://embed.reddit.com/r/pics/comments/hrrh23/test/', { headers: nav })).text(), i = b.indexOf('<gallery-carousel'); raw.gal = b.slice(i, i + 7000).replace(/ srcset="[^"]*"/g, ''); const ids = [...new Set([...b.slice(i).matchAll(/preview\.redd\.it\/(?:[^"?\s]*-v0-)?([a-z0-9]+\.(?:jpe?g|png|webp|gif))/gi)].map(x => x[1]))]; const o = []; for (const x of ids.slice(0, 4)) o.push([x, await head('https://i.redd.it/' + x)]); return o })
-await run('rd.share', async () => { const r = await fetch('https://www.reddit.com/r/pics/comments/hrrh23/', { headers: nav, redirect: 'manual' }); await r.body?.cancel(); return [r.status, r.headers.get('location')] })
-for (const h of ['api.nexray.web.id', 'nexray.web.id']) await run('dns.' + h, async () => { const d = await import('node:dns/promises'); return d.lookup(h) })
-for (const u of ['https://dns.google/resolve?name=api.nexray.web.id&type=A', 'https://dns.google/resolve?name=nexray.web.id&type=NS']) await run('doh.' + u.slice(32, 60), async () => (await fetch(u)).json())
-await run('rd.pack', async () => { const b = await (await fetch('https://embed.reddit.com/r/all/comments/6rrwyj/x/', { headers: nav })).text(); const j = JSON.parse(b.match(/packaged-media-json="([^"]+)"/)[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&')); const u = j.playbackMp4s.permutations.at(-1).source.url; return [u.slice(0, 60), await head(u)] })
-out.raw = raw
-const blob = gzipSync(JSON.stringify(out), { level: 9 }).toString('base64')
-const { writeFileSync } = await import('node:fs'); writeFileSync('/tmp/probe.b64', blob); process.exit(0)
+const slim = v => JSON.stringify(v, (k, x) => typeof x === 'string' && x.length > 90 ? x.slice(0, 90) + '…' + x.length : Array.isArray(x) && x.length > 8 ? x.slice(0, 8) : x)
+const errs = e => { const l = []; for (let c = e; c && l.length < 4; c = c.cause) l.push(`${c.name}:${c.code || ''}:${c.message}`); return l }
+const run = async (name, fn) => { const t = Date.now(); let r; try { r = { ok: true, v: slim(await Promise.race([fn(), new Promise((_, j) => setTimeout(() => j(new Error('probe timeout')), 200000))])) } } catch (e) { r = { ok: false, e: errs(e) } } out[name] = { ...r, ms: Date.now() - t } }
+// Status, type, size and (for MP4) the coded dimensions and audio presence of the first and last bytes.
+const check = async u => {
+   const r = await fetch(u, { headers: { 'user-agent': 'Mozilla/5.0' } }), b = Buffer.from(await r.arrayBuffer().catch(() => new ArrayBuffer())), o = [r.status, r.headers.get('content-type'), b.length]
+   for (const c of ['avc1', 'hvc1', 'vp09', 'av01']) { const i = b.lastIndexOf(c); for (let p = b.indexOf(c); p >= 0; p = b.indexOf(c, p + 1)) { const w = b.readUInt16BE(p + 28), h = b.readUInt16BE(p + 30); if (w > 99 && w < 8000 && h > 99 && h < 8000) { o.push(`${c} ${w}x${h}`); break } } if (i < 0) continue }
+   o.push(b.includes('mp4a') ? 'audio' : 'noaudio', b.subarray(0, 12).toString('latin1').replace(/[^ -~]/g, '.'))
+   return o
+}
+const D = await import('../../lib/scrapers/downloader.js')
+const dl = (n, u, o) => run(n, async () => { const r = await (/youtu/.test(u) ? D.resolveYouTubeDownload(u, o) : D.resolveSocialDownload(u, o)), list = r.media || [{ url: r.downloadUrl, format: r.format, quality: r.quality }]; return { src: r.source, title: r.title, dur: r.duration, by: r.uploader, opt: r.options?.map(x => x.formatId), n: list.length, media: await Promise.all(list.slice(0, 3).map(async x => [x.type, x.format, x.quality, ...await check(x.url)])) } })
+const IG = 'https://www.instagram.com/', FB = 'https://www.facebook.com/'
+await dl('fb.share', FB + 'share/v/1CEcqKVKnv/'); await dl('fb.share2', FB + 'share/v/17n6DAqTfJ/'); await dl('fb.reel', FB + 'reel/1195289147628387'); await dl('fb.360', FB + 'reel/1195289147628387', { quality: '360p' }); await dl('fb.audio', FB + 'reel/1195289147628387', { type: 'audio', format: 'mp3' })
+await dl('fb.watch', FB + 'watch/?v=647537299265662'); await dl('fb.page', FB + 'cnn/videos/10155529876156509/'); await dl('fb.1080', FB + 'share/v/1CEcqKVKnv/', { quality: '1080p' }); await dl('fb.none', FB + 'reel/100000000000001')
+await dl('ig.reel', IG + 'reel/Chunk8-jurw/'); await dl('ig.album', IG + 'p/BQ0eAlwhDrw/'); await dl('ig.old', IG + 'p/CK0tLXyAzEI/'); await dl('ig.none', IG + 'p/AAAAAAAAAAA/')
+const I = await import('../../lib/scrapers/instagram.js')
+await dl('tw.video', 'https://x.com/CaptainAmerica/status/719944021058060289'); await dl('tw.t.co', 'https://t.co/Zgzhvix8ES'); await dl('tw.low', 'https://twitter.com/i/status/1790637656616943991', { quality: '360p' }); await dl('tw.sample', 'https://twitter.com/mosidik/status/1475812845249957889?s=20'); await dl('tw.audio', 'https://x.com/historyinmemes/status/1790637656616943991', { type: 'audio' })
+await dl('pin.short', 'https://pin.it/5fXaAWE'); await dl('pin.video', 'https://www.pinterest.com/pin/664281013778109217/'); await dl('pin.image', 'https://id.pinterest.com/pin/99360735500167749/')
+await dl('rd.image', 'https://www.reddit.com/r/pics/comments/haucpf/ive_found_a_few_funny_memories_during_lockdown/'); await dl('rd.gallery', 'https://www.reddit.com/r/pics/comments/hrrh23/test/'); await dl('rd.video', 'https://www.reddit.com/r/videos/comments/6rrwyj/that_small_heart_attack/'); await dl('rd.noslug', 'https://www.reddit.com/r/pics/comments/haucpf')
+await dl('rd.hls', 'https://www.reddit.com/r/Unexpected/comments/1cl9h0u/the_insurance_claim_will_be_interesting/')
+await dl('tt', 'https://www.tiktok.com/@tiktok/video/7106594312292453675'); await dl('tt.audio', 'https://www.tiktok.com/@tiktok/video/7106594312292453675', { type: 'audio' }); await run('tt.fallback', () => D.resolveTikTok('https://www.tiktok.com/@tiktok/video/7106594312292453675', { providers: { tiktok: () => { throw new Error('x') } } }))
+const Y = 'https://www.youtube.com/watch?v='
+await dl('yt.mp3', Y + 'jNQXAC9IVRw', { type: 'audio' }); await dl('yt.mp4', Y + 'jNQXAC9IVRw', { type: 'video' }); await dl('yt.hd.mp4', Y + 'aqz-KE-bpKQ', { type: 'video' }); await dl('yt.360', Y + 'jNQXAC9IVRw', { type: 'video', quality: '360p' })
+const { y2mate } = await import('../../lib/scrapers/y2mate.js')
+await run('y2.dq', async () => { const r = await y2mate(Y + 'dQw4w9WgXcQ', { format: 'mp4' }); return [r.title, await check(r.downloadUrl)] })
+for (const [n, u] of [['fb', FB + 'reel/1195289147628387'], ['ig', IG + 'reel/Chunk8-jurw/'], ['tw', 'https://x.com/a/status/1790637656616943991'], ['rd', 'https://www.reddit.com/r/pics/comments/hrrh23/test/'], ['yt', Y + 'jNQXAC9IVRw']]) await run('info.' + n, () => D.getSocialDownloadInfo(u))
+writeFileSync('/tmp/probe.b64', gzipSync(JSON.stringify(out), { level: 9 }).toString('base64')); process.exit(0)

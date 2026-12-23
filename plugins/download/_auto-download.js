@@ -65,7 +65,7 @@ export default {
          else if (['facebook', 'instagram', 'pinterest', 'twitter', 'reddit', 'tiktok'].includes(ytDownloaderHub.detect(url))) {
             await m.react('🕒')
             const data = await (Scrap?.resolveSocialDownload || resolveSocialDownload)(url)
-            return (Func?.sendDownloaderMedia || sendDownloaderMedia)(m, sock, Func, data, { all: true, last: data.platform === 'pinterest' })
+            return (Func?.sendDownloaderMedia || sendDownloaderMedia)(m, sock, Func, data, { all: true })
          }
          else if (url.includes('drive.google')) {
             await m.react('🕒')

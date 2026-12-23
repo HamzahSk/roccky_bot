@@ -1,7 +1,6 @@
 import { isURL } from '../../lib/functions/common.js'
-import { resolveSocialDownload } from '../../lib/scrapers/downloader.js'
+import { DownloaderError, downloaderUrls, resolveSocialDownload } from '../../lib/scrapers/downloader.js'
 import { sendDownloaderMedia } from '../../lib/functions/downloader.js'
-import { DownloaderError, downloaderUrls } from '../../lib/scrapers/downloader-utils.js'
 import { ytDownloaderHub } from '../../lib/scrapers/ytdownloaderhub.js'
 import { reportError } from '../../lib/runtime.js'
 
