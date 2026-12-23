@@ -1,8 +1,13 @@
 import { URL_EXTRACT_REGEX } from '../../lib/constants.js'
-import { nexray } from '../../lib/request.js'
+import { capcut } from '../../lib/scrapers/capcut.js'
 import { resolveSocialDownload, resolveYouTubeDownload } from '../../lib/scrapers/downloader.js'
+import { douyin } from '../../lib/scrapers/douyin.js'
+import { googleDrive } from '../../lib/scrapers/google-drive.js'
+import { mediafire } from '../../lib/scrapers/mediafire.js'
+import { spotisaver } from '../../lib/scrapers/spotisaver.js'
+import { videy } from '../../lib/scrapers/videy.js'
 import { ytDownloaderHub } from '../../lib/scrapers/ytdownloaderhub.js'
-import { sendDownloaderMedia } from '../../lib/functions/downloader.js'
+import { sendDownloaderFile, sendDownloaderMedia } from '../../lib/functions/downloader.js'
 import { isURL } from '../../lib/functions/common.js'
 
 export default {
@@ -34,33 +39,12 @@ export default {
       try {
          if (url.includes('capcut.com')) {
             await m.react('🕒')
-            const data = await nexray('downloader/capcut', {
-               url
-            })
-            if (!data.status)
-               return m.reply('❌ Failed to get data.')
-            await sock.sendMedia(m.chat, data.result.url, data.result.title, m)
+            const data = await capcut(url)
+            await sock.sendMedia(m.chat, data.downloadUrl, data.title || '', m)
          }
          else if (url.includes('douyin.com')) {
             await m.react('🕒')
-            const data = await nexray('downloader/douyin', {
-               url
-            })
-            if (!data.status)
-               return m.reply('❌ Failed to get data.')
-            const videoContent = data.result.media.find(media => media.type === 'video')
-            const imageContent = data.result.media.filter(media => media.type === 'image')
-            if (imageContent.length > 1)
-               return sock.sendMessage(m.chat, {
-                  album: imageContent.map(image => ({
-                     image: {
-                        url: image.url
-                     }
-                  }))
-               }, {
-                  quoted: m
-               })
-            await sock.sendMedia(m.chat, videoContent.url, data.result.title, m)
+            await sendDownloaderMedia(m, sock, Func, await douyin(url), { all: true })
          }
          else if (['facebook', 'instagram', 'pinterest', 'twitter', 'reddit', 'tiktok'].includes(ytDownloaderHub.detect(url))) {
             await m.react('🕒')
@@ -69,43 +53,24 @@ export default {
          }
          else if (url.includes('drive.google')) {
             await m.react('🕒')
-            const data = await nexray('downloader/googledrive', {
-               url
-            })
-            if (!data.status)
-               return m.reply('❌ Failed to get data.')
-            await sock.sendMedia(m.chat, data.result.url, data.result.name, m)
+            await sendDownloaderFile(m, sock, await googleDrive(url))
          }
          else if (url.includes('mediafire.com')) {
             await m.react('🕒')
-            const data = await nexray('downloader/mediafire', {
-               url
-            })
-            if (!data.status)
-               return m.reply('❌ Failed to get data.')
-            await sock.sendMedia(m.chat, data.result.download_url, '', m, {
-               document: true
-            })
+            await sendDownloaderFile(m, sock, await mediafire(url), { document: true })
          }
          else if (url.includes('open.spotify.com')) {
             await m.react('🕒')
-            const data = await nexray('downloader/spotify', {
-               url
-            })
-            if (!data.status)
-               return m.reply('❌ Failed to get data.')
-            await sock.sendMedia(m.chat, data.result.url, '', m, {
-               audio: true
+            const data = await spotisaver(url)
+            await sock.sendMedia(m.chat, data.buffer, '', m, {
+               audio: true,
+               fileName: data.filename
             })
          }
          else if (url.includes('videy.co')) {
             await m.react('🕒')
-            const data = await nexray('downloader/videy', {
-               url
-            })
-            if (!data.status)
-               return m.reply('❌ Failed to get data.')
-            await sock.sendMedia(m.chat, data.result, '', m)
+            const data = await videy(url)
+            await sock.sendMedia(m.chat, data.downloadUrl, '', m)
          }
          else if (ytDownloaderHub.detect(url) === 'youtube') {
             await m.react('🕒')

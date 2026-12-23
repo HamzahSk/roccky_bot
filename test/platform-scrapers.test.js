@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import test from 'node:test'
+import { sendDownloaderFile } from '../lib/functions/downloader.js'
+import { capcut } from '../lib/scrapers/capcut.js'
+import { douyin } from '../lib/scrapers/douyin.js'
 import { facebook, parseFacebookPage } from '../lib/scrapers/facebook.js'
+import { googleDrive } from '../lib/scrapers/google-drive.js'
 import { instagram } from '../lib/scrapers/instagram.js'
+import { mediafire } from '../lib/scrapers/mediafire.js'
 import { pinterest } from '../lib/scrapers/pinterest.js'
 import { reddit } from '../lib/scrapers/reddit.js'
 import { twitter } from '../lib/scrapers/twitter.js'
+import { videy } from '../lib/scrapers/videy.js'
 import { y2mate } from '../lib/scrapers/y2mate.js'
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } })
@@ -25,7 +31,7 @@ const down = status => () => new Response('refused', { status })
 test('downloader scrapers are self-contained files', () => {
    const folder = new URL('../lib/scrapers/', import.meta.url)
    assert.ok(!readdirSync(folder).includes('downloader-utils.js'))
-   for (const name of ['facebook', 'fdown', 'fdownloader', 'instagram', 'pinterest', 'real-y2mate', 'reddit', 'savetik', 'tiktok', 'twitter', 'vidsave', 'y2mate', 'ytdownloaderhub']) {
+   for (const name of ['capcut', 'douyin', 'facebook', 'fdown', 'fdownloader', 'google-drive', 'instagram', 'mediafire', 'pinterest', 'real-y2mate', 'reddit', 'savetik', 'tiktok', 'twitter', 'videy', 'vidsave', 'y2mate', 'ytdownloaderhub']) {
       const siblings = [...readFileSync(new URL(`${name}.js`, folder), 'utf8').matchAll(/^import .* from '(\.\/[^']+)'/gm)].map(match => match[1])
       assert.deepEqual(siblings, [], name)
    }
@@ -127,4 +133,50 @@ test('Y2Mate follows the site token, redirect and progress flow', async t => {
    assert.equal(data.title, 'Judul'); assert.deepEqual(['v', 'f', 'r'].map(key => download.searchParams.get(key)), ['jNQXAC9IVRw', 'mp4', 'y2-mate.sc'])
    assert.equal(calls[1].headers.get('x-init-token'), 'tok,1'); assert.equal(new URL(calls[3].url).searchParams.get('v'), 'jNQXAC9IVRw')
    await assert.rejects(y2mate('https://example.com/watch?v=jNQXAC9IVRw'), TypeError)
+})
+
+test('MediaFire and Google Drive resolve the original file name, size and link', async () => {
+   const link = 'https://download1.mediafire.com/x/abc/Nama+File.zip', url = 'https://www.mediafire.com/file/abc/Nama_File.zip/file'
+   for (const attributes of [`href="${link}"`, `href="#" data-scrambled-url="${Buffer.from(link).toString('base64')}"`]) {
+      const file = await mediafire(url, mock([['mediafire.com', () => new Response(`<a id="downloadButton" ${attributes}>Download (1.5MB)</a>`)]]))
+      assert.deepEqual([file.name, file.size, file.downloadUrl], ['Nama File.zip', 1572864, link])
+   }
+   await assert.rejects(mediafire(url, mock([['mediafire.com', () => new Response('<title>File not found</title>')]])), { code: 'DOWNLOADER_UNAVAILABLE' })
+   await assert.rejects(mediafire('https://www.mediafire.com/folder/abc/x', mock([])), /Folder/)
+
+   const id = '1l_5RK28JRL19wpT22B', drive = `https://drive.google.com/file/d/${id}/view?usp=sharing`
+   const small = await googleDrive(drive, mock([[`id=${id}`, () => new Response('halo', { headers: { 'content-type': 'text/plain', 'content-length': '4', 'content-disposition': `attachment; filename="a.txt"; filename*=UTF-8''halo%20dunia.txt` } })]]))
+   assert.deepEqual([small.name, small.size, small.mimetype], ['halo dunia.txt', 4, 'text/plain'])
+   const form = `<span class="uc-name-size"><a href="#">besar.npz</a> (476M)</span><form id="download-form" action="https://drive.usercontent.google.com/download"><input type="submit"><input type="hidden" name="id" value="${id}"><input type="hidden" name="confirm" value="t"><input type="hidden" name="uuid" value="u-1"></form>`
+   const large = await googleDrive(`https://drive.google.com/open?id=${id}`, mock([['usercontent', () => new Response(form, { headers: { 'content-type': 'text/html' } })]]))
+   assert.equal(large.name, 'besar.npz'); assert.equal(large.size, 476 * 1024 ** 2); assert.equal(new URL(large.downloadUrl).searchParams.get('uuid'), 'u-1')
+   await assert.rejects(googleDrive(drive, mock([['usercontent', () => new Response(null, { status: 302, headers: { location: 'https://accounts.google.com/signin' } })]])), { code: 'DOWNLOADER_PRIVATE' })
+   await assert.rejects(googleDrive(drive, mock([['usercontent', down(404)]])), /tidak ditemukan/)
+   await assert.rejects(googleDrive('https://drive.google.com/drive/folders/abcdefghijk', mock([])), /Folder/)
+
+   const replies = [], sent = [], m = { chat: 'a', reply: async value => { replies.push(value) } }, sock = { sendMedia: async (...args) => { sent.push(args) } }
+   await sendDownloaderFile(m, sock, large); assert.equal(sent.length, 0); assert.match(replies[0], /melebihi batas[^]*uuid=u-1/)
+   await sendDownloaderFile(m, sock, small); assert.equal(sent[0][4].fileName, 'halo dunia.txt')
+})
+
+test('CapCut, Douyin and Videy read their public pages', async () => {
+   const template = data => `<script type="application/json" id="__MODERN_ROUTER_DATA__">${JSON.stringify({ loaderData: { layout: null, $: { templateDetail: data } } })}</script>`
+   const cc = 'https://www.capcut.com/t/abc/', clip = 'https://v16-capcut.capcutcdn-us.com/a/?x=1&y=2'
+   const data = await capcut(cc, mock([['capcut.com', () => new Response(template({ templateId: '71', title: 'Templat', videoUrl: clip, templateDuration: 17563, author: { name: 'Akun' } }))]]))
+   assert.deepEqual([data.title, data.downloadUrl, data.duration], ['Templat', clip, 17.563])
+   await assert.rejects(capcut(cc, mock([['capcut.com', () => new Response(template({ templateId: '', videoUrl: clip }))]])), { code: 'DOWNLOADER_UNAVAILABLE' })
+
+   const share = item => () => new Response(`<script>window._ROUTER_DATA = ${JSON.stringify({ loaderData: { layout: null, 'video_(id)/page': { videoInfoRes: { item_list: item ? [item] : [] } } } })}</script>`)
+   const video = 'https://aweme.snssdk.com/aweme/v1/playwm/?video_id=1', short = 'https://v.douyin.com/abc/'
+   const { calls, fetchImpl } = mock([['v.douyin.com', () => new Response(null, { status: 302, headers: { location: 'https://www.iesdouyin.com/share/video/7246960984374512957/?region=ID' } })], ['iesdouyin.com', share({ desc: 'Judul', author: { nickname: 'Akun' }, video: { duration: 19782, play_addr: { url_list: [video] } } })]])
+   assert.deepEqual((await douyin(short, { fetchImpl })).media, [{ type: 'video', url: video }]); assert.equal(calls.at(-1).url, 'https://www.iesdouyin.com/share/video/7246960984374512957/')
+   const photos = await douyin('https://www.douyin.com/note/7246960984374512957', mock([['/share/note/', share({ images: [{ url_list: ['https://p3.douyinpic.com/1.jpg'] }, { url_list: ['https://p3.douyinpic.com/2.jpg'] }], video: { play_addr: { url_list: [video] } } })]]))
+   assert.deepEqual(photos.media.map(item => item.type), ['image', 'image'])
+   await assert.rejects(douyin('https://www.douyin.com/video/7246960984374512957', mock([['iesdouyin.com', share(null)]])), { code: 'DOWNLOADER_UNAVAILABLE' })
+
+   const file = type => () => new Response('x', { headers: { 'content-type': type, 'content-length': '1' } })
+   assert.equal((await videy('https://videy.co/v?id=7ZH1ZRIF', mock([['7ZH1ZRIF.mp4', file('video/mp4')]]))).downloadUrl, 'https://cdn.videy.co/7ZH1ZRIF.mp4')
+   assert.equal((await videy('https://videy.co/v?id=7ZH1ZRIF2', mock([['.mp4', down(404)], ['.mov', file('video/quicktime')]]))).downloadUrl, 'https://cdn.videy.co/7ZH1ZRIF2.mov')
+   await assert.rejects(videy('https://videy.co/v?id=7ZH1ZRIF', mock([['videy.co', down(404)]])), /tidak ditemukan/)
+   await assert.rejects(videy('https://videy.co/', mock([])), { code: 'DOWNLOADER_BAD_URL' })
 })
