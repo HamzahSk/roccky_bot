@@ -139,8 +139,9 @@ test('profile mengirim langsung via sendMessage dan mendukung target LID di grup
    })
    assert.equal(sent.chat, m.chat)
    assert.equal(sent.options.quoted, m)
-   assert.match(sent.content.text, /INFO PENGGUNA/)
-   assert.match(sent.content.text, /STATISTIK PENGGUNA/)
+   const normalized = sent.content.text.normalize('NFKC')
+   assert.match(normalized, /INFO PENGGUNA/)
+   assert.match(normalized, /STATISTIK PENGGUNA/)
    assert.match(sent.content.text, /Peringatan.*2 poin/)
 })
 

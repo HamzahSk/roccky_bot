@@ -1,0 +1,106 @@
+name: Chromium scraping and testing
+
+on:
+  push:
+    branches:
+      - main
+      - 'arena/**'
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: 'Optional public HTTP(S) URL to scrape (blank runs the local smoke test only)'
+        required: false
+        type: string
+      selector:
+        description: 'Optional CSS selector to wait for on the target page'
+        required: false
+        type: string
+  workflow_call:
+    inputs:
+      url:
+        description: 'Optional public HTTP(S) URL to scrape'
+        required: false
+        type: string
+      selector:
+        description: 'Optional CSS selector to wait for'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chromium-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  chromium:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CI: 'true'
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: '1.4.4'
+
+      - name: Install locked bot dependencies and media tools
+        run: |
+          bun install --frozen-lockfile
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          cp config.js.example config.js
+
+      - name: Validate source and plugins
+        run: |
+          npm run check
+          npm run check:plugins
+
+      - name: Run Node regression tests without Chromium installed
+        run: npm test
+
+      - name: Install isolated Chromium CI tooling and browser libraries
+        run: |
+          bun install --cwd .github/chromium --frozen-lockfile
+          ./.github/chromium/node_modules/.bin/playwright-core install-deps chromium
+
+      - name: Run Chromium integration tests
+        run: npm --prefix .github/chromium run test
+
+      - name: Run offline Chromium smoke and save artifacts
+        run: npm --prefix .github/chromium run smoke
+
+      - name: Scrape optional public target
+        if: inputs.url != ''
+        env:
+          CHROMIUM_TARGET_URL: ${{ inputs.url }}
+          CHROMIUM_WAIT_SELECTOR: ${{ inputs.selector }}
+        run: |
+          if [[ -n "$CHROMIUM_TARGET_URL" ]]; then
+            args=(--url "$CHROMIUM_TARGET_URL" --output artifacts/chromium/manual)
+            if [[ -n "$CHROMIUM_WAIT_SELECTOR" ]]; then
+              args+=(--wait-for-selector "$CHROMIUM_WAIT_SELECTOR")
+            fi
+            npm --prefix .github/chromium run scrape -- "${args[@]}"
+          fi
+
+      - name: Upload Chromium artifacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: chromium-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/chromium/
+          if-no-files-found: warn
+          retention-days: 7

@@ -17,7 +17,7 @@ services. There is no bundled HTTP AI server, coding-agent service, or `src/` tr
 
 ```text
 index.js / socket.js       launcher / WhatsApp worker
-config.js                  operator configuration and global defaults
+config.js.example          tracked template; copy privately to config.js
 lib/
   plugins.js               discovery, metadata validation, command/event indexes
   listener.js              permissions, command/event dispatch, user/group state
@@ -36,19 +36,23 @@ lib/
   directory-loader.js      helper discovery and optional development watchers
   media-process.js         bounded, timed external process runner
   functions/               named ESM helpers, assembled into #func's Func namespace
+    image-tools.js         bounded local image operations (Sharp + pixel helpers)
   scrapers/                external provider implementations, assembled into #scrap
+    imagetools.js          ImageTools.org catalog, gallery API and YouTube thumbnails
   components/              scheduler, maintenance, quizzes, reminders, moderation
 plugins/                   bot commands and passive events, grouped by responsibility
 media/{Image,Audio,Text}/   bundled assets and quiz datasets (case-sensitive paths)
 scripts/                   offline source and plugin validation
-test/                      automated architecture/regression tests
-.github/workflows/         validation, manual runtime, and existing agent automation
+test/                      architecture/regression tests (no browser dependency)
+.github/chromium/          isolated CI-only browser package, lockfile and tests
+.github/workflows/         Chromium validation/scraping, manual runtime, agent automation
 ```
 
-Plugin categories are `admin-tools`, `ai`, `download`, `explore`, `group`, `maker`,
+Plugin folders are `admin-tools`, `ai`, `download`, `explore`, `group`, `maker`,
 `other`, `owner`, `partner`, `tools`, and `user-info`. Display metadata may use
-spaces (`admin tools`, `user info`, `sound effect`); do not rename command/category
-strings just to match paths. `plugins/menu.js` and `plugins/_quiz-registry.js` are also plugins.
+spaces (`admin tools`, `user info`, `sound effect`) and additional categories such
+as `games` and `reaction`; do not rename command/category strings just to match
+paths. `plugins/menu.js` and `plugins/_quiz-registry.js` are also plugins.
 
 Use `lib/` for shared runtime code; do not add a parallel `src/` implementation.
 Put general helpers in `functions/common.js`, media helpers in the existing media
@@ -177,21 +181,33 @@ writes, socket disposal, bounded queues, caches, media limits, and shutdown drai
 
 ```sh
 bun install --frozen-lockfile
+cp -n config.js.example config.js # ignored local config; required by offline checks/tests
 npm run start:node               # Node production launcher
 bun start                       # Bun production launcher
 npm run dev                     # Bun watch mode; development only
 npm run check                   # syntax, literal import paths, declared dependencies
 npm run check:plugins            # offline full plugin loading; does not connect
-npm test                        # Node regression tests
+npm test                        # Node regression tests (test/*.test.js), no Chromium
 bun scripts/check-plugins.mjs    # execute registry validation under Bun itself
 bun test test/architecture.test.js test/media.test.js test/persistence.test.js test/memory.test.js
 ```
 
-Configure `config.js` privately before running; do not commit operator secrets or
-state. FFmpeg/ffprobe must be on PATH for media integration tests. Tests use local
-temporary state and fake sockets. The startup test runs the real launcher and worker with a fake Baileys transport;
-it is skipped on Bun because it uses Node module-loader hooks. No standalone
-ESLint configuration is installed: use `check`, not an invented lint command.
+`config.js` is gitignored and absent from a fresh checkout; copy the tracked
+example for offline checks, then configure it privately before running the bot.
+Do not commit operator secrets or state. FFmpeg/ffprobe must be on PATH for media
+integration tests. Chromium belongs only to GitHub Actions: its package and
+lockfile live under `.github/chromium/`, separate from the bot manifest and
+lockfile. Do not import browser tooling from `lib/`, `plugins/`, or root scripts;
+the workflow installs it only after the bot checks pass. CI-only equivalents are
+`bun install --cwd .github/chromium --frozen-lockfile`,
+`npm --prefix .github/chromium run test` and `npm --prefix .github/chromium run smoke`.
+The existing manual bot
+workflow references `../codex-output/roccky-bot/run-bot.sh`, outside this checkout
+and not supplied by that workflow; the direct launcher remains `index.js`.
+Tests use local temporary state and fake sockets. The startup test runs the real
+launcher and worker with a fake Baileys transport; it is skipped on Bun because
+it uses Node module-loader hooks. No standalone ESLint configuration is installed:
+use `check`, not an invented lint command.
 
 Before finishing, run the relevant commands above, check new aliases/permissions,
 search for old paths, check frozen-lockfile consistency, and review `git diff
