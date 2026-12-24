@@ -15,7 +15,7 @@ import {
    AmrenderError, amrenderConfig, createAmrenderClient,
    estimateRenderSeconds, validatePresetUrl
 } from '../../lib/amrender.js'
-import { downloadLimit, publicUrl } from '../../lib/http.js'
+import { downloadLimit, fetchResource, publicUrl } from '../../lib/http.js'
 import { reportError } from '../../lib/runtime.js'
 import { catbox, quax, uguu } from '../../lib/scrapers/uploader.js'
 
@@ -50,14 +50,23 @@ const formatDuration = ms => {
 const formatEstimate = seconds =>
    seconds >= 90 ? `±${Math.round(seconds / 60)} menit` : `±${seconds} detik`
 
-// Uploader publik sementara: uguu utama (file kedaluwarsa sendiri),
-// quax lalu catbox sebagai cadangan. URL hasil divalidasi HTTPS publik.
+// Uploader publik: catbox utama (URL file langsung), uguu lalu quax sebagai
+// cadangan. URL hasil divalidasi HTTPS publik dan diverifikasi benar-benar
+// file media (bukan halaman viewer HTML seperti qu.ax/<id>) sebelum dipakai.
 const defaultUpload = async buffer => {
    let lastError
-   for (const upload of [uguu, quax, catbox]) {
+   for (const upload of [catbox, uguu, quax]) {
       try {
          const url = publicUrl(await upload(buffer), { maxLength: 2048 })
          if (url.protocol !== 'https:') throw new Error('Uploader mengembalikan URL non-HTTPS')
+         const probe = await fetchResource(url.href, {
+            method: 'HEAD', timeoutMs: 15000, maxBytes: 1024 * 1024,
+            headers: { referer: 'https://qu.ax/' }
+         })
+         const type = probe.response.headers.get('content-type') || ''
+         probe.stream.destroy()
+         if (!/^(image|video)\//.test(type))
+            throw new Error(`Uploader mengembalikan bukan file media (${type || 'tanpa content-type'})`)
          return url.href
       } catch (error) { lastError = error }
    }

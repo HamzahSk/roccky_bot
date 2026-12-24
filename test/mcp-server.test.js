@@ -275,6 +275,19 @@ test('bind gagal (port dipakai) tidak crash dan melaporkan alasan', async t => {
    await mcp.stop()
 })
 
+test('host IP publik yang tidak bisa di-bind jatuh ke 0.0.0.0', async t => {
+   const mcp = createMcpServer({
+      getSock: () => null, db: { getSetting: () => ({}) }, store: {},
+      // 192.0.2.1 = TEST-NET-1, tidak pernah jadi alamat lokal container.
+      config: mcpConfig({ enabled: true, host: '192.0.2.1', port: 0, token: TOKEN })
+   })
+   t.after(() => mcp.stop())
+   const result = await mcp.start()
+   assert.equal(result.started, true)
+   assert.equal(result.host, '0.0.0.0')
+   assert.equal(mcp.listening, true)
+})
+
 test('bot belum terhubung: bot_status jujur, tool kirim menolak', async t => {
    const { mcp, call } = await setup({ sock: { user: null } })
    t.after(() => mcp.stop())

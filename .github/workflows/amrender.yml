@@ -1,4 +1,5 @@
-name: amrender ${{ inputs.request_id }}
+name: amrender
+run-name: amrender ${{ inputs.request_id }}
 
 # Render preset Alight Motion untuk bot ROCCKY (command .amrender/.jjam).
 # Salin file ini ke repo render khusus milik owner sebagai
@@ -106,15 +107,17 @@ jobs:
           nproc
           free -h | head -2
           node --version
-          ffmpeg -version | head -1 || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+          command -v ffmpeg || echo "ffmpeg belum ada, diinstall di langkah berikutnya"
 
       - name: Buat wrapper ffmpeg executable
         run: chmod +x amrender-skill/scripts/amffmpegwrapper.mjs
 
-      - name: Install library EGL/GLES (render headless)
+      - name: Install ffmpeg + library EGL/GLES (render headless)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq libegl1 libgl1 libgles2 libxkbcommon0 xvfb mesa-utils
+          sudo apt-get install -y -qq ffmpeg libegl1 libgl1 libgles2 libxkbcommon0 xvfb mesa-utils
+          ffmpeg -version | head -1
+          ffprobe -version | head -1
 
       - name: Install dependensi skill
         working-directory: amrender-skill
@@ -133,6 +136,7 @@ jobs:
       - name: Inspect preset
         working-directory: amrender-skill
         run: |
+          set -o pipefail
           start=$(date +%s)
           node scripts/amrendercli.js inspect "$PRESET_URL" | tee "$RUNNER_TEMP/inspect.json"
           echo "inspect: $(( $(date +%s) - start ))s"
@@ -152,12 +156,17 @@ jobs:
                   ext = 'jpg'
               path = os.path.join(os.environ['RUNNER_TEMP'], f'media-{index}.{ext}')
               result = subprocess.run(
-                  ['curl', '-fsSL', '--max-time', '120', '--max-filesize', '33554432', url, '-o', path],
+                  ['curl', '-fsSL', '--max-time', '120', '--max-filesize', '33554432',
+                   '-A', 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/139.0.0.0 Mobile Safari/537.36',
+                   '-e', 'https://qu.ax/', url, '-o', path],
                   capture_output=True, text=True)
               if result.returncode != 0:
                   sys.exit(f'unduh media {index + 1} gagal')
               if os.path.getsize(path) == 0:
                   sys.exit(f'media {index + 1} kosong')
+              with open(path, 'rb') as fh:
+                  if fh.read(64).lstrip().startswith(b'<'):
+                      sys.exit(f'media {index + 1} bukan file media (halaman HTML dari uploader)')
               paths.append(path)
               print(f'media {index + 1}: {os.path.getsize(path)} byte')
           with open(os.environ['GITHUB_ENV'], 'a') as env:
@@ -168,6 +177,7 @@ jobs:
         if: inputs.mode == 'render'
         working-directory: amrender-skill
         run: |
+          set -o pipefail
           start=$(date +%s)
           node scripts/amrendercli.js render "$PRESET_URL" \
             --media "$MEDIA_PATHS" \
