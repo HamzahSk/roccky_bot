@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { EventEmitter } from 'node:events'
 import '../config.js'
 import { ConnectionManager } from '../lib/connection-manager.js'
-import { createTaskQueue, withTimeout } from '../lib/runtime.js'
+import { createTaskQueue, errorCode, withTimeout } from '../lib/runtime.js'
 import { ModuleCache, pluginLifecycle } from '../lib/plugins.js'
 import { findMetadataParticipant, isHandlerDisabled, isMetadataStale, runPlugin } from '../lib/listener.js'
 import { atomicWrite, decode, encode } from '../lib/persistence.js'
@@ -394,4 +394,26 @@ test('participant events inside the stabilization window are delayed, not droppe
    await new Promise(resolve => setTimeout(resolve, 300))
    await queue.onIdle()
    assert.deepEqual(seen, ['promote'])
+})
+
+test('errorCode menyertakan lokasi file:baris tanpa membocorkan pesan error', () => {
+   // Bentuk error transpiler Bun (BuildMessage) yang muncul di panel.
+   const build = new Error('Cannot assign to const https://example.com/?token=rahasia')
+   build.name = 'BuildMessage'
+   build.position = { file: `${process.cwd()}/lib/scrapers/iloveimg.js`, line: 467, column: 4, lineText: 'text = ...' }
+   assert.equal(errorCode(build), 'BuildMessage at lib/scrapers/iloveimg.js:467:4')
+
+   // Error runtime biasa: lokasi dari frame stack pertama.
+   const runtime = new TypeError('payload rahasia')
+   runtime.stack = `TypeError: payload rahasia\n    at run (${process.cwd()}/plugins/tools/x.js:12:9)`
+   assert.equal(errorCode(runtime), 'TypeError at plugins/tools/x.js:12:9')
+
+   // Path di luar cwd tidak membocorkan struktur direktori host.
+   const outside = new Error('x')
+   outside.position = { file: '/home/paneluser/secret-dir/lib/a.js', line: 3, column: 1 }
+   assert.equal(errorCode(outside), 'Error at lib/a.js:3:1')
+
+   // Tanpa lokasi yang valid, format lama dipertahankan.
+   const plain = new Error('x'); plain.code = 'ECONNRESET'; plain.stack = 'Error: x'
+   assert.equal(errorCode(plain), 'Error (ECONNRESET)')
 })

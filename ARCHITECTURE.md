@@ -41,7 +41,10 @@ by default, follow at most 5 redirects manually (stripping credential headers
 cross-origin), and enforce timeouts and byte caps while streaming. Hostname
 validation is string-based; DNS rebinding is not yet closed. Message bodies
 are not logged by default, and production errors go through
-`reportError(scope, error)` instead of raw `console.error` dumps. The passive
+`reportError(scope, error)` instead of raw `console.error` dumps: only the
+error name, code, and sanitized source location (`file:line:column`, relative
+to the working directory) are printed, never the message, so a Bun
+`BuildMessage` startup failure still points at the offending file and line. The passive
 chatbot reserves 1 limit per answered request (partners bypass; refunded when
 the gateway fails) with a short per-sender cooldown.
 Downloader and other AI providers remain in `lib/scrapers/` and their existing plugins.
