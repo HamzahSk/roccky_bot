@@ -1,0 +1,136 @@
+name: amrender test
+
+# Uji render preset Alight Motion di runner GitHub (tanpa GPU).
+# Mesin: skill adamnursetyawan3/amrender-skill, commit di-pin.
+# Input lewat env var, bukan interpolasi langsung ke script.
+
+on:
+  workflow_dispatch:
+    inputs:
+      preset_url:
+        description: URL preset Alight Motion (alight.link / alightcreative.com)
+        required: true
+        type: string
+      media_url:
+        description: URL foto/video pengisi slot
+        required: false
+        default: https://picsum.photos/seed/roccky/1080/1920
+        type: string
+      res:
+        description: Tinggi video keluaran (px)
+        required: false
+        default: '1080'
+        type: choice
+        options: ['320', '480', '720', '1080']
+      fps:
+        description: Frame per detik
+        required: false
+        default: '30'
+        type: string
+  push:
+    branches: [main]
+    paths: ['.github/workflows/amrender-test.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: amrender-test
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PRESET_URL: ${{ inputs.preset_url || 'https://alightcreative.com/am/share/u/jTEtClN5S4UqMygmgSfONMm8ktG2/p/yV6IwLS2NN-0f7a5be674d80352' }}
+      MEDIA_URL: ${{ inputs.media_url || 'https://picsum.photos/seed/roccky/1080/1920' }}
+      RES: ${{ inputs.res || '1080' }}
+      FPS: ${{ inputs.fps || '30' }}
+    steps:
+      - name: Validasi input
+        run: |
+          python3 - <<'PY'
+          import os, sys
+          from urllib.parse import urlparse
+          preset = urlparse(os.environ['PRESET_URL'])
+          if preset.scheme != 'https' or preset.hostname not in ('alight.link', 'alightcreative.com', 'www.alightcreative.com'):
+              sys.exit(f'preset_url ditolak: host {preset.hostname}')
+          media = urlparse(os.environ['MEDIA_URL'])
+          if media.scheme != 'https' or not media.hostname:
+              sys.exit('media_url harus HTTPS')
+          if os.environ['RES'] not in ('320', '480', '720', '1080'):
+              sys.exit('res tidak valid')
+          if not os.environ['FPS'].isdigit() or not (1 <= int(os.environ['FPS']) <= 60):
+              sys.exit('fps tidak valid')
+          print('input valid')
+          PY
+
+      - name: Checkout amrender-skill (pinned)
+        uses: actions/checkout@v4
+        with:
+          repository: adamnursetyawan3/amrender-skill
+          ref: 79bfe3c8d5ffaadc9066cc2ccf00ffd49c798d82
+          path: amrender-skill
+
+      - name: Setup Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Info runner
+        run: |
+          nproc
+          free -h | head -2
+          node --version
+          ffmpeg -version | head -1 || sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      - name: Install dependensi skill
+        working-directory: amrender-skill
+        run: |
+          start=$(date +%s)
+          npm install --no-audit --no-fund
+          echo "npm install: $(( $(date +%s) - start ))s"
+
+      - name: Setup mesin am-render
+        working-directory: amrender-skill
+        run: |
+          start=$(date +%s)
+          npx am-render setup
+          echo "am-render setup: $(( $(date +%s) - start ))s"
+
+      - name: Unduh foto pengisi slot
+        run: |
+          curl -fsSL --max-time 60 "$MEDIA_URL" -o "$RUNNER_TEMP/media.jpg"
+          ls -la "$RUNNER_TEMP/media.jpg"
+          file "$RUNNER_TEMP/media.jpg"
+
+      - name: Inspect preset
+        working-directory: amrender-skill
+        run: |
+          start=$(date +%s)
+          node scripts/amrendercli.js inspect "$PRESET_URL" | tee "$RUNNER_TEMP/inspect.json"
+          echo "inspect: $(( $(date +%s) - start ))s"
+
+      - name: Render MP4
+        working-directory: amrender-skill
+        run: |
+          start=$(date +%s)
+          node scripts/amrendercli.js render "$PRESET_URL" \
+            --media "$RUNNER_TEMP/media.jpg" \
+            --res "$RES" --fps "$FPS" \
+            --out "$RUNNER_TEMP/amrender_out.mp4" | tee "$RUNNER_TEMP/render.json"
+          echo "render: $(( $(date +%s) - start ))s"
+          ls -la "$RUNNER_TEMP/amrender_out.mp4"
+          ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate -show_entries format=duration,size -of default=noprint_wrappers=1 "$RUNNER_TEMP/amrender_out.mp4"
+
+      - name: Upload hasil render
+        uses: actions/upload-artifact@v4
+        with:
+          name: amrender-out
+          path: |
+            ${{ runner.temp }}/amrender_out.mp4
+            ${{ runner.temp }}/inspect.json
+            ${{ runner.temp }}/render.json
+          retention-days: 3
+          if-no-files-found: error
