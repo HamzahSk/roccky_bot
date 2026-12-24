@@ -56,7 +56,7 @@ test('import config.js.example tidak throw, tetapi owner placeholder-nya ditolak
    assert.equal(globalThis.logFlareApi, undefined)
    assert.equal(globalThis.proxyUrl, undefined)
    assert.equal(globalThis.groqApiKeys, undefined)
-   assert.equal(globalThis.googleApiKey, '')
+   assert.equal(globalThis.googleApiKey, undefined)
    assert.equal(globalThis.apiSecret, '')
    assert.equal(globalThis.saluranJid, '')
    assert.equal(globalThis.donateUrl, '')

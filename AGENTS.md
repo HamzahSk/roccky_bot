@@ -34,7 +34,8 @@ lib/
   snapshot-file.js          local snapshots and pending cloud-upload markers
   cloud-database.js         lazy MongoDB/PostgreSQL connection and retry cooldown
   http.js / request.js      bounded HTTP transport (public-URL + redirect validation by default) / external API helpers
-  ai-gateway.js             chatbot AI provider client (HTTPS, config aiGateway)
+  ai-gateway.js             chatbot AI provider client (HTTPS, config aiGateway + owner overrides)
+  owner-settings.js         owner chat overrides: AI gateway fields + whitelisted config globals
   config-validation.js      start-time ownerNumber validation (socket.js only)
   runtime.js               safe error reporting, timeouts, and keyed task queue
   instance-lock.js         single-instance lock for one session/database pair
@@ -272,7 +273,11 @@ its preload instead of any production bypass. Chatbot AI goes through
 `lib/ai-gateway.js` using the `aiGateway` config block (`apiKey` only in the
 local gitignored `config.js`; empty `apiKey`/`model` disables the chatbot;
 `endpoint` is an HTTPS base URL, `apiType` is `chat-completions` or
-`responses`). Do not reintroduce a plaintext proxy or automatic media upload
+`responses`). Owner commands may override model/endpoint/apiType and a
+whitelist of safe config globals at runtime (`lib/owner-settings.js`,
+persisted in the database setting, applied in `socket.js` after the
+database read); never make secrets, numbers, paths, or `databaseUrl`
+chat-settable, and never print the apiKey value in chat. Do not reintroduce a plaintext proxy or automatic media upload
 in the chatbot path. FFmpeg/ffprobe must be on PATH for media
 integration tests. Chromium belongs only to GitHub Actions: its package and
 lockfile live under `.github/chromium/`, separate from the bot manifest and

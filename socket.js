@@ -21,6 +21,7 @@ import { ConnectionManager } from './lib/connection-manager.js'
 import { positiveInt, reportError, withTimeout } from './lib/runtime.js'
 import { acquireInstanceLock } from './lib/instance-lock.js'
 import { assertValidOwnerNumber } from './lib/config-validation.js'
+import { applyOwnerSettings } from './lib/owner-settings.js'
 
 let db, store, listener, reminder, manager, stopMaintenance, shuttingDown, instanceLock
 let credentialWrites = Promise.resolve()
@@ -69,6 +70,10 @@ try {
    db = Database(join(process.cwd(), global.databaseFilename || 'database.json'))
    store = Store(join(process.cwd(), global.storeFilename || 'store.json'))
    await Promise.all([db.readFromFile(), store.readFromFile()])
+   // Owner overrides persisted in the setting (AI gateway model/endpoint/
+   // apiType + whitelisted config globals) layer over config.js before the
+   // listener/plugins read any of them. Secrets are never overridable.
+   applyOwnerSettings(db.getSetting())
    global.db = db
    listener = Listener(db, store)
    reminder = SholatReminder(db)

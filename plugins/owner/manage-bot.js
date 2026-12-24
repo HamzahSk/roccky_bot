@@ -6,7 +6,9 @@ import { createWriteStream, createReadStream } from 'fs'
 import { readdir, rename, unlink } from 'fs/promises'
 import { basename, join, relative, resolve } from 'path'
 
-import { AVAILABLE_MODELS } from '../../lib/constants.js'
+import { SCHEMA } from '../../lib/constants.js'
+import { aiGatewayStatus, validateAiApiType, validateAiEndpoint, validateAiModel } from '../../lib/ai-gateway.js'
+import { applyOwnerSettings, listConfigSettings, resetAiGatewayOverrides, resetConfigOverride, setAiGatewayOverride, setConfigOverride } from '../../lib/owner-settings.js'
 import { createFileName, toArray, isMimeAudio, isMimeImage } from '../../lib/functions/common.js'
 import { persistToFile, resizeImage } from '../../lib/functions/utilities.js'
 import { downloadScriptUpdate } from '../../lib/owner-updates.js'
@@ -15,8 +17,6 @@ import { resetUserLimit } from '../../lib/user-progression.js'
 import { reportError } from '../../lib/runtime.js'
 
 const TOP_PATH = 'roccky_bot-main/'
-
-const HIGHLIGHT_LABEL = { highlight_label: 'Subscription Only' }
 
 const MENU_STYLES = {
    1: '🌱 `Extended Text Message` with `externalAdReply`.',
@@ -144,8 +144,56 @@ const atomicWrite = (db, store) =>
       store.flushNow()
    ])
 
+
+// AI gateway status for owner chats. The apiKey value is never shown (it
+// only lives in local config.js and cannot be set from WhatsApp); model,
+// endpoint, and apiType show their effective value and source.
+const formatAiStatus = (setting, isPrefix) => {
+   const status = aiGatewayStatus()
+   const lines = [
+      '🤖 *AI Gateway / Chatbot*',
+      `• Chatbot: ${setting.chatBot ? 'on' : 'off'}`,
+      `• Status gateway: ${status.configured ? '✅ terkonfigurasi' : '❌ belum lengkap'}`,
+      `• apiKey: ${status.apiKeyConfigured ? '✅ terisi' : '❌ kosong'} (config.js lokal; tidak bisa diatur lewat chat)`,
+      `• Model: ${status.model.value || '(belum diatur)'} (${status.model.source})`,
+      `• Endpoint: ${status.endpoint.display} (${status.endpoint.source})`,
+      `• apiType: ${status.apiType.value} (${status.apiType.source})`
+   ]
+   if (status.missing.length)
+      lines.push('', 'Yang belum diatur:', ...status.missing.map(item => `- ${item}`))
+   lines.push('',
+      `Atur: ${isPrefix}setmodel <nama> · ${isPrefix}setendpoint <url> · ${isPrefix}setapitype <chat-completions|responses>`,
+      `Reset override ke config.js: ${isPrefix}aisetting reset (atau per field: ${isPrefix}setmodel reset)`,
+      `Instruksi/persona: ${isPrefix}setinstruction <teks>`)
+   return lines.join('\n')
+}
+
+const sendAiStatus = async (sock, m, setting, isPrefix) => {
+   const text = formatAiStatus(setting, isPrefix)
+   try {
+      return await sock.sendSections(m.chat, {
+         text,
+         footer,
+         title: '🤖 AI Setting',
+         buttonText: 'Aksi',
+         sections: [{
+            title: 'AI Gateway',
+            rows: [
+               { title: 'Lihat status AI', description: 'Model, endpoint, apiType, dan sumbernya', id: `${isPrefix}aisetting` },
+               { title: 'Reset override AI', description: 'Kembali ke nilai config.js', id: `${isPrefix}aisetting reset` },
+               { title: 'Chatbot on', description: 'Aktifkan chatbot pasif', id: `${isPrefix}chatbot on` },
+               { title: 'Chatbot off', description: 'Matikan chatbot pasif', id: `${isPrefix}chatbot off` }
+            ]
+         }],
+         quoted: m
+      })
+   } catch {
+      return m.reply(text)
+   }
+}
+
 export default {
-   command: ['afknotifier', 'autodownload', 'backup', 'backupsc', 'chatbot', 'commandsuggestion', 'disable', 'enable', 'gconly', 'menumusic', 'noprefix', 'notifier', 'public', 'reactstatus', 'readmessage', 'rejectcall', 'resetlimit', 'restart', 'restore', 'securelabel', 'setbroadcastcd', 'setinstruction', 'setmenu', 'setmenumusic', 'setmenumessage', 'setmodel', 'setname', 'setbio', 'setpp', 'setcover', 'setchid', 'setreply', 'slowmode', 'self', 'typingpresence', 'updatesc', '+prefix', '-prefix'],
+   command: ['afknotifier', 'autodownload', 'backup', 'backupsc', 'chatbot', 'commandsuggestion', 'disable', 'enable', 'gconly', 'menumusic', 'noprefix', 'notifier', 'public', 'reactstatus', 'readmessage', 'rejectcall', 'resetlimit', 'restart', 'restore', 'securelabel', 'aisetting', 'resetconfig', 'setapitype', 'setbroadcastcd', 'setconfig', 'setendpoint', 'setinstruction', 'setmenu', 'setmenumusic', 'setmenumessage', 'setmodel', 'setname', 'setting', 'setbio', 'setpp', 'setcover', 'setchid', 'setreply', 'slowmode', 'self', 'typingpresence', 'updatesc', '+prefix', '-prefix'],
    category: 'owner',
    async run (m, {
       sock,
@@ -178,9 +226,12 @@ export default {
             return m.reply(`👉🏻 *Example*: ${isPrefix + command} on`)
          if (option !== 'on' && option !== 'off')
             return m.reply(`👉🏻 *Example*: ${isPrefix + command} on`)
-         if (command === 'chatbot' && (!googleApiKey || !setting.botModel))
-            return m.reply(`❌ Chat Bot feature is currently unavailable. Please set \`googleApiKey\` in \`config.js\` and choose a model using the \`${isPrefix}setmodel\` command first.`)
          const isActivating = option === 'on'
+         if (command === 'chatbot' && isActivating) {
+            const status = aiGatewayStatus()
+            if (!status.configured)
+               return m.reply(`❌ Chatbot belum bisa diaktifkan, AI gateway belum lengkap:\n${status.missing.map(item => `- ${item}`).join('\n')}\n\nCek detail: ${isPrefix}aisetting`)
+         }
          const keySetting = SETTING_MAPS[command] || command
          const prettyKeyName = PRETTY_SETTING_MAPS[command]
          let print = isActivating ?
@@ -260,6 +311,7 @@ export default {
          await m.react('🕒')
          const filePath = await persistToFile(await q.download())
          await db.readFromFile(filePath)
+         applyOwnerSettings(db.getSetting())
          await atomicWrite(db, store)
          await m.reply('✅ Database was successfully restored.')
       }
@@ -274,9 +326,15 @@ export default {
       }
       else if (command === 'setinstruction') {
          if (!text)
-            return m.reply(`👉🏻 *Example*: ${isPrefix + command} You're Starseed AI, developed and maintained by Starfall Co. Ltd.`)
+            return m.reply(`👉🏻 *Example*: ${isPrefix + command} Kamu asisten yang santai dan singkat.\nReset: ${isPrefix + command} reset\n\nInstruksi saat ini:\n${String(setting.botInstruction || '').slice(0, 500)}`)
+         if (text.trim().toLowerCase() === 'reset') {
+            setting.botInstruction = SCHEMA.Setting.botInstruction
+            return m.reply('✅ Instruksi chatbot direset ke default.')
+         }
+         if (text.length > 2000)
+            return m.reply('❌ Instruksi maksimal 2000 karakter.')
          setting.botInstruction = text
-         await m.reply(`✅ Successfully set bot instruction.`)
+         await m.reply('✅ Instruksi chatbot disimpan dan langsung dipakai system prompt chatbot & command AI teks.')
       }
       else if (command === 'setmenu') {
          if (!args.length)
@@ -307,31 +365,63 @@ export default {
          setting.menuMessage = text
          await m.reply('✅ Successfully set menu message.')
       }
-       else if (command === 'setmodel') {
-          if (!text.includes('--model'))
-             return sock.sendSections(m.chat, {
-                text: 'Choose a model',
-                footer,
-                title: '📄 List Model',
-                buttonText: 'Pilih',
-                sections: Object.entries(AVAILABLE_MODELS)
-                   .map(([key, value]) => ({
-                      ...(value.subscriptionOnly ? HIGHLIGHT_LABEL : {}),
-                      rows: [{
-                         title: key,
-                         description: value.description,
-                         id: `${isPrefix + command} --model ${key}`
-                      }]
-                   })),
-                quoted: m
-             })
-         if (!googleApiKey)
-            return m.reply('❌ Google API key is missing. Please configure `googleApiKey` in `config.js` first.')
-         const model = args[1]
-         if (!(model in AVAILABLE_MODELS))
-            return m.reply(`❌ Model "${model}" not found.`)
-         setting.botModel = model
-         await m.reply('✅ Successfully set bot model.')
+      else if (command === 'aisetting' || command === 'setmodel' || command === 'setendpoint' || command === 'setapitype') {
+         const field = { setmodel: 'model', setendpoint: 'endpoint', setapitype: 'apiType' }[command]
+         const value = text.trim()
+         if (command === 'aisetting' && value.toLowerCase() === 'reset') {
+            const had = resetAiGatewayOverrides(setting)
+            await m.reply(had ? '✅ Override AI gateway direset ke nilai config.js.' : '💭 Tidak ada override AI gateway; sudah memakai config.js.')
+            return sendAiStatus(sock, m, setting, isPrefix)
+         }
+         if (!field || !value)
+            return sendAiStatus(sock, m, setting, isPrefix)
+         if (value.toLowerCase() === 'reset') {
+            setAiGatewayOverride(setting, field, null)
+            await m.reply(`✅ Override ${field} direset ke nilai config.js.`)
+            return sendAiStatus(sock, m, setting, isPrefix)
+         }
+         try {
+            const validated = field === 'model' ? validateAiModel(value)
+               : field === 'endpoint' ? validateAiEndpoint(value)
+               : validateAiApiType(value)
+            setAiGatewayOverride(setting, field, validated)
+         } catch (error) {
+            return m.reply(`❌ ${error.message}`)
+         }
+         await m.reply(`✅ ${field} AI gateway diatur ke *${value}* (override command, persisten).`)
+         return sendAiStatus(sock, m, setting, isPrefix)
+      }
+      else if (command === 'setting' || command === 'setconfig' || command === 'resetconfig') {
+         if (command === 'setting') {
+            const rows = listConfigSettings(setting)
+            const lines = rows.map(row => `• ${row.key}: ${row.value === '' ? '(kosong)' : row.value} (${row.source})${row.restart ? ' ⚠️ restart' : ''}`)
+            return m.reply([
+               '⚙️ *Setting owner (override config.js)*',
+               ...lines,
+               '',
+               `Atur: ${isPrefix}setconfig <key> <value>`,
+               `Reset: ${isPrefix}resetconfig <key>`,
+               'Secret (apiKey, dsb.), nomor owner/bot, path file, dan databaseUrl tidak bisa diatur lewat chat; hanya di config.js lokal.',
+               `AI gateway: ${isPrefix}aisetting`
+            ].join('\n'))
+         }
+         const [key, ...rest] = args
+         if (!key)
+            return m.reply(`👉🏻 *Example*: ${isPrefix + command} ${command === 'setconfig' ? 'botName ROCKYY' : 'botName'}`)
+         try {
+            if (command === 'resetconfig') {
+               const result = resetConfigOverride(setting, key)
+               return m.reply(result.had
+                  ? `✅ Override ${key} direset ke nilai config.js (${result.value === '' || result.value == null ? 'kosong' : result.value}).`
+                  : `💭 ${key} tidak punya override; sudah memakai config.js.`)
+            }
+            const result = setConfigOverride(setting, key, rest.join(' '))
+            return m.reply(`✅ ${key} diatur ke *${result.value}* (override command, persisten).${result.restart ? `
+
+> ⚠️ ${result.restart}.` : ''}`)
+         } catch (error) {
+            return m.reply(`❌ ${error.message}`)
+         }
       }
       else if (command === 'setname') {
          if (!text)

@@ -33,7 +33,14 @@ directly over HTTPS through `lib/ai-gateway.js`, configured by the
 `aiGateway` block in `config.js` (`apiKey`/`model` empty disables the chatbot
 safely; `endpoint` is a base URL and `apiType` selects Chat Completions vs
 Responses; HTTPS only except localhost development). There is no plaintext
-HTTP proxy in that path and user media is not uploaded automatically.
+HTTP proxy in that path and user media is not uploaded automatically. The
+owner may override model/endpoint/apiType from chat (`setmodel`,
+`setendpoint`, `setapitype`, status `aisetting`); overrides persist in the
+database setting and are registered into `lib/ai-gateway.js` at startup by
+`lib/owner-settings.js`, which also applies a whitelist of safe config
+globals (`setting`/`setconfig`/`resetconfig`). The apiKey and other secrets,
+owner/bot numbers, file paths, and `databaseUrl` are never chat-settable,
+and status output never shows the apiKey value.
 All outbound HTTP goes through the bounded transport in `lib/http.js`:
 `fetchResource`/`fetchBuffer` validate the initial URL and every redirect hop
 as public HTTP(S) (no userinfo, no private/loopback/link-local/metadata hosts)

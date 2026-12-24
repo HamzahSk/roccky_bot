@@ -26,7 +26,7 @@ npm run start:node
   dalam loop. Placeholder contoh tidak pernah menjadi owner siapa pun.
   Import config untuk `npm run check`/`npm test` offline tetap jalan.
 - `botNumber`: nomor bot, wajib diganti bila `pairingCode: true`.
-- Field secret lain (`googleApiKey`, `apiUser`/`apiSecret`)
+- Field secret lain (`apiUser`/`apiSecret` untuk anti-porn)
   dikosongkan di contoh; isi hanya di `config.js` lokal Anda.
 
 ### AI gateway (chatbot)
@@ -48,6 +48,15 @@ di-upload otomatis oleh chatbot. Atur di blok `aiGateway` pada `config.js`:
 - `timeoutMs` dan `maxResponseBytes`: batas waktu dan ukuran respons.
 - Setiap jawaban chatbot memotong 1 limit (partner/owner bebas biaya;
   limit dikembalikan bila gateway gagal atau jawaban kosong).
+- Owner bisa mengoverride `model`/`endpoint`/`apiType` dari chat
+  (`setmodel <nama>`, `setendpoint <url>`, `setapitype <tipe>`, status
+  `aisetting`, reset `aisetting reset`); override persisten di database dan
+  dipakai semua jalur AI. `apiKey` tidak bisa diatur lewat chat dan tidak
+  pernah ditampilkan. Persona diatur dengan `setinstruction <teks>`.
+- Setting aman lain (nama bot, footer, limit default, timeout, prefix, dll.)
+  bisa dioverride owner lewat `setting` / `setconfig <key> <value>` /
+  `resetconfig <key>`; secret, nomor owner/bot, path file, dan
+  `databaseUrl` sengaja tidak masuk whitelist.
 
 > **Tindak lanjut keamanan:** versi lama `config.js.example` pernah berisi
 > nilai nyata (nomor dan nilai mirip API key). Menghapusnya dari file tidak

@@ -11,13 +11,18 @@ export default {
    async run(m, {
       isPrefix,
       command,
-      text
+      text,
+      setting
    }) {
       if (!text)
          return m.reply(`👉🏻 *Example*: ${isPrefix + command} hello`)
       await m.react('🕒')
       try {
-         const answer = await askAiGateway([{ role: 'user', content: text.slice(0, 4000) }])
+         const instruction = typeof setting?.botInstruction === 'string' ? setting.botInstruction.trim().slice(0, 2000) : ''
+         const answer = await askAiGateway([
+            ...(instruction ? [{ role: 'system', content: instruction }] : []),
+            { role: 'user', content: text.slice(0, 4000) }
+         ])
          return m.reply(answer)
       } catch (error) {
          reportError('ai text', error)

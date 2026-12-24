@@ -40,9 +40,6 @@ Object.assign(globalThis, {
 
    // ********** API KEYS ********** //
 
-   // Google AI Studio for Chat Bot @ https://aistudio.google.com/
-   googleApiKey: '',
-
    // SightEngine for Anti Porn @ https://sightengine.com/
    apiUser: '',
    apiSecret: '',
@@ -54,6 +51,13 @@ Object.assign(globalThis, {
    // jangan pernah menulis key asli di config.js.example / repo.
    // Bila apiKey atau model kosong/masih placeholder, chatbot nonaktif
    // secara aman dan fitur lain tetap jalan.
+   // model/endpoint/apiType juga bisa dioverride owner lewat chat
+   // (command setmodel/setendpoint/setapitype, status: aisetting); override
+   // tersimpan di database dan menang atas nilai di sini sampai direset
+   // (aisetting reset). apiKey TIDAK bisa diatur lewat chat.
+   // Setting aman lain bisa dioverride lewat command setting/setconfig/
+   // resetconfig (whitelist di lib/owner-settings.js); secret, nomor
+   // owner/bot, path file, dan databaseUrl tetap hanya dari file ini.
    aiGateway: {
       apiKey: '',
       // Nama model di provider Anda, mis. 'nama-model-anda'.

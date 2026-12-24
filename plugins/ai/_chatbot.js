@@ -32,10 +32,18 @@ const COOLDOWN_MS = 5000
 const inFlight = new Set()
 const cooldownUntil = new Map()
 
-function buildSystemPrompt() {
-   const date = new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'full', timeStyle: 'long' })
-   return `Kamu ROCKYY, AI asisten WhatsApp yang ramah dan membantu.
-Waktu: ${date} WIB.
+const MAX_INSTRUCTION_CHARS = 2000
+
+// Owner instruction (setinstruction -> setting.botInstruction) defines the
+// persona; the text-only guardrail below always stays appended so an
+// instruction can never talk the model into claiming tools it does not have.
+export function buildSystemPrompt(setting) {
+   const date = new Date().toLocaleString('id-ID', { timeZone: global.localTimezone || 'Asia/Jakarta', dateStyle: 'full', timeStyle: 'long' })
+   const instruction = typeof setting?.botInstruction === 'string' && setting.botInstruction.trim()
+      ? setting.botInstruction.trim().slice(0, MAX_INSTRUCTION_CHARS)
+      : 'Kamu ROCKYY, AI asisten WhatsApp yang ramah dan membantu.'
+   return `${instruction}
+Waktu: ${date}.
 
 Jawab hanya dengan teks. Kamu tidak bisa menjalankan kode, membuka URL, mengakses internet, mengirim atau mengedit media, membuat stiker, atau mengunggah file, dan jangan pernah mengklaim bisa melakukannya. Untuk pertanyaan pemrograman, jelaskan jawabannya dan berikan contoh kode sebagai teks biasa. Jika pengguna meminta sesuatu yang butuh kemampuan di luar teks, jelaskan dengan jujur bahwa kamu belum bisa melakukannya.`
 }
@@ -102,7 +110,7 @@ export default {
       try {
          thinking = await sock.sendMessage(m.chat, { text: '🧠 ROCKYY berpikir...' }, { quoted: m }).catch(() => null)
          const answer = await AIFreeSession.getSession(m.sender || m.chat)
-            .ask(userMessage, { system: buildSystemPrompt() })
+            .ask(userMessage, { system: buildSystemPrompt(setting) })
          if (thinking?.key)
             await sock.sendMessage(m.chat, { delete: thinking.key }).catch(() => {})
          if (!answer) {
