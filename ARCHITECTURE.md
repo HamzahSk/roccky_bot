@@ -110,7 +110,28 @@ Measured on a GPU-less runner: a 26.4s/6-slot preset at height 1080 took
 405s render (608×1080, 30fps, 11.7 MB); default height is 720. The
 workflow checks out the pinned amrender-skill, installs EGL/GLES libraries,
 and validates all inputs (preset host allowlist, HTTPS media, res/fps
-ranges) with values passed via env vars only. Chromium is
+ranges) with values passed via env vars only. An optional in-process MCP
+server (`lib/mcp-server.js`, `global.mcp` config) exposes a stateless
+streamable-HTTP JSON-RPC endpoint inside the worker for AI agents — no
+second process or WhatsApp session, no SDK dependency (manual
+initialize/ping/tools/list/tools/call, protocol 2024-11-05 through
+2025-06-18 negotiation, GET/DELETE 405). It is disabled unless enabled
+with a ≥24-char token (config-file only, never chat-settable or logged);
+every request needs that bearer token (timing-safe compare), bodies are
+capped at 1 MB, per-IP rate limits apply, there is no CORS, and a bind
+failure logs and leaves the bot running without MCP. Tools: `bot_status`,
+`list_commands`, `run_command` (synthesizes an owner message through the
+real listener and the shared per-chat queue, capturing outgoing
+sendMessage/relayMessage summaries via AsyncLocalStorage while replies
+still go to the target chat; plugin read/write, backup/restore/update,
+and restart commands are blocked), `send_message`, `send_media` (public
+HTTPS only, bounded transport), `group_info`/`group_members` (cached
+metadata), `recent_messages` (100-entry in-memory ring of truncated
+incoming text, recorded only while MCP is enabled), and
+`get_settings`/`set_setting` (the owner-settings whitelist; secrets stay
+locked). On a public panel IP the transport is plaintext HTTP unless the
+owner fronts it with a tunnel/HTTPS reverse proxy — documented in README
+and `config.js.example`. Chromium is
 isolated under `.github/chromium/`; it is not installed by or loaded into the
 WhatsApp runtime.
 

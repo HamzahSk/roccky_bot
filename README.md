@@ -264,6 +264,49 @@ Setup owner:
    chat dan tidak pernah ditampilkan/di-log. Bila belum diisi, command
    menjawab fitur belum diatur owner.
 
+## MCP server (kendali bot oleh AI agent)
+
+Bot punya endpoint MCP (Model Context Protocol) streamable HTTP yang nempel
+di proses worker yang sama — tanpa proses/sesi WhatsApp tambahan, jadi
+ringan untuk panel spek kecil. AI agent (Claude Code, Cursor, dsb.) bisa
+menjalankan command bot, mengirim pesan/media, melihat info grup, membaca
+pesan masuk terakhir, dan mengatur config whitelist owner lewat tools:
+`bot_status`, `list_commands`, `run_command`, `send_message`, `send_media`,
+`group_info`, `group_members`, `recent_messages`, `get_settings`,
+`set_setting`. `run_command` menjalankan command seolah dari owner ke chat
+tujuan (balasannya benar-benar terkirim ke chat itu); command baca/tulis
+plugin (`getplugin`/`saveplugin`/`delplugin`), `backup`/`restore`/
+`updatesc`, dan `restart` diblokir lewat MCP.
+
+Mati secara default. Cara aktifkan di panel Pterodactyl:
+
+1. Tambah satu alokasi port di panel, catat IP dan port-nya.
+2. Di `config.js` lokal isi blok `mcp`: `enabled: true`, `host: '0.0.0.0'`,
+   `port: <port alokasi>`, `token: '<string acak panjang, minimal 24
+   karakter>'`. Server tidak start bila token kosong/placeholder/terlalu
+   pendek, dan port yang bentrok tidak menjatuhkan bot.
+3. Restart bot, lalu sambungkan MCP client ke
+   `http://<IP-panel>:<port-alokasi>/mcp` dengan header
+   `Authorization: Bearer <token>`. Contoh konfigurasi client generik:
+
+```json
+{
+  "mcpServers": {
+    "roccky-bot": {
+      "url": "http://IP-PANEL:PORT-ALOKASI/mcp",
+      "headers": { "Authorization": "Bearer TOKEN-ANDA" }
+    }
+  }
+}
+```
+
+**Peringatan keamanan:** siapa pun yang memegang token setara owner bot.
+Lewat IP publik + HTTP polos token bisa disadap di jaringan — gunakan token
+sangat panjang, rotasi bila bocor, dan bila memungkinkan letakkan di
+belakang tunnel/reverse proxy HTTPS (cloudflared/Tailscale) dengan
+`host: '127.0.0.1'`. Token tidak bisa diatur lewat chat dan tidak pernah
+ditampilkan/di-log.
+
 ## Chromium di GitHub Actions
 
 Workflow [Chromium scraping and testing](.github/workflows/chromium.yml) berjalan pada push `main`/`arena/**`, pull request, manual dispatch, dan `workflow_call`. Bot diuji terlebih dahulu tanpa Chromium. Setelah itu workflow saja memasang paket terisolasi di `.github/chromium/`, menjalankan tes browser dan smoke offline; artefak `result.json`/`screenshot.png` disimpan 7 hari. Pada manual/reusable run, isi `url` publik dan opsional `selector` CSS untuk scraping halaman nyata; hasil tambahan tersimpan di `artifacts/chromium/manual/`. Tidak ada secret atau sesi WhatsApp yang dipakai.

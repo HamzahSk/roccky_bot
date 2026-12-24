@@ -38,6 +38,7 @@ lib/
   owner-settings.js         owner chat overrides: AI gateway fields + whitelisted config globals
   pintarnya-session.js      per-user Pintarnya cookie sessions, AES-256-GCM at rest (sessionSecret)
   amrender.js               Alight Motion render client: GitHub Actions dispatch/poll/artifact (config amrender)
+  mcp-server.js             optional in-process MCP endpoint for AI agents (config mcp, bearer token)
   config-validation.js      start-time ownerNumber validation (socket.js only)
   runtime.js               safe error reporting, timeouts, and keyed task queue
   instance-lock.js         single-instance lock for one session/database pair
@@ -295,7 +296,16 @@ that lives only in local `config.js`, is never chat-settable or logged, and
 is sent only to `api.github.com`. Preset metadata is cached in the database
 setting; sessions are in-memory with a manually reserved/refunded limit;
 user media goes to a public temporary uploader for the runner, which the
-command help must keep stating. Do not reintroduce a plaintext proxy or automatic media upload
+command help must keep stating. The optional MCP server
+(`lib/mcp-server.js`, `global.mcp`) is an in-process stateless
+streamable-HTTP JSON-RPC endpoint for AI agents, disabled unless enabled
+with a ≥24-char token in local `config.js` (never chat-settable, never
+logged; bind failure must not crash the bot). Its `run_command` tool goes
+through the real listener and shared per-chat queue as the owner; plugin
+read/write, backup/restore/update, and restart commands stay blocked over
+MCP, and `set_setting` reuses the owner-settings whitelist so secrets
+stay locked. Do not add eval/arbitrary-call tools or a second WhatsApp
+session for MCP. Do not reintroduce a plaintext proxy or automatic media upload
 in the chatbot path. FFmpeg/ffprobe must be on PATH for media
 integration tests. Chromium belongs only to GitHub Actions: its package and
 lockfile live under `.github/chromium/`, separate from the bot manifest and

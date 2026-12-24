@@ -110,6 +110,38 @@ Object.assign(globalThis, {
       maxConcurrentRenders: 2
    },
 
+   // ********** MCP SERVER (kendali bot oleh AI agent) ********** //
+   // Endpoint MCP streamable HTTP yang nempel di proses bot (tanpa proses/
+   // sesi WhatsApp tambahan), agar AI agent (Claude Code, Cursor, dsb.)
+   // bisa menjalankan command bot, mengirim pesan/media, dan membaca
+   // pesan masuk terakhir. Mati secara default.
+   //
+   // Cara aktifkan di panel Pterodactyl:
+   // 1. Minta/tambah satu alokasi port tambahan di panel (selain port
+   //    utama server), catat IP dan port alokasi itu.
+   // 2. Isi enabled: true, host: '0.0.0.0', port: <port alokasi>,
+   //    token: string acak panjang (minimal 24 karakter, makin panjang
+   //    makin baik; buat mis. dengan password generator).
+   // 3. Restart bot, lalu arahkan MCP client ke
+   //    http://<IP-panel>:<port-alokasi>/mcp dengan header
+   //    Authorization: Bearer <token>.
+   //
+   // PERINGATAN KEAMANAN: siapa pun yang memegang token = owner bot.
+   // Lewat IP publik + HTTP polos, token bisa disadap di jaringan;
+   // gunakan token sangat panjang, rotasi bila bocor, dan bila bisa
+   // letakkan di belakang tunnel/reverse proxy HTTPS (cloudflared/
+   // Tailscale) dengan host tetap '127.0.0.1'. Token TIDAK bisa diatur
+   // lewat chat dan tidak pernah ditampilkan/di-log. Server tidak start
+   // bila token kosong/placeholder/terlalu pendek, dan kegagalan bind
+   // port tidak menjatuhkan bot.
+   mcp: {
+      enabled: false,
+      host: '127.0.0.1', // '0.0.0.0' hanya bila memang lewat IP:port panel
+      port: 3737, // samakan dengan port alokasi panel
+      path: '/mcp',
+      token: '' // isi string acak panjang hanya di config.js lokal Anda
+   },
+
    // ********** ADVANCED SETTINGS ********** //
 
    // Local timezone

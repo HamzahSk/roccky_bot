@@ -22,8 +22,9 @@ import { positiveInt, reportError, withTimeout } from './lib/runtime.js'
 import { acquireInstanceLock } from './lib/instance-lock.js'
 import { assertValidOwnerNumber } from './lib/config-validation.js'
 import { applyOwnerSettings } from './lib/owner-settings.js'
+import { createMcpServer } from './lib/mcp-server.js'
 
-let db, store, listener, reminder, manager, stopMaintenance, shuttingDown, instanceLock
+let db, store, listener, reminder, manager, stopMaintenance, shuttingDown, instanceLock, mcp
 let credentialWrites = Promise.resolve()
 const groupCache = new NodeCache({ stdTTL: 300, checkperiod: 120, useClones: false, maxKeys: 2000 })
 const processedMessages = new NodeCache({ stdTTL: 30, checkperiod: 15, useClones: false, maxKeys: 10000 })
@@ -41,6 +42,7 @@ const shutdown = code => shuttingDown ||= (async () => {
    }
    for (const stop of [() => stopMaintenance?.(), closeWatchers, closeUtilityWatchers, () => reminder?.stop()])
       try { stop() } catch (error) { reportError('Shutdown service stop', error) }
+   await step('Shutdown MCP', () => mcp?.stop(), 2500)
    await step('Shutdown socket', () => manager?.stop(), 3500)
    await step('Shutdown credentials', () => credentialWrites, 1500)
    const results = await Promise.allSettled([
@@ -75,7 +77,11 @@ try {
    // listener/plugins read any of them. Secrets are never overridable.
    applyOwnerSettings(db.getSetting())
    global.db = db
-   listener = Listener(db, store)
+   // In-process MCP endpoint (disabled unless global.mcp is enabled with a
+   // long token). Created once per worker, so reconnects/hot-reload never
+   // duplicate it; tools answer honestly while WhatsApp is disconnected.
+   mcp = createMcpServer({ getSock: () => manager?.socket, getListener: () => listener, db, store })
+   listener = Listener(db, store, { onMessage: m => mcp.recordMessage(m) })
    reminder = SholatReminder(db)
    const plugins = await scanDirectory(global.pluginsFolder || './plugins')
    if (plugins.failed) throw new Error('Plugin startup validation failed; run npm run check:plugins')
@@ -129,5 +135,8 @@ try {
       onTerminal: async code => { console.warn(`[Connection] Operator intervention required (${code}); session preserved`); void shutdown(78) }
    })
    await manager.start()
+   // MCP start never throws and never blocks the bot: a taken panel port or
+   // missing/short token just leaves the bot running without MCP.
+   await mcp.start()
    stopMaintenance = startMaintenance({ db, store, temporaryFolderPath, requestRestart: () => shutdown(75) })
 } catch (error) { reportError('Worker startup', error); await shutdown(['ERR_INVALID_OWNER_NUMBER', 'ERR_INSTANCE_LOCKED'].includes(error?.code) ? 78 : 1) }
