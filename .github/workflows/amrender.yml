@@ -1,0 +1,190 @@
+name: amrender ${{ inputs.request_id }}
+
+# Render preset Alight Motion untuk bot ROCCKY (command .amrender/.jjam).
+# Salin file ini ke repo render khusus milik owner sebagai
+# .github/workflows/amrender.yml, lalu isi config amrender di bot
+# (githubToken PAT + repo). Berfungsi juga bila repo render = repo bot.
+# Mesin: skill adamnursetyawan3/amrender-skill, commit di-pin.
+# Semua input diteruskan lewat env var, bukan interpolasi ke script.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: inspect (metadata saja) atau render (MP4)
+        required: true
+        type: choice
+        options: [inspect, render]
+      preset_url:
+        description: URL preset Alight Motion (alight.link / alightcreative.com)
+        required: true
+        type: string
+      media_urls:
+        description: JSON array URL foto/video pengisi slot (mode render)
+        required: false
+        default: '[]'
+        type: string
+      res:
+        description: Tinggi video keluaran (px)
+        required: false
+        default: '720'
+        type: string
+      fps:
+        description: Frame per detik
+        required: false
+        default: '30'
+        type: string
+      request_id:
+        description: ID permintaan unik dari bot
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: amrender-${{ inputs.request_id }}
+  cancel-in-progress: false
+
+jobs:
+  amrender:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      MODE: ${{ inputs.mode }}
+      PRESET_URL: ${{ inputs.preset_url }}
+      MEDIA_URLS: ${{ inputs.media_urls }}
+      RES: ${{ inputs.res }}
+      FPS: ${{ inputs.fps }}
+      REQUEST_ID: ${{ inputs.request_id }}
+    steps:
+      - name: Validasi input
+        run: |
+          python3 - <<'PY'
+          import json, os, re, sys
+          from urllib.parse import urlparse
+          if os.environ['MODE'] not in ('inspect', 'render'):
+              sys.exit('mode tidak valid')
+          if not re.fullmatch(r'[A-Za-z0-9-]{8,64}', os.environ['REQUEST_ID']):
+              sys.exit('request_id tidak valid')
+          preset = urlparse(os.environ['PRESET_URL'])
+          if preset.scheme != 'https' or preset.hostname not in ('alight.link', 'alightcreative.com', 'www.alightcreative.com') or preset.username or preset.password:
+              sys.exit(f'preset_url ditolak: host {preset.hostname}')
+          try:
+              media_urls = json.loads(os.environ.get('MEDIA_URLS') or '[]')
+          except json.JSONDecodeError:
+              sys.exit('media_urls bukan JSON valid')
+          if not isinstance(media_urls, list) or len(media_urls) > 35:
+              sys.exit('media_urls harus array maks 35 URL')
+          for value in media_urls:
+              media = urlparse(str(value))
+              if media.scheme != 'https' or not media.hostname or media.username or media.password:
+                  sys.exit('media_urls harus HTTPS publik tanpa kredensial')
+          if os.environ['MODE'] == 'render' and not media_urls:
+              sys.exit('mode render butuh minimal 1 media_url')
+          if not os.environ['RES'].isdigit() or not (320 <= int(os.environ['RES']) <= 2160):
+              sys.exit('res tidak valid')
+          if not os.environ['FPS'].isdigit() or not (1 <= int(os.environ['FPS']) <= 60):
+              sys.exit('fps tidak valid')
+          print('input valid')
+          PY
+
+      - name: Checkout amrender-skill (pinned)
+        uses: actions/checkout@v4
+        with:
+          repository: adamnursetyawan3/amrender-skill
+          ref: 79bfe3c8d5ffaadc9066cc2ccf00ffd49c798d82
+          path: amrender-skill
+
+      - name: Setup Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Info runner
+        run: |
+          nproc
+          free -h | head -2
+          node --version
+          ffmpeg -version | head -1 || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+
+      - name: Buat wrapper ffmpeg executable
+        run: chmod +x amrender-skill/scripts/amffmpegwrapper.mjs
+
+      - name: Install library EGL/GLES (render headless)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libegl1 libgl1 libgles2 libxkbcommon0 xvfb mesa-utils
+
+      - name: Install dependensi skill
+        working-directory: amrender-skill
+        run: |
+          start=$(date +%s)
+          npm install --no-audit --no-fund
+          echo "npm install: $(( $(date +%s) - start ))s"
+
+      - name: Setup mesin am-render
+        working-directory: amrender-skill
+        run: |
+          start=$(date +%s)
+          npx am-render setup
+          echo "am-render setup: $(( $(date +%s) - start ))s"
+
+      - name: Inspect preset
+        working-directory: amrender-skill
+        run: |
+          start=$(date +%s)
+          node scripts/amrendercli.js inspect "$PRESET_URL" | tee "$RUNNER_TEMP/inspect.json"
+          echo "inspect: $(( $(date +%s) - start ))s"
+          python3 -c "import json,sys; d=json.load(open('$RUNNER_TEMP/inspect.json')); sys.exit(0 if d.get('ok') else 'inspect preset gagal')"
+
+      - name: Unduh media pengisi slot
+        if: inputs.mode == 'render'
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess, sys
+          urls = json.loads(os.environ['MEDIA_URLS'])
+          paths = []
+          for index, url in enumerate(urls):
+              # Ekstensi dari path URL; default jpg. CLI mendeteksi isi file.
+              ext = url.split('?')[0].rsplit('.', 1)[-1].lower()
+              if ext not in ('jpg', 'jpeg', 'png', 'webp', 'gif', 'mp4', 'mov', 'webm', 'mkv'):
+                  ext = 'jpg'
+              path = os.path.join(os.environ['RUNNER_TEMP'], f'media-{index}.{ext}')
+              result = subprocess.run(
+                  ['curl', '-fsSL', '--max-time', '120', '--max-filesize', '33554432', url, '-o', path],
+                  capture_output=True, text=True)
+              if result.returncode != 0:
+                  sys.exit(f'unduh media {index + 1} gagal')
+              if os.path.getsize(path) == 0:
+                  sys.exit(f'media {index + 1} kosong')
+              paths.append(path)
+              print(f'media {index + 1}: {os.path.getsize(path)} byte')
+          with open(os.environ['GITHUB_ENV'], 'a') as env:
+              env.write('MEDIA_PATHS=' + ','.join(paths) + '\n')
+          PY
+
+      - name: Render MP4
+        if: inputs.mode == 'render'
+        working-directory: amrender-skill
+        run: |
+          start=$(date +%s)
+          node scripts/amrendercli.js render "$PRESET_URL" \
+            --media "$MEDIA_PATHS" \
+            --res "$RES" --fps "$FPS" \
+            --out "$RUNNER_TEMP/amrender_out.mp4" | tee "$RUNNER_TEMP/render.json"
+          echo "render: $(( $(date +%s) - start ))s"
+          python3 -c "import json,sys; d=json.load(open('$RUNNER_TEMP/render.json')); sys.exit(0 if d.get('ok') else 'render gagal')"
+          ls -la "$RUNNER_TEMP/amrender_out.mp4"
+          ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate -show_entries format=duration,size -of default=noprint_wrappers=1 "$RUNNER_TEMP/amrender_out.mp4"
+
+      - name: Upload hasil
+        uses: actions/upload-artifact@v4
+        with:
+          name: amrender-${{ inputs.request_id }}
+          path: |
+            ${{ runner.temp }}/inspect.json
+            ${{ runner.temp }}/render.json
+            ${{ runner.temp }}/amrender_out.mp4
+          retention-days: 3
+          if-no-files-found: error

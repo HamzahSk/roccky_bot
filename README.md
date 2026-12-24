@@ -235,6 +235,35 @@ Pencarian lowongan kerja Pintarnya, kategori `explore` (1 limit). Pencarian tamu
 - Owner: isi `sessionSecret` di `config.js` lokal dengan string acak minimal 32 karakter (lihat `config.js.example`; tidak bisa diatur lewat chat). Bila kosong/placeholder/terlalu pendek, login ditolak dan tidak ada sesi yang disimpan (tidak ada fallback plaintext). Mengganti `sessionSecret` membuat sesi tersimpan tidak terbaca sehingga pengguna login ulang.
 - Detail lowongan, melamar, dan bookmark belum tersedia karena butuh endpoint akun terverifikasi; hasil pencarian sudah memuat perusahaan, kota, gaji, tipe kerja, pendidikan, dan batas waktu.
 
+## Render preset Alight Motion (WhatsApp)
+
+`.amrender <url preset>` / `.jjam <url preset>` (kategori `maker`, 1 limit)
+me-render preset Alight Motion di GitHub Actions, bukan di panel. Tambahkan
+`--res 1080` untuk tinggi output lebih besar (default 720, maks sesuai
+config). Alurnya: bot mengecek metadata preset (judul, durasi, jumlah slot
+foto/video; hasil cek di-cache, preset yang sama berikutnya langsung),
+lalu kamu mengirim foto/video sejumlah slot di chat yang sama dalam batas
+waktu sesi (default 5 menit) sambil bot membalas progres `3/6`. Boleh
+kirim lebih sedikit — slot sisa memakai media terakhir. Konfirmasi dengan
+`.amrender render` (atau tombol), batal dengan `.amrender batal`, cek sesi
+dengan `.amrender status`. Estimasi render preset ±26 detik: 720p ±3
+menit, 1080p ±7 menit (tergantung durasi preset); hasil MP4 dikirim ke
+chat. Limit dikembalikan bila sesi batal/kedaluwarsa atau render gagal.
+Foto/video yang kamu kirim di-upload sementara ke uploader publik
+(uguu/quax/catbox) agar mesin render bisa mengunduhnya — jangan kirim media
+privat.
+
+Setup owner:
+
+1. Buat repo GitHub khusus render (mis. `roccky-render`), salin
+   `.github/workflows/amrender.yml` dari repo bot ke repo itu (path sama).
+2. Buat fine-grained PAT khusus repo render itu: **Actions: Read and
+   write** + **Contents: Read-only**.
+3. Isi blok `amrender` di `config.js` lokal: `githubToken` (PAT di atas)
+   dan `repo` (`owner/repo` atau URL repo). Token tidak bisa diatur lewat
+   chat dan tidak pernah ditampilkan/di-log. Bila belum diisi, command
+   menjawab fitur belum diatur owner.
+
 ## Chromium di GitHub Actions
 
 Workflow [Chromium scraping and testing](.github/workflows/chromium.yml) berjalan pada push `main`/`arena/**`, pull request, manual dispatch, dan `workflow_call`. Bot diuji terlebih dahulu tanpa Chromium. Setelah itu workflow saja memasang paket terisolasi di `.github/chromium/`, menjalankan tes browser dan smoke offline; artefak `result.json`/`screenshot.png` disimpan 7 hari. Pada manual/reusable run, isi `url` publik dan opsional `selector` CSS untuk scraping halaman nyata; hasil tambahan tersimpan di `artifacts/chromium/manual/`. Tidak ada secret atau sesi WhatsApp yang dipakai.

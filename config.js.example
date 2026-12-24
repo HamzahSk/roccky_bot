@@ -86,6 +86,30 @@ Object.assign(globalThis, {
       maxResponseBytes: 1048576
    },
 
+   // ********** AMRENDER (render preset Alight Motion) ********** //
+   // Command .amrender/.jjam me-render preset di GitHub Actions, bukan di
+   // panel. Setup: buat repo khusus render, salin
+   // .github/workflows/amrender.yml dari repo bot ke repo itu, buat
+   // fine-grained PAT untuk repo render saja (Actions: Read and write,
+   // Contents: Read-only), lalu isi githubToken + repo di config.js lokal
+   // Anda. Token TIDAK bisa diatur lewat chat dan tidak pernah
+   // ditampilkan/di-log. Bila kosong/placeholder, fitur menjawab belum
+   // diatur owner. Foto/video pengguna di-upload sementara ke uploader
+   // publik (uguu/quax/catbox) agar runner bisa mengunduhnya.
+   amrender: {
+      githubToken: '',
+      // 'owner/repo' atau URL repo, mis. 'https://github.com/owner/repo-render'
+      repo: '',
+      workflow: 'amrender.yml',
+      branch: 'main',
+      defaultRes: 720, // tinggi output px; user bisa --res sampai maxRes
+      maxRes: 1080,
+      fps: 30,
+      sessionTimeoutMs: 5 * 60 * 1000, // batas kirim media setelah preset dicek
+      renderTimeoutMs: 45 * 60 * 1000, // batas tunggu render di GitHub
+      maxConcurrentRenders: 2
+   },
+
    // ********** ADVANCED SETTINGS ********** //
 
    // Local timezone

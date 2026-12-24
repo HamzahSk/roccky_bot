@@ -1,0 +1,386 @@
+// plugins/maker/amrender.js — .amrender/.jjam: render preset Alight Motion
+// di GitHub Actions (repo render owner), bukan di panel.
+//
+// Alur: command URL preset -> metadata dicek lewat workflow mode=inspect
+// (di-cache per URL di database) -> user mengirim foto/video sejumlah slot
+// dalam batas waktu sesi (passive handler) -> konfirmasi -> media di-upload
+// ke uploader publik sementara -> workflow mode=render -> MP4 dikirim balik.
+//
+// Inspect/render berjalan di background (handler tidak menunggu) supaya
+// tidak kena pluginTimeoutMs listener. Biaya 1 limit dipotong manual saat
+// sesi dimulai (subcommand render/batal/status gratis) dan direfund penuh
+// bila sesi batal/kedaluwarsa/inspect/render gagal — pola yang sama dengan
+// chatbot dan auto-download. Partner/owner bebas biaya.
+import {
+   AmrenderError, amrenderConfig, createAmrenderClient,
+   estimateRenderSeconds, validatePresetUrl
+} from '../../lib/amrender.js'
+import { downloadLimit, publicUrl } from '../../lib/http.js'
+import { reportError } from '../../lib/runtime.js'
+import { catbox, quax, uguu } from '../../lib/scrapers/uploader.js'
+
+const LIMIT_COST = 1
+const MAX_CACHE_ENTRIES = 200
+
+export const parseAmrenderArgs = (text, config) => {
+   const tokens = String(text || '').trim().split(/\s+/).filter(Boolean)
+   let res = config.defaultRes
+   const rest = []
+   for (let index = 0; index < tokens.length; index++) {
+      const token = tokens[index]
+      const match = token.match(/^--res(?:=(\d+))?$/i)
+      if (match) {
+         const value = match[1] || tokens[++index]
+         if (!/^\d+$/.test(value || ''))
+            throw new AmrenderError('Nilai --res harus angka, mis. --res 720.', 'AMRENDER_BAD_RES')
+         res = Number(value)
+      } else if (token.startsWith('--'))
+         throw new AmrenderError(`Opsi ${token} tidak dikenal. Gunakan --res 720 atau --res 1080.`, 'AMRENDER_BAD_OPTION')
+      else rest.push(token)
+   }
+   if (res < 320 || res > config.maxRes)
+      throw new AmrenderError(`Resolusi (tinggi output) harus 320–${config.maxRes}px.`, 'AMRENDER_BAD_RES')
+   return { res, rest }
+}
+
+const formatDuration = ms => {
+   const seconds = Math.round((Number(ms) || 0) / 1000)
+   return seconds >= 60 ? `${Math.floor(seconds / 60)} menit ${seconds % 60} detik` : `${seconds} detik`
+}
+const formatEstimate = seconds =>
+   seconds >= 90 ? `±${Math.round(seconds / 60)} menit` : `±${seconds} detik`
+
+// Uploader publik sementara: uguu utama (file kedaluwarsa sendiri),
+// quax lalu catbox sebagai cadangan. URL hasil divalidasi HTTPS publik.
+const defaultUpload = async buffer => {
+   let lastError
+   for (const upload of [uguu, quax, catbox]) {
+      try {
+         const url = publicUrl(await upload(buffer), { maxLength: 2048 })
+         if (url.protocol !== 'https:') throw new Error('Uploader mengembalikan URL non-HTTPS')
+         return url.href
+      } catch (error) { lastError = error }
+   }
+   throw lastError || new Error('Semua uploader gagal')
+}
+
+export const createAmrenderPlugin = (deps = {}) => {
+   const makeClient = deps.makeClient || (config => createAmrenderClient(config))
+   const uploadMedia = deps.uploadMedia || defaultUpload
+   const now = deps.now || Date.now
+   const setTimer = deps.setTimer || ((fn, ms) => { const timer = setTimeout(fn, ms); timer.unref?.(); return timer })
+   const clearTimer = deps.clearTimer || clearTimeout
+
+   const sessions = new Map() // sender -> session (satu sesi aktif per user)
+   const renderQueue = []
+   let activeRenders = 0
+   const background = new Set()
+   const track = promise => {
+      background.add(promise)
+      promise.finally(() => background.delete(promise)).catch(() => {})
+      return promise
+   }
+
+   const usage = (prefix, command, config) => [
+      '🎬 *Render preset Alight Motion (JJ)*',
+      '',
+      `👉🏻 ${prefix + command} <url preset> [--res 720|1080]`,
+      'Contoh: ' + `${prefix + command} https://alight.link/xxxx`,
+      '',
+      'Bot mengecek preset, lalu kamu kirim foto/video sejumlah slotnya.',
+      `Resolusi default tinggi ${config.defaultRes}px (maks ${config.maxRes}px). ` +
+      'Estimasi render preset ±26 detik: 720p ±3 menit, 1080p ±7 menit.',
+      'Foto/video yang kamu kirim di-upload sementara ke uploader publik agar bisa diambil mesin render.',
+      '',
+      `Subcommand: ${prefix}amrender render (konfirmasi), ${prefix}amrender batal, ${prefix}amrender status`
+   ].join('\n')
+
+   const sendActions = async (session, text) => {
+      const { sock, m, prefix } = session
+      if (typeof sock?.sendButton === 'function') {
+         try {
+            return await sock.sendButton(m.chat, {
+               text,
+               header: '🎬 Amrender',
+               footer: 'Render preset Alight Motion',
+               buttons: [
+                  { type: 'reply', displayText: '▶️ Render sekarang', id: `${prefix}amrender render` },
+                  { type: 'reply', displayText: '❌ Batal', id: `${prefix}amrender batal` }
+               ],
+               fallbackText: text,
+               quoted: m
+            })
+         } catch { /* jatuh ke teks biasa di bawah */ }
+      }
+      return sock.sendText(m.chat, text, m)
+   }
+
+   const refund = session => {
+      if (!session.charged) return
+      session.charged = false
+      // Reset harian sejak reservasi sudah memulihkan jatah penuh;
+      // refund di atasnya akan melebihi jatah.
+      if (session.user && session.user.limitResetDate === session.limitResetDate) {
+         session.user.limit += LIMIT_COST
+         session.db?.requestWrite?.()
+      }
+   }
+
+   const closeSession = (session, { refundLimit = false } = {}) => {
+      if (session.timer) clearTimer(session.timer)
+      session.timer = null
+      if (sessions.get(session.sender) === session) sessions.delete(session.sender)
+      if (refundLimit) refund(session)
+   }
+
+   const expireSession = session => track((async () => {
+      if (sessions.get(session.sender) !== session || session.state !== 'collecting') return
+      closeSession(session, { refundLimit: true })
+      await session.sock.sendText(session.m.chat,
+         `⏰ Sesi render *${session.metadata.title}* kedaluwarsa (media belum dikonfirmasi). Limit dikembalikan; mulai lagi dengan ${session.prefix}amrender <url preset>.`,
+         session.m).catch(error => reportError('Plugin maker/amrender expiry', error))
+   })())
+
+   const armExpiry = session => {
+      if (session.timer) clearTimer(session.timer)
+      session.expiresAt = now() + session.config.sessionTimeoutMs
+      session.timer = setTimer(() => expireSession(session), session.config.sessionTimeoutMs)
+   }
+
+   const readCache = (setting, url) => {
+      const cache = setting?.amrenderPresets
+      const entry = cache && typeof cache === 'object' ? cache[url] : null
+      if (!entry || !Number.isSafeInteger(entry.slotCount) || entry.slotCount < 1) return null
+      return entry
+   }
+
+   const writeCache = (session, metadata) => {
+      const setting = session.setting
+      if (!setting || typeof setting !== 'object') return
+      if (!setting.amrenderPresets || typeof setting.amrenderPresets !== 'object')
+         setting.amrenderPresets = {}
+      setting.amrenderPresets[metadata.url] = { ...metadata, cachedAt: now() }
+      const entries = Object.entries(setting.amrenderPresets)
+      if (entries.length > MAX_CACHE_ENTRIES) {
+         entries.sort((a, b) => (a[1]?.cachedAt || 0) - (b[1]?.cachedAt || 0))
+         for (const [key] of entries.slice(0, entries.length - MAX_CACHE_ENTRIES))
+            delete setting.amrenderPresets[key]
+      }
+      session.db?.requestWrite?.()
+   }
+
+   const promptMedia = async session => {
+      const { metadata, config, prefix } = session
+      const imageSlots = metadata.slots.filter(slot => slot.type !== 'video').length
+      const videoSlots = metadata.slotCount - imageSlots
+      const slotText = [imageSlots && `${imageSlots} foto`, videoSlots && `${videoSlots} video`].filter(Boolean).join(' + ')
+      const minutes = Math.max(1, Math.round(config.sessionTimeoutMs / 60000))
+      const text = [
+         `🎬 *${metadata.title}*`,
+         `Preset asli ${metadata.width}×${metadata.height}${metadata.fps ? ` ${metadata.fps}fps` : ''}, durasi ${formatDuration(metadata.durationMs)}, butuh *${metadata.slotCount} media* (${slotText}).`,
+         '',
+         `Kirim foto/video satu per satu di chat ini (maks ${minutes} menit). Bot membalas progres tiap media masuk.`,
+         `Boleh kirim lebih sedikit: slot sisa memakai media terakhir. Kalau sudah cukup, ketik ${prefix}amrender render. Batal: ${prefix}amrender batal.`,
+         `Render tinggi ${session.res}px, estimasi ${formatEstimate(estimateRenderSeconds(metadata.durationMs, session.res))} setelah konfirmasi.`
+      ].join('\n')
+      await sendActions(session, text)
+   }
+
+   const startCollecting = async session => {
+      session.state = 'collecting'
+      armExpiry(session)
+      await promptMedia(session)
+   }
+
+   const inspectInBackground = session => track((async () => {
+      try {
+         const metadata = await makeClient(session.config).inspectPreset(session.presetUrl)
+         if (sessions.get(session.sender) !== session) return // dibatalkan saat inspect
+         writeCache(session, metadata)
+         session.metadata = metadata
+         await startCollecting(session)
+      } catch (error) {
+         if (sessions.get(session.sender) !== session) return
+         closeSession(session, { refundLimit: true })
+         reportError('Plugin maker/amrender inspect', error)
+         await session.sock.sendText(session.m.chat,
+            `❌ Gagal mengecek preset: ${error.message} Limit dikembalikan.`, session.m)
+            .catch(sendError => reportError('Plugin maker/amrender inspect reply', sendError))
+      }
+   })())
+
+   const runRender = session => track((async () => {
+      const { sock, m, metadata } = session
+      try {
+         session.state = 'rendering'
+         const mediaUrls = []
+         for (const media of session.media) mediaUrls.push(await uploadMedia(media.buffer))
+         await sock.sendText(m.chat,
+            `🚀 Render *${metadata.title}* dimulai (tinggi ${session.res}px, ${session.media.length}/${metadata.slotCount} media). Estimasi ${formatEstimate(estimateRenderSeconds(metadata.durationMs, session.res))}; hasil dikirim ke chat ini.`,
+            m)
+         const result = await makeClient(session.config).renderPreset({
+            presetUrl: session.presetUrl, mediaUrls, res: session.res
+         })
+         const caption = `🎬 *${metadata.title}* selesai` +
+            (result.render?.width ? `\n${result.render.width}×${result.render.height}` : '') +
+            (result.render?.durationSec ? ` • ${result.render.durationSec} detik` : '')
+         await sock.sendMedia(m.chat, result.mp4, caption, m, { type: 'video', mimetype: 'video/mp4', fileName: 'amrender.mp4' })
+         closeSession(session)
+      } catch (error) {
+         closeSession(session, { refundLimit: true })
+         reportError('Plugin maker/amrender render', error)
+         await sock.sendText(m.chat, `❌ Render gagal: ${error.message} Limit dikembalikan.`, m)
+            .catch(sendError => reportError('Plugin maker/amrender render reply', sendError))
+      } finally {
+         activeRenders--
+         const next = renderQueue.shift()
+         if (next) {
+            activeRenders++
+            runRender(next)
+         }
+      }
+   })())
+
+   const confirmRender = async session => {
+      if (session.timer) clearTimer(session.timer)
+      session.timer = null
+      if (activeRenders >= session.config.maxConcurrentRenders) {
+         session.state = 'queued'
+         renderQueue.push(session)
+         return session.sock.sendText(session.m.chat,
+            `⏳ Render kamu antre di posisi ${renderQueue.length} (maks ${session.config.maxConcurrentRenders} render bersamaan). Bot memberi tahu saat mulai dan saat selesai.`,
+            session.m)
+      }
+      activeRenders++
+      runRender(session)
+   }
+
+   const commandHandler = {
+      command: ['amrender', 'jjam'],
+      category: 'maker',
+      limit: false, // biaya dipotong manual saat sesi mulai; subcommand gratis
+      async run(m, { sock, db, user, setting, isPartner, isPrefix, command, text }) {
+         const prefix = isPrefix || '.'
+         const config = amrenderConfig()
+         const sub = String(text || '').trim().split(/\s+/)[0]?.toLowerCase()
+         const existing = sessions.get(m.sender)
+
+         if (['batal', 'cancel'].includes(sub)) {
+            if (!existing) return m.reply('Tidak ada sesi render aktif.')
+            if (existing.state === 'rendering')
+               return m.reply('Render sudah berjalan di GitHub dan tidak bisa dibatalkan dari sini; hasilnya tetap dikirim bila selesai.')
+            const queueIndex = renderQueue.indexOf(existing)
+            if (queueIndex >= 0) renderQueue.splice(queueIndex, 1)
+            closeSession(existing, { refundLimit: true })
+            return m.reply('❌ Sesi render dibatalkan. Limit dikembalikan.')
+         }
+         if (sub === 'status') {
+            if (!existing) return m.reply(`Tidak ada sesi render aktif. Mulai dengan ${prefix}amrender <url preset>.`)
+            const stateText = {
+               inspecting: 'sedang mengecek preset',
+               collecting: `menunggu media (${existing.media.length}/${existing.metadata.slotCount})`,
+               queued: `antre render posisi ${renderQueue.indexOf(existing) + 1}`,
+               rendering: 'sedang render di GitHub'
+            }[existing.state] || existing.state
+            return m.reply(`🎬 Sesi render *${existing.metadata?.title || existing.presetUrl}*: ${stateText}.`)
+         }
+         if (['render', 'konfirmasi', 'go'].includes(sub)) {
+            if (!existing) return m.reply(`Tidak ada sesi render aktif. Mulai dengan ${prefix}amrender <url preset>.`)
+            if (existing.chat !== m.chat)
+               return m.reply('Konfirmasi render dari chat yang sama dengan sesi dimulai.')
+            if (existing.state === 'inspecting') return m.reply('Preset masih dicek, tunggu sebentar.')
+            if (existing.state !== 'collecting') return m.reply('Render sesi ini sudah berjalan/antre.')
+            if (!existing.media.length)
+               return m.reply(`Kirim minimal 1 foto/video dulu, baru ketik ${prefix}amrender render.`)
+            return confirmRender(existing)
+         }
+
+         if (!config.configured)
+            return m.reply('⚠️ Fitur render Alight Motion belum diatur owner (config `amrender`: githubToken + repo render). Hubungi owner bot.')
+         if (existing)
+            return m.reply(`Kamu masih punya sesi render aktif (${existing.state}). Selesaikan, atau batalkan dengan ${prefix}amrender batal.`)
+
+         let parsed
+         try { parsed = parseAmrenderArgs(text, config) }
+         catch (error) { return m.reply(`❌ ${error.message}\n\n${usage(prefix, command, config)}`) }
+         const urlCandidate = parsed.rest.find(token => /^https?:\/\//i.test(token)) ||
+            String(m.quoted?.text || m.quoted?.body || '').match(/https?:\/\/\S+/)?.[0]
+         if (!urlCandidate) return m.reply(usage(prefix, command, config))
+         let presetUrl
+         try { presetUrl = validatePresetUrl(urlCandidate.replace(/[),.!?;]+$/, '')) }
+         catch (error) { return m.reply(`❌ ${error.message}\n\n${usage(prefix, command, config)}`) }
+
+         // Reservasi limit sinkron sebelum kerja async apa pun.
+         let charged = false
+         if (!isPartner) {
+            if (!user || !(user.limit >= LIMIT_COST))
+               return m.reply(`⚠️ Limit tidak cukup (perlu ${LIMIT_COST}) untuk render. Reset pukul 00.00 (${global.localTimezone || 'Asia/Jakarta'}), atau gunakan \`${prefix}claim\`.`)
+            user.limit -= LIMIT_COST
+            charged = true
+            db?.requestWrite?.()
+         }
+
+         const session = {
+            sender: m.sender, chat: m.chat, sock, m, db, user, setting,
+            config, presetUrl, res: parsed.res, prefix,
+            state: 'inspecting', media: [], metadata: null,
+            charged, limitResetDate: user?.limitResetDate, timer: null, expiresAt: 0
+         }
+         sessions.set(m.sender, session)
+         const cached = readCache(setting, presetUrl)
+         if (cached) {
+            session.metadata = cached
+            await startCollecting(session)
+            return
+         }
+         await m.reply('🔍 Mengecek preset dulu (±1 menit)…')
+         inspectInBackground(session)
+      }
+   }
+
+   const mediaHandler = {
+      async run(m, { sock }) {
+         const session = sessions.get(m.sender)
+         if (!session || session.state !== 'collecting' || session.chat !== m.chat || m.fromMe) return
+         const type = m.type || ''
+         const mimetype = m.msg?.mimetype || ''
+         const isImage = type === 'imageMessage' || mimetype.startsWith('image/')
+         const isVideo = type === 'videoMessage' || mimetype.startsWith('video/')
+         if (!isImage && !isVideo) return
+         if (session.media.length >= session.metadata.slotCount)
+            return m.reply(`Slot sudah penuh (${session.metadata.slotCount}/${session.metadata.slotCount}). Ketik ${session.prefix}amrender render untuk mulai.`)
+         let buffer
+         try {
+            buffer = await m.download()
+         } catch (error) {
+            reportError('Plugin maker/amrender media download', error)
+            return m.reply('❌ Media gagal diunduh bot, kirim ulang ya.')
+         }
+         if (!Buffer.isBuffer(buffer) || !buffer.length)
+            return m.reply('❌ Media kosong/tidak terbaca, kirim ulang ya.')
+         if (buffer.length > downloadLimit())
+            return m.reply(`❌ Media terlalu besar (maks ${Math.round(downloadLimit() / 1024 / 1024)} MB per file).`)
+         session.media.push({ buffer, mimetype: mimetype || (isVideo ? 'video/mp4' : 'image/jpeg') })
+         armExpiry(session) // aktivitas memperpanjang batas waktu sesi
+         const count = session.media.length, total = session.metadata.slotCount
+         if (count >= total)
+            return sendActions(session,
+               `✅ Media lengkap ${count}/${total}. Ketik ${session.prefix}amrender render untuk mulai render (estimasi ${formatEstimate(estimateRenderSeconds(session.metadata.durationMs, session.res))}), atau ${session.prefix}amrender batal.`)
+         return m.reply(`📥 Media diterima ${count}/${total}. Kirim lagi, atau ketik ${session.prefix}amrender render bila cukup (slot sisa memakai media terakhir).`)
+      },
+      onDisconnect() {
+         // Sesi hanya di memori; reconnect tidak bisa melanjutkannya.
+         for (const session of [...sessions.values()]) closeSession(session, { refundLimit: true })
+         renderQueue.length = 0
+      }
+   }
+
+   return {
+      handlers: [commandHandler, mediaHandler],
+      sessions,
+      whenIdle: async () => { while (background.size) await Promise.allSettled([...background]) }
+   }
+}
+
+const plugin = createAmrenderPlugin()
+export default plugin.handlers

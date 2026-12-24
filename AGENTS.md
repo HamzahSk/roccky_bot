@@ -37,6 +37,7 @@ lib/
   ai-gateway.js             chatbot AI provider client (HTTPS, config aiGateway + owner overrides)
   owner-settings.js         owner chat overrides: AI gateway fields + whitelisted config globals
   pintarnya-session.js      per-user Pintarnya cookie sessions, AES-256-GCM at rest (sessionSecret)
+  amrender.js               Alight Motion render client: GitHub Actions dispatch/poll/artifact (config amrender)
   config-validation.js      start-time ownerNumber validation (socket.js only)
   runtime.js               safe error reporting, timeouts, and keyed task queue
   instance-lock.js         single-instance lock for one session/database pair
@@ -285,7 +286,16 @@ sessions (Pintarnya `.loker login`, private chat only) are encrypted at rest
 by `lib/pintarnya-session.js` under `global.sessionSecret` (random string,
 min. 32 chars, local `config.js` only, never chat-settable; missing/short/
 placeholder refuses storage, no plaintext fallback, changing it invalidates
-stored sessions). Never echo or log a user cookie. Do not reintroduce a plaintext proxy or automatic media upload
+stored sessions). Never echo or log a user cookie. Alight Motion rendering
+(`.amrender`/`.jjam`) runs on GitHub Actions in the owner's separate render
+repo via `lib/amrender.js` + `.github/workflows/amrender.yml` (copy that
+workflow into the render repo); `global.amrender.githubToken` is a
+fine-grained PAT (Actions read/write + Contents read on the render repo)
+that lives only in local `config.js`, is never chat-settable or logged, and
+is sent only to `api.github.com`. Preset metadata is cached in the database
+setting; sessions are in-memory with a manually reserved/refunded limit;
+user media goes to a public temporary uploader for the runner, which the
+command help must keep stating. Do not reintroduce a plaintext proxy or automatic media upload
 in the chatbot path. FFmpeg/ffprobe must be on PATH for media
 integration tests. Chromium belongs only to GitHub Actions: its package and
 lockfile live under `.github/chromium/`, separate from the bot manifest and

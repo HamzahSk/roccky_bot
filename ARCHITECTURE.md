@@ -85,7 +85,32 @@ The decrypted cookie is sent only to `api.pintarnya.com` for that user's
 search/similar requests, never echoed or logged; public reference data is
 fetched without a cookie and cached in memory (1h TTL), so the shared cache
 holds no per-user data. A 401/403 with a cookie (`SESSION_EXPIRED`) or a
-corrupt record clears the stored session and asks the user to log in again. Chromium is
+corrupt record clears the stored session and asks the user to log in again.
+Alight Motion rendering (`.amrender`/`.jjam`, `plugins/maker/amrender.js`)
+runs on GitHub Actions, not the panel (no EGL/native am-render engine
+there): `lib/amrender.js` dispatches `.github/workflows/amrender.yml` in the
+owner's separate render repo (`global.amrender` config; fine-grained PAT
+with Actions read/write on that repo only, config-file only, never
+chat-settable, sent only to `api.github.com` — the bounded transport strips
+it on the cross-origin artifact redirect), finds the run by a unique
+`request_id` in the run name, polls to a deadline, and extracts the MP4
+from the artifact zip in memory with entry-path/size validation (fflate).
+Preset metadata comes from a `mode=inspect` run and is cached per preset
+URL in the database setting (`amrenderPresets`, capped at 200 entries), so
+repeat presets skip the inspect run. Sessions are in-memory only (one per
+user; media collected by a passive handler in the same chat within
+`sessionTimeoutMs`, default 5 minutes; expiry/cancel/failure refunds the
+manually reserved 1 limit, partner/owner free; subcommands are free).
+Confirmed renders queue globally (`maxConcurrentRenders`, default 2);
+inspect/render run in the background so the listener's plugin timeout does
+not kill them, and a worker restart/reconnect drops sessions with a refund.
+User media is uploaded to a public temporary uploader (uguu, then quax,
+then catbox) so the runner can fetch it — stated in the command help.
+Measured on a GPU-less runner: a 26.4s/6-slot preset at height 1080 took
+405s render (608×1080, 30fps, 11.7 MB); default height is 720. The
+workflow checks out the pinned amrender-skill, installs EGL/GLES libraries,
+and validates all inputs (preset host allowlist, HTTPS media, res/fps
+ranges) with values passed via env vars only. Chromium is
 isolated under `.github/chromium/`; it is not installed by or loaded into the
 WhatsApp runtime.
 
