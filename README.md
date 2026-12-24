@@ -185,6 +185,20 @@ Fitur ini mengikuti katalog/kontrak publik dari [gist ImageTools.org](https://gi
 
 Input raster: PNG/JPEG/WebP/GIF/TIFF/AVIF (frame pertama untuk GIF), maksimal 8 MB, 4 juta piksel dan 2048 px per sisi. Sharp dimuat lazily, edit global diserialkan (satu aktif), dan antrean dibatasi agar panel tetap ringan. Output default PNG; konversi lokal: PNG, JPG/JPEG, WebP, AVIF, GIF, TIFF, BMP dan PPM. `strip-metadata` mendukung PNG/JPEG tanpa mengubah piksel. `deskew`, `rescale`, `oil-paint` dan `annotate` ditandai tidak tersedia; JXL/HEIC/ICO/SVG/TGA tidak di-encode lokal. `compare` hanya kemiripan RGB; `canny-edge`, `sketch` dan `charcoal` adalah perkiraan. Galeri memakai API anonim ImageTools; Pinterest/Reddit/Twitter menggunakan extractor bersama dan ketersediaan situs bisa berubah.
 
+## Mindgrasp — tool belajar AI (WhatsApp)
+
+Satu plugin AI (`plugins/ai/mindgrasp.js`, kategori `ai`, 1 limit per perintah) untuk tool belajar Mindgrasp. Ketik `.mindgrasp` untuk menu interaktif (daftar tool + teks fallback).
+
+- Ringkasan & catatan: `.ringkas` (ringkasan teks/artikel/video/file), `.catatan`, `.flashcard`, `.transkripyt` (hanya URL YouTube).
+- Kuis & latihan: `.quizmaker`, `.soal`, `.latihan` — soal dan opsi dikirim dulu, kunci jawaban + penjelasan terpisah di akhir.
+- Tulis & perbaiki: `.parafrase`, `.grammar`, `.plagiat`, `.akademik`, `.esai`, `.tesis`.
+- Bantu belajar: `.pr` (bantuan PR) dan `.math` (pemecah matematika).
+- Alias tersembunyi: `.summarize`, `.notes`, `.buatkuis`, `.paraphrase`, `.plagiarism`, `.homework`, `.matematika`, `.questiongen`, `.practicetest`, `.essay`, `.thesis`, `.academic`, `.transcribe`.
+
+Input bisa teks, URL artikel/YouTube/Vimeo, balasan (reply) ke pesan teks/file, atau file dengan caption perintah (pdf, docx, doc, pptx, ppt, txt, epub, jpg, jpeg, png, webp, heic, gif, mp3, m4a, aac, wav, flac, ogg, mp4, mov, avi, webm, mkv; maks. 20 MB). Jika membalas file sambil menulis teks singkat, file-nya yang diproses. Opsi: `--lang en` untuk bahasa hasil (default `id`) dan `--jumlah 10` (1–20) untuk `.quizmaker`/`.soal`/`.latihan`, contoh: `.quizmaker Materi tata surya --jumlah 10 --lang en`. Hasil panjang dipecah menjadi beberapa pesan berpenanda bagian, tidak dipotong diam-diam.
+
+⚠️ Input (teks/URL/file) dikirim ke Mindgrasp untuk diproses — jangan kirim data sensitif. Kuota guest Mindgrasp hanya 2x per tool per 24 jam dan terikat IP bot yang dipakai bersama, jadi bisa cepat habis oleh pengguna lain; kegagalan kuota/provider dilaporkan apa adanya. `.plagiat` adalah ulasan orisinalitas oleh AI, bukan pengecekan ke database plagiarisme.
+
 ## Downloader YouTube & sosial (WhatsApp)
 
 Implementasi lokal mengikuti kontrak publik [real-y2mate](https://gist.github.com/ayashiiiyo/daddfb223db6bcc2e73117456b6f3111) dan [YTDownloaderHub](https://gist.github.com/ayashiiiyo/71c79c36075461103030263ec7b807e7); tidak menambah dependency atau browser ke runtime.

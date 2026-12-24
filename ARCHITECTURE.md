@@ -71,7 +71,19 @@ commands. `lib/functions/downloader.js` sends media, albums and files.
 ImageTools adds `lib/scrapers/imagetools.js` for its
 static catalog, bounded gallery API and YouTube thumbnails, and
 `lib/functions/image-tools.js` for 40 local image operations using the existing
-Sharp dependency, loaded lazily and serialized to one active edit. Chromium is
+Sharp dependency, loaded lazily and serialized to one active edit.
+Mindgrasp study tools live in `lib/scrapers/mindgrasp.js` behind one AI plugin
+(`plugins/ai/mindgrasp.js`, `.mindgrasp` menu plus `.ringkas`, `.catatan`,
+`.flashcard`, `.quizmaker`, `.parafrase`, `.grammar`, `.plagiat`, `.pr`,
+`.math`, `.soal`, `.latihan`, `.esai`, `.tesis`, `.akademik`, `.transkripyt`,
+1 limit each). Text, article/YouTube/Vimeo URLs, or a quoted/current file
+(document/image/audio/video, at most 20 MB and the bot download limit) are sent
+to Mindgrasp's guest API; `--lang` selects the output language and `--jumlah`
+the question count for quiz/question/practice tools. The guest quota is 2 uses
+per tool per 24 hours tied to the bot's shared IP, so it can be exhausted by
+other users; quota and provider failures are reported honestly, long results
+are split into marked parts instead of truncated, and `.plagiat` is an AI
+originality review, not a plagiarism-database check. Chromium is
 isolated under `.github/chromium/`; it is not installed by or loaded into the
 WhatsApp runtime.
 
@@ -132,7 +144,9 @@ are preserved, including LIDs, instead of becoming undefined.
 Existing command/alias declarations remain intact. After the ImageTools feature,
 offline discovery yielded 129 plugin files, 203 handlers and 486 commands/aliases;
 after downloader integration it yields 130 files, 211 handlers, 514 commands/aliases,
-and 25 passive events. `npm run check:plugins` is the authoritative count. The
+and 25 passive events; after the Mindgrasp plugin it yields 131 files, 213
+handlers, 551 commands/aliases, and 25 passive events.
+`npm run check:plugins` is the authoritative count. The
 `ytmp3`/`ytmp4` commands and `yta`/`ytaudio` aliases share one download plugin.
 
 ## Dependencies and deployment

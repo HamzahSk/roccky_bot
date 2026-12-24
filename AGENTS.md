@@ -61,6 +61,7 @@ lib/
     savetik.js, snaptik.js TikTok fallbacks (in that order, after TikWM)
     savefrom.js            YouTube MP4/MP3 last fallback
     imagetools.js          ImageTools.org catalog, gallery API and YouTube thumbnails
+    mindgrasp.js           Mindgrasp guest study tools (summarize/notes/quiz/writing; quota per bot IP)
   components/              scheduler, maintenance, quizzes, reminders, moderation
 plugins/                   bot commands and passive events, grouped by responsibility
 media/{Image,Audio,Text}/   bundled assets and quiz datasets (case-sensitive paths)
