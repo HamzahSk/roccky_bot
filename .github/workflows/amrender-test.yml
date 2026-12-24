@@ -85,6 +85,11 @@ jobs:
           node --version
           ffmpeg -version | head -1 || sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
 
+      - name: Install library EGL/GLES (render headless)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libegl1 libgl1 libgles2 libxkbcommon0 xvfb mesa-utils
+
       - name: Install dependensi skill
         working-directory: amrender-skill
         run: |
