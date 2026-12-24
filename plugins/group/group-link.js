@@ -13,5 +13,6 @@ export default {
       await m.reply(print)
    },
    group: true,
+   admin: true,
    botAdmin: true
 }

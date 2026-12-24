@@ -19,9 +19,16 @@ export default {
       if (command === 'sider') {
          const [option] = args
          const timestampMs = Date.now()
+         const protectedIds = new Set([
+            `${ownerNumber}@s.whatsapp.net`,
+            sock.user?.decodedId,
+            sock.user?.decodedLid,
+            ...(setting.partner || [])
+         ].filter(Boolean))
          const inactiveMembers = groupMetadata.participants.reduce((acc, x) => {
             const memberId = x.phoneNumber
             if (!memberId || x.admin) return acc
+            if ([x.id, x.phoneNumber, x.lid].some(id => id && protectedIds.has(id))) return acc
             const memberData = group.participants[memberId]
             if (!memberData || memberData.messages < 1 || (timestampMs - memberData.lastSeen) > INACTIVE_THRESHOLD)
                acc.push(memberId)
@@ -36,7 +43,19 @@ export default {
             const printParticipants = frame('PARTICIPANTS', mentions, '📌')
             await m.reply(printMessage + '\n\n' +
                printParticipants)
-            return sock.groupParticipantsUpdate(m.chat, inactiveMembers, 'remove')
+            const results = await sock.groupParticipantsUpdate(m.chat, inactiveMembers, 'remove')
+            const failedMembers = inactiveMembers.filter((memberId, index) => {
+               const result = Array.isArray(results) ?
+                  results.find(entry => entry?.jid === memberId) ?? results[index] :
+                  undefined
+               return !result || result.status != 200
+            })
+            if (failedMembers.length)
+               return m.reply(frame('SIDER', [
+                  `❌ Failed to remove ${failedMembers.length} inactive member(s):`,
+                  ...failedMembers.map(x => `@${x.split('@')[0]}`)
+               ], '👀'))
+            return results
          }
          else {
             const printMessage = frame('SIDER', [

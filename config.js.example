@@ -4,11 +4,13 @@ import { cpus } from 'os'
 const CPU_COUNT = cpus().length
 
 Object.assign(globalThis, {
-   // Owner name
-   ownerName: 'AzahDev',
+   // Nama owner (ganti dengan nama Anda)
+   ownerName: 'Owner',
 
-   // Owner phone number
-   ownerNumber: '6283869821927',
+   // Nomor WhatsApp owner, format internasional digit saja tanpa '+' atau spasi
+   // (contoh bentuk: 62812 diikuti nomor Anda). WAJIB diganti: bot menolak
+   // start bila masih placeholder/kosong/tidak valid.
+   ownerNumber: '628xxxxxxxxxx',
 
    // Bot name
    botName: 'ROCKYY',
@@ -16,8 +18,9 @@ Object.assign(globalThis, {
    // Footer text
    footer: '✦ Rockyy',
 
-   // [IMPORTANT] Bot phone number for pairing code
-   botNumber: '6281347951754',
+   // [PENTING] Nomor WhatsApp bot untuk pairing code, format internasional
+   // digit saja tanpa '+'. Wajib diganti bila pairingCode: true.
+   botNumber: '628xxxxxxxxxx',
 
    // Pairing using code method (set to true for pairing code, false for QR pairing)
    pairingCode: false,
@@ -36,19 +39,37 @@ Object.assign(globalThis, {
    stickerPackPublisher: 'ROCKYY BOT',
 
    // ********** API KEYS ********** //
-   
-   freeTheAi: 'sta9cab522e921a2b0cfa49617aa9dd5ca146fb82523dd065',
 
    // Google AI Studio for Chat Bot @ https://aistudio.google.com/
    googleApiKey: '',
-   
-   groqApiKeys: ["" ],
-   
-   logFlareApi: '',
 
    // SightEngine for Anti Porn @ https://sightengine.com/
    apiUser: '',
    apiSecret: '',
+
+   // ********** AI GATEWAY (chatbot) ********** //
+   // Chatbot memanggil provider AI langsung via HTTPS (lib/ai-gateway.js),
+   // tanpa proxy plaintext dan tanpa meng-upload media secara otomatis.
+   // apiKey HANYA diisi di config.js lokal Anda (file itu gitignored);
+   // jangan pernah menulis key asli di config.js.example / repo.
+   // Bila apiKey atau model kosong/masih placeholder, chatbot nonaktif
+   // secara aman dan fitur lain tetap jalan.
+   aiGateway: {
+      apiKey: '',
+      // Nama model di provider Anda, mis. 'nama-model-anda'.
+      model: '',
+      // Base URL provider. Klien menambahkan path sesuai apiType, atau
+      // memakai endpoint apa adanya bila sudah berakhiran path tersebut.
+      // Contoh Chat Completions: endpoint 'https://api.openai.com/v1'
+      //   + apiType 'chat-completions' -> POST .../v1/chat/completions
+      // Contoh Responses: endpoint 'https://api.openai.com/v1'
+      //   + apiType 'responses' -> POST .../v1/responses
+      // Wajib HTTPS; http hanya diterima untuk localhost saat development.
+      endpoint: 'https://api.openai.com/v1',
+      apiType: 'chat-completions', // atau 'responses'
+      timeoutMs: 60000,
+      maxResponseBytes: 1048576
+   },
 
    // ********** ADVANCED SETTINGS ********** //
 
@@ -56,7 +77,7 @@ Object.assign(globalThis, {
    localTimezone: 'Asia/Jakarta',
 
    // Bot thumbnail (optional, you can change it with setcover command)
-   botThumbnail: 'https://raw.githubusercontent.com/HamzahSk/Aiyam-media/main/undefined/1754816025167.jpeg',
+   botThumbnail: './media/Image/profile.jpg',
    
    // Bot menu music (optional, you can change it with setmenumusic command)
    botMenuMusic: './media/Audio/menu-music.mp3',
@@ -72,16 +93,13 @@ Object.assign(globalThis, {
 
    // Store file name (optional)
    storeFilename: 'store.json',
-   saluranName: 'rockky Dev',
-   saluranJid: '120363400889431614@newsletter',
-   
-   donateUrl: 'https://youtube.com/watch?v=z4bsaSZj55E',
-   
- //  supabaseKey: "Rocky",
+   // JID saluran WhatsApp Anda (opsional, kosongkan bila tidak punya)
+   saluranJid: '',
+
+   // URL donasi Anda (opsional, kosongkan bila tidak dipakai)
+   donateUrl: '',
    databaseName: "rocky",
    databaseUrl: process.env.DATABASE_URL,
-   
-   proxyUrl: "",
   
    // Database file name (optional)
    databaseFilename: 'database.json',

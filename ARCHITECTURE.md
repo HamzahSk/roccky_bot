@@ -17,7 +17,17 @@ the listener. Shutdown flushes persistence before exiting.
 incoming and quoted messages, `listener.js` applies permissions and dispatches
 plugins, and `socket-client.js` supplies send/media helpers. MongoDB and PostgreSQL
 remain optional backends behind local atomic snapshots and pending-upload markers.
-Downloader and AI providers remain in `lib/scrapers/` and their existing plugins.
+The worker refuses to start (exit 78, so the supervisor does not restart it
+in a loop) when `ownerNumber` is empty, still the `config.js.example`
+placeholder, or not a valid international number; importing the config for
+offline checks/tests does not throw (`lib/config-validation.js`, called from
+`socket.js` before any connection). The chatbot calls its AI provider
+directly over HTTPS through `lib/ai-gateway.js`, configured by the
+`aiGateway` block in `config.js` (`apiKey`/`model` empty disables the chatbot
+safely; `endpoint` is a base URL and `apiType` selects Chat Completions vs
+Responses; HTTPS only except localhost development). There is no plaintext
+HTTP proxy in that path and user media is not uploaded automatically.
+Downloader and other AI providers remain in `lib/scrapers/` and their existing plugins.
 Each downloader scraper is one self-contained file that imports only the shared HTTP
 and runtime modules; `downloader.js` alone knows the fallback order and the queue.
 Social links are read from the platform first (`facebook.js`, `instagram.js`,

@@ -14,6 +14,45 @@ cp -n config.js.example config.js
 npm run start:node
 ```
 
+### Konfigurasi wajib sebelum start
+
+`config.js.example` hanya berisi placeholder. Setelah menyalinnya ke
+`config.js` (gitignored, jangan di-commit), isi minimal:
+
+- `ownerNumber`: nomor WhatsApp owner, format internasional digit saja tanpa
+  `+`/spasi (mis. diawali `628` untuk Indonesia). Bot **menolak start**
+  sebelum konek WhatsApp bila `ownerNumber` kosong, masih placeholder, atau
+  tidak valid, dan keluar dengan status 78 agar supervisor tidak me-restart
+  dalam loop. Placeholder contoh tidak pernah menjadi owner siapa pun.
+  Import config untuk `npm run check`/`npm test` offline tetap jalan.
+- `botNumber`: nomor bot, wajib diganti bila `pairingCode: true`.
+- Field secret lain (`googleApiKey`, `apiUser`/`apiSecret`)
+  dikosongkan di contoh; isi hanya di `config.js` lokal Anda.
+
+### AI gateway (chatbot)
+
+Chatbot memanggil provider AI langsung via HTTPS melalui
+`lib/ai-gateway.js` — tanpa proxy HTTP plaintext, dan media pengguna tidak
+di-upload otomatis oleh chatbot. Atur di blok `aiGateway` pada `config.js`:
+
+- `apiKey`: key provider Anda. Hanya di `config.js` lokal (gitignored),
+  jangan pernah menulis key asli di `config.js.example` atau repo.
+- `model`: nama model di provider Anda. Bila `apiKey` atau `model` kosong/
+  placeholder, chatbot nonaktif secara aman dan fitur lain tetap jalan.
+- `endpoint`: base URL provider, mis. `https://api.openai.com/v1`. Klien
+  menambahkan path sesuai `apiType`, atau memakai endpoint apa adanya bila
+  sudah berakhiran path tersebut. Wajib HTTPS; `http` hanya untuk
+  `localhost` saat development.
+- `apiType`: `'chat-completions'` (POST `.../v1/chat/completions`) atau
+  `'responses'` (POST `.../v1/responses`), sesuaikan dengan API provider.
+- `timeoutMs` dan `maxResponseBytes`: batas waktu dan ukuran respons.
+
+> **Tindak lanjut keamanan:** versi lama `config.js.example` pernah berisi
+> nilai nyata (nomor dan nilai mirip API key). Menghapusnya dari file tidak
+> menghapusnya dari riwayat git, jadi pemilik harus **merotasi/mencabut**
+> key lama itu di provider-nya dan menganggapnya bocor sampai terbukti
+> sebaliknya.
+
 `bun start` runs the launcher under Bun. `npm run dev` uses Bun watch mode.
 Authenticate in a private interactive terminal: QR mode is the default;
 `pairingCode: true` uses the configured international `botNumber`. Keep the session

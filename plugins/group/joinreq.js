@@ -10,8 +10,13 @@ export default {
       command,
       args
    }) {
+      const normalizedCommand = {
+         pendingjoin: 'joinreq',
+         approvejoin: 'accjoin',
+         rejectjoin: 'rejjoin'
+      }[command] ?? command
       try {
-         if (command === 'joinreq') {
+         if (normalizedCommand === 'joinreq') {
             const requests = await sock.groupRequestParticipantsList(m.chat)
             if (!requests?.length)
                return m.reply('❌ No pending join requests.')
@@ -38,7 +43,7 @@ export default {
          const target = requests[Number(number) - 1]
          if (!target)
             return m.reply('❌ Request not found.')
-         const action = command === 'accjoin' ? 'approve' : 'reject'
+         const action = normalizedCommand === 'accjoin' ? 'approve' : 'reject'
          await sock.groupRequestParticipantsUpdate(m.chat, [target.jid], action)
          await m.reply(`✅ Successfully ${action}d @${target.jid.split('@')[0]}.`)
       }

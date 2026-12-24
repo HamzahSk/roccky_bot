@@ -19,6 +19,7 @@ import { registerAllEvents } from './lib/event.js'
 import { stopQuizzes } from './lib/components/quiz-factory.js'
 import { ConnectionManager } from './lib/connection-manager.js'
 import { reportError } from './lib/runtime.js'
+import { assertValidOwnerNumber } from './lib/config-validation.js'
 
 let db, store, listener, reminder, manager, stopMaintenance, shuttingDown
 let credentialWrites = Promise.resolve()
@@ -46,6 +47,10 @@ process.once('SIGTERM', () => { void shutdown(75) })
 process.once('SIGINT', () => { void shutdown(0) })
 
 try {
+   // Tolak start sebelum konek apa pun bila owner belum diatur (mis. config
+   // masih salinan config.js.example). Import config sendiri tidak throw,
+   // jadi check/test offline tetap jalan.
+   assertValidOwnerNumber()
    await loadFunc(); await loadScrap()
    const url = process.env.ROCCKY_DATABASE_URL ?? global.databaseUrl
    if (url) await connectCloudDB(url)
@@ -101,4 +106,4 @@ try {
    })
    await manager.start()
    stopMaintenance = startMaintenance({ db, store, temporaryFolderPath, requestRestart: () => shutdown(75) })
-} catch (error) { reportError('Worker startup', error); await shutdown(1) }
+} catch (error) { reportError('Worker startup', error); await shutdown(error?.code === 'ERR_INVALID_OWNER_NUMBER' ? 78 : 1) }

@@ -34,6 +34,8 @@ lib/
   snapshot-file.js          local snapshots and pending cloud-upload markers
   cloud-database.js         lazy MongoDB/PostgreSQL connection and retry cooldown
   http.js / request.js      bounded HTTP transport / external API helpers
+  ai-gateway.js             chatbot AI provider client (HTTPS, config aiGateway)
+  config-validation.js      start-time ownerNumber validation (socket.js only)
   runtime.js               safe error reporting and keyed task queue
   constants.js             schemas, protocol constants, menu metadata, media args
   directory-loader.js      helper discovery and optional development watchers
@@ -243,7 +245,16 @@ bun test test/architecture.test.js test/media.test.js test/persistence.test.js t
 
 `config.js` is gitignored and absent from a fresh checkout; copy the tracked
 example for offline checks, then configure it privately before running the bot.
-Do not commit operator secrets or state. FFmpeg/ffprobe must be on PATH for media
+Do not commit operator secrets or state. The example contains only
+placeholders: the worker refuses to start (exit 78) while `ownerNumber` is
+empty/placeholder/invalid, but importing the config must not throw so offline
+checks keep working; the startup test sets an explicit test owner override in
+its preload instead of any production bypass. Chatbot AI goes through
+`lib/ai-gateway.js` using the `aiGateway` config block (`apiKey` only in the
+local gitignored `config.js`; empty `apiKey`/`model` disables the chatbot;
+`endpoint` is an HTTPS base URL, `apiType` is `chat-completions` or
+`responses`). Do not reintroduce a plaintext proxy or automatic media upload
+in the chatbot path. FFmpeg/ffprobe must be on PATH for media
 integration tests. Chromium belongs only to GitHub Actions: its package and
 lockfile live under `.github/chromium/`, separate from the bot manifest and
 lockfile. Do not import browser tooling from `lib/`, `plugins/`, or root scripts;

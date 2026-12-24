@@ -18,30 +18,44 @@ test('AFK retains a valid quote without retaining socket-bound message methods',
    assert.equal(replies.length, 1)
 })
 
-test('AI requests use bounded transport while preserving session replies and history', async t => {
+const gatewayConfig = (t, overrides = {}) => {
+   const previous = globalThis.aiGateway
+   globalThis.aiGateway = {
+      apiKey: 'test-key',
+      model: 'test-model',
+      endpoint: 'https://ai-gateway.test/v1',
+      apiType: 'chat-completions',
+      timeoutMs: 60000,
+      maxResponseBytes: 1048576,
+      ...overrides
+   }
+   t.after(() => { globalThis.aiGateway = previous })
+}
+
+test('AI requests use the bounded gateway while preserving session replies and history', async t => {
+   gatewayConfig(t)
    const calls = []
-   t.mock.method(globalThis, 'fetch', async (_url, options) => {
-      calls.push(options)
-      return new Response(JSON.stringify(options.method === 'GET' ? { nonce: 'test' } : { answer: 'reply' }), {
+   t.mock.method(globalThis, 'fetch', async (url, options) => {
+      calls.push({ url: String(url), options })
+      return new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'reply' } }] }), {
          headers: { 'content-type': 'application/json' }
       })
    })
    const session = AIFreeSession.getSession('memory-test')
    t.after(() => session.clearSession())
    assert.equal(await session.ask('hello'), 'reply')
-   assert.equal(calls.length, 2)
-   for (const options of calls) assert.ok(options.signal instanceof AbortSignal)
-   const payload = JSON.parse(calls[1].body)
-   assert.equal(payload.interactionProof.nonce, 'test')
-   assert.equal(payload.question, 'hello')
+   assert.equal(calls.length, 1)
+   assert.equal(calls[0].url, 'https://ai-gateway.test/v1/chat/completions')
+   assert.ok(calls[0].options.signal instanceof AbortSignal)
+   const payload = JSON.parse(calls[0].options.body)
+   assert.equal(payload.model, 'test-model')
+   assert.deepEqual(payload.messages, [{ role: 'user', content: 'hello' }])
    assert.deepEqual(session.conversationHistory, [{ role: 'user', content: 'hello' }, { role: 'assistant', content: 'reply' }])
    assert.equal(AIFreeSession.getSession('memory-test'), session)
 })
 
-test('AI returns failure for oversized or timed-out provider responses', async t => {
-   const previous = global.maxDownloadBytes
-   global.maxDownloadBytes = 32
-   t.after(() => { global.maxDownloadBytes = previous })
+test('AI returns failure for oversized or timed-out gateway responses', async t => {
+   gatewayConfig(t, { maxResponseBytes: 32 })
    const session = AIFreeSession.getSession('failure-test')
    t.after(() => session.clearSession())
    t.mock.method(console, 'error', () => {})

@@ -219,6 +219,12 @@ test('launcher and worker initialize and shut down with an offline Baileys trans
       import ${JSON.stringify(pathToFileURL(resolve('config.js')).href)}
       import { register } from 'node:module'
       register(${JSON.stringify(pathToFileURL(loader).href)})
+      // Override eksplisit khusus test offline ini: config salinan example
+      // sengaja berisi placeholder owner dan worker menolak start dengannya,
+      // jadi test startup memasang nomor uji berformat valid. Nomor ini hanya
+      // hidup di proses test bertransport palsu, bukan owner sungguhan, dan
+      // tidak ada bypass validasi di kode produksi.
+      globalThis.ownerNumber = '628123456789'
       globalThis.pluginsFolder = ${JSON.stringify(resolve('plugins'))}
       globalThis.databaseUrl = undefined
       globalThis.databaseFilename = 'database.json'
