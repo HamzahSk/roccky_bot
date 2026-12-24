@@ -71,7 +71,21 @@ commands. `lib/functions/downloader.js` sends media, albums and files.
 ImageTools adds `lib/scrapers/imagetools.js` for its
 static catalog, bounded gallery API and YouTube thumbnails, and
 `lib/functions/image-tools.js` for 40 local image operations using the existing
-Sharp dependency, loaded lazily and serialized to one active edit. Chromium is
+Sharp dependency, loaded lazily and serialized to one active edit.
+Pintarnya job search (`.loker`, `plugins/explore/pintarnya.js`) uses
+`lib/scrapers/pintarnya.js` guest endpoints (search, similar, filters,
+categories, locations) through the bounded transport with an output
+allowlist; job detail/apply/bookmark are deliberately absent until verified
+logged-in account endpoints exist. A user may store their own Pintarnya
+cookie via `.loker login` in a private chat only (account subcommands are
+refused in groups); `lib/pintarnya-session.js` encrypts it on the user
+record with AES-256-GCM (HKDF key from `global.sessionSecret`, sender-bound
+AAD, no plaintext fallback when the secret is missing/short/placeholder).
+The decrypted cookie is sent only to `api.pintarnya.com` for that user's
+search/similar requests, never echoed or logged; public reference data is
+fetched without a cookie and cached in memory (1h TTL), so the shared cache
+holds no per-user data. A 401/403 with a cookie (`SESSION_EXPIRED`) or a
+corrupt record clears the stored session and asks the user to log in again. Chromium is
 isolated under `.github/chromium/`; it is not installed by or loaded into the
 WhatsApp runtime.
 

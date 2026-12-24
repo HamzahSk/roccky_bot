@@ -225,6 +225,16 @@ node -e "import('./lib/scrapers/fdownloader.js').then(m => m.fDownloader.info(pr
 node -e "import('./lib/scrapers/fdown.js').then(m => m.fdown.info(process.argv[1])).then(console.log, e => console.error(e.code, e.message))" "https://www.facebook.com/share/v/..."
 ```
 
+## Lowongan Pintarnya (WhatsApp)
+
+Pencarian lowongan kerja Pintarnya, kategori `explore` (1 limit). Pencarian tamu bisa tanpa akun; login bersifat opsional per pengguna.
+
+- `.loker` — menu, contoh, dan status login. `.loker <kata kunci> [filter]`, mis. `.loker kasir --kota "jakarta pusat" --gaji 5jt`, `.loker admin --wfh --tanpa-pengalaman`. Filter: `--kota`, `--kategori`, `--gaji <5jt|5000000|5.000.000>`, `--pendidikan <S1|SMA|...>`, `--wfh`, `--parttime`, `--fulltime`, `--tanpa-pengalaman`, `--halaman <n>`. Nilai multi-kata pakai tanda kutip atau letakkan kata kunci sebelum filter. Hasil dikirim sebagai daftar interaktif (ketuk untuk lowongan serupa) dengan teks cadangan lengkap.
+- `.loker kategori`, `.loker kota [nama]`, `.loker serupa <id>`.
+- Akun hanya di chat pribadi: `.loker login <cookie>`, `.loker akun`, `.loker logout`. Cookie adalah kunci akunmu — jangan pernah mengirimnya di grup atau membagikannya, hapus pesan cookie setelah login, dan `logout` mencabut sesi dari bot. Cookie disimpan terenkripsi (AES-256-GCM) per pengguna dan hanya dipakai untuk pencarian akunmu sendiri ke Pintarnya; tidak pernah ditampilkan atau dicatat di log. Sesi kedaluwarsa/rusak otomatis dihapus dan diminta login ulang.
+- Owner: isi `sessionSecret` di `config.js` lokal dengan string acak minimal 32 karakter (lihat `config.js.example`; tidak bisa diatur lewat chat). Bila kosong/placeholder/terlalu pendek, login ditolak dan tidak ada sesi yang disimpan (tidak ada fallback plaintext). Mengganti `sessionSecret` membuat sesi tersimpan tidak terbaca sehingga pengguna login ulang.
+- Detail lowongan, melamar, dan bookmark belum tersedia karena butuh endpoint akun terverifikasi; hasil pencarian sudah memuat perusahaan, kota, gaji, tipe kerja, pendidikan, dan batas waktu.
+
 ## Chromium di GitHub Actions
 
 Workflow [Chromium scraping and testing](.github/workflows/chromium.yml) berjalan pada push `main`/`arena/**`, pull request, manual dispatch, dan `workflow_call`. Bot diuji terlebih dahulu tanpa Chromium. Setelah itu workflow saja memasang paket terisolasi di `.github/chromium/`, menjalankan tes browser dan smoke offline; artefak `result.json`/`screenshot.png` disimpan 7 hari. Pada manual/reusable run, isi `url` publik dan opsional `selector` CSS untuk scraping halaman nyata; hasil tambahan tersimpan di `artifacts/chromium/manual/`. Tidak ada secret atau sesi WhatsApp yang dipakai.

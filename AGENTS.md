@@ -36,6 +36,7 @@ lib/
   http.js / request.js      bounded HTTP transport (public-URL + redirect validation by default) / external API helpers
   ai-gateway.js             chatbot AI provider client (HTTPS, config aiGateway + owner overrides)
   owner-settings.js         owner chat overrides: AI gateway fields + whitelisted config globals
+  pintarnya-session.js      per-user Pintarnya cookie sessions, AES-256-GCM at rest (sessionSecret)
   config-validation.js      start-time ownerNumber validation (socket.js only)
   runtime.js               safe error reporting, timeouts, and keyed task queue
   instance-lock.js         single-instance lock for one session/database pair
@@ -61,6 +62,7 @@ lib/
     savetik.js, snaptik.js TikTok fallbacks (in that order, after TikWM)
     savefrom.js            YouTube MP4/MP3 last fallback
     imagetools.js          ImageTools.org catalog, gallery API and YouTube thumbnails
+    pintarnya.js           Pintarnya job search/similar/filters/categories/locations (guest + optional per-user cookie)
   components/              scheduler, maintenance, quizzes, reminders, moderation
 plugins/                   bot commands and passive events, grouped by responsibility
 media/{Image,Audio,Text}/   bundled assets and quiz datasets (case-sensitive paths)
@@ -278,7 +280,12 @@ local gitignored `config.js`; empty `apiKey`/`model` disables the chatbot;
 whitelist of safe config globals at runtime (`lib/owner-settings.js`,
 persisted in the database setting, applied in `socket.js` after the
 database read); never make secrets, numbers, paths, or `databaseUrl`
-chat-settable, and never print the apiKey value in chat. Do not reintroduce a plaintext proxy or automatic media upload
+chat-settable, and never print the apiKey value in chat. Per-user cookie
+sessions (Pintarnya `.loker login`, private chat only) are encrypted at rest
+by `lib/pintarnya-session.js` under `global.sessionSecret` (random string,
+min. 32 chars, local `config.js` only, never chat-settable; missing/short/
+placeholder refuses storage, no plaintext fallback, changing it invalidates
+stored sessions). Never echo or log a user cookie. Do not reintroduce a plaintext proxy or automatic media upload
 in the chatbot path. FFmpeg/ffprobe must be on PATH for media
 integration tests. Chromium belongs only to GitHub Actions: its package and
 lockfile live under `.github/chromium/`, separate from the bot manifest and

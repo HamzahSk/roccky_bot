@@ -44,6 +44,17 @@ Object.assign(globalThis, {
    apiUser: '',
    apiSecret: '',
 
+   // Secret untuk mengenkripsi sesi cookie per pengguna (mis. login
+   // Pintarnya) yang tersimpan di database. Isi HANYA di config.js lokal
+   // Anda dengan string acak panjang (minimal 32 karakter, makin panjang
+   // makin baik); jangan pernah menulis nilai aslinya di
+   // config.js.example / repo, dan nilai ini tidak bisa diatur lewat chat.
+   // Bila kosong/masih placeholder/terlalu pendek, fitur login per
+   // pengguna menolak menyimpan sesi (tidak ada fallback plaintext).
+   // Mengganti nilai ini membuat sesi yang sudah tersimpan tidak bisa
+   // dibaca lagi, sehingga pengguna harus login ulang.
+   sessionSecret: 'ganti-dengan-string-acak-panjang-minimal-32-karakter',
+
    // ********** AI GATEWAY (chatbot) ********** //
    // Chatbot memanggil provider AI langsung via HTTPS (lib/ai-gateway.js),
    // tanpa proxy plaintext dan tanpa meng-upload media secara otomatis.
