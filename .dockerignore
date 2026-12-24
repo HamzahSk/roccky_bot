@@ -1,32 +1,64 @@
+# Konteks build Docker: hanya source runtime + manifest/lockfile yang masuk.
+# Dockerfile sendiri hanya COPY file eksplisit, daftar ini pertahanan kedua
+# agar state operator tidak pernah ikut ter-bake ke image.
+
+# VCS, CI, dan artefak agen lokal
 .git
 .github
 .agents
 .codex
 .aws
+.vscode
+codex-output
+coverage
+.cache
+*.tgz
+.nomedia
+
+# Dependency terinstall lokal (diinstall ulang di stage deps dari lockfile)
 node_modules
+
+# Konfigurasi & secret operator — mount saat run, jangan masuk image
 config.js
 .env*
-auth
+**/.env*
+
+# State bot: sesi WhatsApp, database/store + marker snapshot, lock, temp
 session
+auth
 sessions
 storage
-logs
-*.log
-*.pending
-*.temp
-*.json.tmp*
-database.json
-store.json
-database
-.state
 temp
 tmp
-codex-output
-
-state
-**/.env*
+logs
+database
+.state
+database.json
+database.json.*
+store.json
+store.json.*
+.roccky.lock
+*.pending
+*.rev
+*.corrupt-*
+*.temp
+*.json.tmp*
+*.log
+**/.state
 **/auth
 **/session
 **/sessions
 **/logs
-**/.state
+
+# Bukan runtime container: test, script offline, deployment non-Docker, docs
+# (media/ tetap masuk: aset bawaan bot; file media hasil setthumbnail/
+# setmenumusic di working tree operator tidak bisa dibedakan dari aset
+# bawaan, jadi periksa git status sebelum build bila itu masalah.)
+test
+scripts
+install.sh
+nixpacks.toml
+ecosystem.config.cjs
+Dockerfile
+.dockerignore
+*.md

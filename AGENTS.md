@@ -39,6 +39,7 @@ lib/
   runtime.js               safe error reporting, timeouts, and keyed task queue
   instance-lock.js         single-instance lock for one session/database pair
   file-guard.js            local file inputs confined to media/temp trees
+  owner-updates.js         updatesc staging/verify/rollback + saveplugin path guard
   constants.js             schemas, protocol constants, menu metadata, media args
   directory-loader.js      helper discovery and optional development watchers
   media-process.js         bounded, timed external process runner

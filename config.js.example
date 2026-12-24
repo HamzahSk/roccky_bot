@@ -175,6 +175,65 @@ Object.assign(globalThis, {
    // Maximum chat bot history length
    maxHistoryChatSize: 20,
 
+   // Prefix perintah default (bisa diganti per grup/pengguna di database).
+   commandPrefix: '.',
+
+   // Tolak panggilan masuk otomatis; blockIfCall sekalian memblokir penelepon.
+   antiCall: false,
+   blockIfCall: false,
+
+   // Ikuti saluran / gabung grup otomatis sekali saat pertama konek.
+   // autoNewsletters: ID saluran tanpa suffix '@newsletter'.
+   // autoGroups: kode undangan grup (bagian setelah chat.whatsapp.com/).
+   // Kosongkan untuk menonaktifkan. File penanda mencegah pengulangan.
+   autoNewsletters: [],
+   autoGroups: [],
+
+   // Hot reload plugin saat file berubah. Hanya untuk development;
+   // jangan aktifkan di produksi (modul ESM lama tetap di memori).
+   hotReload: false,
+
+   // Batas unduhan media & file dari provider (byte). Default 32 MiB.
+   maxDownloadBytes: 32 * 1024 * 1024,
+
+   // Antrean pesan masuk: konkurensi handler & batas antrean pending.
+   messageConcurrency: 2,
+   messageQueueLimit: 100,
+
+   // Antrean proses media (ffmpeg/banner): batas tugas pending,
+   // thread per proses ffmpeg, dan timeout ffprobe (ms).
+   mediaQueueLimit: 8,
+   ffmpegThreads: 1,
+   ffprobeTimeout: 10_000,
+
+   // Stiker: batas input/output (byte) dan durasi video/audio (detik).
+   stickerMaxInputBytes: 32 * 1024 * 1024,
+   stickerMaxOutputBytes: 1 * 1024 * 1024,
+   stickerMaxDuration: 10,
+   audioStickerMaxDuration: 30,
+
+   // Menu interaktif: 'text' memaksa menu teks biasa; kosong = interaktif.
+   // interactiveMediaMaxBytes membatasi media pratinjau menu (byte).
+   interactiveMenuMode: '',
+   interactiveMediaMaxBytes: 8 * 1024 * 1024,
+
+   // Batas metadata grup yang di-cache di store.
+   storeMaxGroups: 1_000,
+
+   // Database cloud (MongoDB/PostgreSQL): ukuran pool koneksi dan opsi SSL
+   // driver pg. databaseSSL undefined = default driver; isi objek opsi
+   // (mis. { rejectUnauthorized: true }) hanya bila provider memintanya.
+   databasePoolSize: 2,
+   databaseSSL: undefined,
+
+   // Jeda sebelum mencoba ulang flush database yang gagal (ms).
+   dbFlushRetryMs: 30_000,
+
+   // Direktori lokal tambahan yang boleh dibaca helper file (selain
+   // media/ dan folder temp). Kosong = hanya dua pohon itu; path di luar
+   // daftar ditolak, termasuk lewat symlink.
+   allowedFileRoots: [],
+
    // Global explore session cache
    ExploreSession: new LRUCache({
       max: 512,

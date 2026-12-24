@@ -1,14 +1,15 @@
 import { once } from 'node:events'
 import { finished } from 'node:stream/promises'
 import { isJidNewsletter } from 'baileys'
-import { unzip, Zip, ZipDeflate } from 'fflate'
+import { Zip, ZipDeflate } from 'fflate'
 import { createWriteStream, createReadStream } from 'fs'
-import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'fs/promises'
-import { basename, dirname, join, relative, resolve } from 'path'
+import { readdir, rename, unlink } from 'fs/promises'
+import { basename, join, relative, resolve } from 'path'
 
 import { AVAILABLE_MODELS } from '../../lib/constants.js'
 import { createFileName, toArray, isMimeAudio, isMimeImage } from '../../lib/functions/common.js'
 import { persistToFile, resizeImage } from '../../lib/functions/utilities.js'
+import { downloadScriptUpdate } from '../../lib/owner-updates.js'
 import { CommandIndex, ModuleCache } from '../../lib/plugins.js'
 import { resetUserLimit } from '../../lib/user-progression.js'
 import { reportError } from '../../lib/runtime.js'
@@ -70,18 +71,7 @@ const PRETTY_SETTING_MAPS = {
 }
 
 const ExcludeForWrap = new Set(['auth', global.authFolder, 'storage', 'logs', 'config.js', '.git', '.github', '.gitignore', 'node_modules', 'package-lock.json', 'session', 'yarn.lock', databaseFilename, storeFilename, temporaryFolder])
-const ExcludeForUnzip = new Set(['.git', '.github', '.gitignore', 'broadcast.jpg', 'mosque.jpg', 'profile.jpg', 'thumbnail.jpg'])
 const EvaluateCharacters = new Set(['=>', '~>', '>', '$', '%'])
-
-const unzipAsync = (data) =>
-   new Promise((resolve, reject) => {
-      unzip(data, (error, files) => {
-         if (error)
-            reject(error)
-         else
-            resolve(files)
-      })
-   })
 
 const addDirectory = async (zip, directoryPath = process.cwd(), topPath = process.cwd()) => {
    const entries = await readdir(directoryPath, { withFileTypes: true })
@@ -137,28 +127,16 @@ const wrapScript = async () => {
    }
 }
 
-const updateScript = async () => {
-   const zipPath = await persistToFile('https://github.com/HamzahSk/roccky_bot/archive/refs/heads/main.zip')
-
-   const files = await unzipAsync(
-      new Uint8Array(await readFile(zipPath))
-   )
-
-   for (const fileName in files) {
-      if (!fileName.startsWith(TOP_PATH)) continue
-      if (fileName.endsWith('/')) continue
-
-      const relative = fileName.slice(TOP_PATH.length)
-      if (!relative || relative.split(/[\\/]/).some(part => !part || part === '..' || part.startsWith('.') || ExcludeForUnzip.has(part) || ExcludeForWrap.has(part))) continue
-
-      const destination = join(process.cwd(), relative)
-
-      await mkdir(dirname(destination), { recursive: true })
-      await writeFile(destination, files[fileName])
-   }
-
-   await unlink(zipPath)
-}
+// Staged, verified update with backup + rollback (lib/owner-updates.js):
+// config.js, session/auth, database/store, temp and user media are never
+// overwritten, and a failed verification/apply leaves the tree untouched
+// or rolled back instead of a half-updated mix.
+const updateScript = () => downloadScriptUpdate({
+   root: process.cwd(),
+   url: 'https://github.com/HamzahSk/roccky_bot/archive/refs/heads/main.zip',
+   topPath: TOP_PATH,
+   protectedPaths: [global.authFolder, databaseFilename, storeFilename, temporaryFolder, botThumbnail, botMenuMusic]
+})
 
 const atomicWrite = (db, store) =>
    Promise.all([
@@ -437,13 +415,18 @@ export default {
             fileName: basename(filePath)
          })
          try {
-            await updateScript()
-            await m.reply('✅ *(3/3)* Successfully updated, restarting...')
+            const result = await updateScript()
+            const summary = `${result.applied.length} file diterapkan, ${result.unchanged.length} tidak berubah, ${result.skipped.length} file terlindungi dilewati`
+            // Restarting with stale node_modules after a dependency change
+            // can crash-loop the bot; let the owner install first.
+            if (result.applied.some(path => path === 'package.json' || path === 'bun.lock'))
+               return m.reply(`✅ *(3/3)* Successfully updated (${summary}).\n\n> ⚠️ \`package.json\`/\`bun.lock\` berubah: jalankan \`bun install --frozen-lockfile\` di server, lalu restart bot manual.`)
+            await m.reply(`✅ *(3/3)* Successfully updated (${summary}), restarting...`)
             if (process.send) process.send('reset'); else process.kill(process.pid, 'SIGTERM')
          }
          catch (error) {
             reportError('Plugin owner/manage-bot', error)
-            await m.reply('❌ Failed to update the script.')
+            await m.reply(`❌ Failed to update the script: ${error.message}`)
          }
       }
       else if (command === '+prefix') {

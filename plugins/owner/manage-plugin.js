@@ -1,7 +1,8 @@
-import { readdir, readFile, stat, unlink, writeFile } from 'fs/promises'
+import { readdir, readFile, stat, unlink } from 'fs/promises'
 import { join } from 'path'
 
 import { formatSize } from '../../lib/functions/common.js'
+import { savePluginFile } from '../../lib/owner-updates.js'
 import { formatTime } from '../../lib/functions/date-time.js'
 import { frame } from '../../lib/functions/utilities.js'
 
@@ -107,9 +108,19 @@ export default {
             return m.reply('💭 Reply plugin message.')
          if (!hasValidPluginContent(qBody))
             return m.reply('❌ Invalid plugin content.')
-         const savedPath = join(pluginsFolder, text)
-         await writeFile(savedPath, sanitizeCode(qBody))
-         await m.reply('✅ Successfully saved plugin to: ' + savedPath)
+         // Path is normalized/confined to plugins/ and the content is
+         // syntax-checked before the atomic write (lib/owner-updates.js).
+         try {
+            const { relativePath } = await savePluginFile({
+               pluginsRoot: pluginsFolder,
+               name: text,
+               content: sanitizeCode(qBody)
+            })
+            await m.reply('✅ Successfully saved plugin to: ' + join(pluginsFolder, relativePath))
+         } catch (error) {
+            if (!error.code?.startsWith('PLUGIN_')) throw error
+            await m.reply('❌ ' + error.message)
+         }
       }
    },
    owner: true

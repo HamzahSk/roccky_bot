@@ -66,9 +66,19 @@ preferences and prefixes persist in the database. The default command prefix is
 `.`. Provider features require their configured credentials and remote services.
 `ROCCKY_DATABASE_URL` overrides `databaseUrl`; unset both for local JSON storage.
 MongoDB and PostgreSQL are supported cloud backends. Keep configuration, session
-files, and database snapshots private. The Docker image excludes `config.js`;
-mount it and the configured state paths when deploying. PM2 uses
-`ecosystem.config.cjs`. The direct launcher is `index.js`; the existing manual
+files, and database snapshots private. The Docker image is multi-stage, runs
+as the non-root `node` user (uid 1000), and excludes `config.js`; mount it
+read-only plus the state paths (`session/`, `temp/`, `storage/`,
+`database.json`, `store.json`) writable by uid 1000 — see the `docker run`
+example in the `Dockerfile` header. There is deliberately no Docker
+healthcheck: the bot has no HTTP readiness endpoint, so process exit plus a
+restart policy is the honest signal. PM2 (pinned in `install.sh`) uses
+`ecosystem.config.cjs`; Docker/Nixpacks do not use PM2 because `index.js`
+already supervises the worker. Owner commands `updatesc`/`saveplugin` write
+source files, so they fail inside the read-only container by design — deploy
+updates by rebuilding the image. Outside Docker, `updatesc` stages and
+syntax-checks the download before applying with backup/rollback, and never
+overwrites `config.js`, session, database, or media. The direct launcher is `index.js`; the existing manual
 bot workflow currently references a sibling recovery script outside this checkout
 and is not a verified launch path.
 

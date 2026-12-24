@@ -1,5 +1,27 @@
+# Nixpacks (Railway/Coolify/dll.) — disamakan dengan Dockerfile/install.sh:
+# Node 24 LTS, dependency dari bun.lock beku, ffmpeg runtime, dan start
+# command identik. PM2 tidak dipakai di container (index.js sudah
+# mensupervisi worker socket.js); PM2 ter-pin hanya di install.sh.
+# State (config.js, session/, database.json, store.json, storage/) harus
+# disediakan platform sebagai file/volume persisten yang bisa ditulis
+# user proses; tanpa itu state hilang setiap redeploy.
+
+[variables]
+# Tanpa ini provider menebak versi Node dari engines (>=22.12).
+NIXPACKS_NODE_VERSION = "24"
+NODE_ENV = "production"
+MALLOC_ARENA_MAX = "2"
+
 [phases.setup]
+# build-essential tetap di sini karena Nixpacks satu image untuk install
+# sekaligus runtime (tidak ada stage deps terpisah seperti Dockerfile);
+# dipakai bila native module tidak punya prebuild untuk platform target.
 aptPkgs = ["ffmpeg", "build-essential"]
+
+[phases.install]
+# Eksplisit agar tidak bergantung tebakan provider: lockfile beku,
+# dependency produksi saja — sama persis dengan stage deps Dockerfile.
+cmds = ["bun install --production --frozen-lockfile"]
 
 [start]
 cmd = "NODE_ENV=production MALLOC_ARENA_MAX=2 node --max-old-space-size=300 --expose-gc index.js"

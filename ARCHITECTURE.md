@@ -129,11 +129,29 @@ Removed direct dependencies: `@hono/node-server`, `hono`, `awesome-phonenumber`,
 `fluent-ffmpeg` remain because Baileys loads them dynamically for image/video
 previews. `fluent-ffmpeg` is deprecated upstream, but replacing it is outside this
 maintenance change. Baileys is explicitly pinned to the already documented 1.4.7.
+That pin is a third-party fork (`@rexxhayanasi/elaina-baileys`), not upstream
+Baileys: it runs with full access to the WhatsApp session keys, so treat every
+upgrade as a trust decision — review the fork's diff/changelog, keep the exact
+pin (never `latest`), and re-run the offline suite plus a supervised pairing
+test before deploying. Run a dependency audit (`bun audit`) periodically and
+before releases; a registry failure means "not audited", not "no advisories".
 A missing `bun.lock` was generated and a frozen reinstall verified during the
 earlier migration. Chromium has its own package and lockfile under
 `.github/chromium/`; `playwright-core`, `@sparticuz/chromium` and `tar-fs` are
 absent from the bot's root manifest and lockfile. There is one PM2 configuration
-using the Node launcher.
+using the Node launcher; PM2 itself is pinned in `install.sh` (the only place
+it is installed — Docker/Nixpacks rely on the launcher's own supervision plus
+the platform restart policy, avoiding double supervision). The Docker image
+is multi-stage and runs as the non-root `node` user with read-only code;
+state paths (`session/`, `temp/`, `storage/`, database/store files, the
+instance lock) are the writable surface and must be mounted for persistence.
+Owner `updatesc` downloads only from GitHub over the bounded transport,
+extracts to a staging directory, syntax-checks changed files, and applies
+with per-file backup and automatic rollback; protected paths (config,
+session, database, media, dotfiles) are never overwritten, and traversal or
+symlink escapes reject the update. `saveplugin` writes only inside
+`plugins/` (realpath-checked, syntax-checked, atomic). Both therefore fail
+inside the read-only container by design — update by rebuilding the image.
 
 ## Validation and limits
 
@@ -142,11 +160,12 @@ failed-reload recovery, command/event permissions, persistence on handler errors
 local database defaults and binary-message round trips, event deduplication and
 append storage, interactive reply parsing, quoted sender identity, listener dispatch,
 offline launcher/worker startup and shutdown, and local image/sticker/audio/probe processing.
-As of the Tahap 2 correctness/resilience pass the suite is 159 tests,
+As of the Tahap 3 deployment/documentation pass the suite is 172 tests,
 including dispose/reconnect, queue close/timeout, metadata TTL, auto-download
 refund, passive moderation, path guard, atomic write, snapshot
-quarantine/revision conflict, and instance-lock coverage
-(`test/resilience.test.js`).
+quarantine/revision conflict, instance-lock coverage
+(`test/resilience.test.js`), and updatesc staging/rollback plus saveplugin
+path-guard coverage (`test/owner-updates.test.js`).
 
 The earlier migration was validated with Node 22.12.0 (the minimum), Node
 22.23.5, and Bun 1.4.4. The memory/latency audit uses Node 22.23.5 and Bun 1.4.4;
