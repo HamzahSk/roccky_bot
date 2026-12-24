@@ -4,6 +4,7 @@ import { FAKE_QUOTE } from '../../lib/constants.js'
 import { fetchAsBuffer, frame } from '../../lib/functions/utilities.js'
 import { greeting } from '../../lib/functions/date-time.js'
 import { isMimeWebP, randomHex } from '../../lib/functions/common.js'
+import { reportError } from '../../lib/runtime.js'
 
 const DEFAULT_BROADCAST_COOLDOWN = 10000
 
@@ -93,7 +94,7 @@ export default {
          await m.reply(`✅ Successfully sent broadcast to ${new Set(ids).size} chats.`)
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin owner/broadcast', error)
          await m.reply('❌ ' + error.message)
       }
    },

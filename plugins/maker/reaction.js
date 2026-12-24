@@ -1,5 +1,6 @@
 import { REACTION_TEXTS } from '../../lib/constants.js'
 import { request } from '../../lib/request.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: Object.keys(REACTION_TEXTS),
@@ -35,7 +36,7 @@ export default {
             )
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin maker/reaction', error)
          await m.reply('❌ ' + error.message)
       }
    },

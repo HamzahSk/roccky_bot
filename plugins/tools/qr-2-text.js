@@ -1,6 +1,7 @@
 import { faa } from '../../lib/request.js'
 import { uguu } from '../../lib/scrapers/uploader.js'
 import { isMimeImage } from '../../lib/functions/common.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: 'qr2text',
@@ -27,7 +28,7 @@ export default {
          await m.reply(data.result)
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin tools/qr-2-text', error)
          await m.reply('❌ ' + error.message)
       }
    },

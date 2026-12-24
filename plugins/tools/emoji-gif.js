@@ -1,4 +1,5 @@
 import { nexray } from '../../lib/request.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: 'emojito',
@@ -25,7 +26,7 @@ export default {
          })
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin tools/emoji-gif', error)
          await m.reply('❌ ' + error.message)
       }
    },

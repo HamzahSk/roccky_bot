@@ -1,4 +1,5 @@
 import { frame } from '../../lib/functions/utilities.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: ['listbanned', 'listtoxic'],
@@ -24,7 +25,7 @@ export default {
          }
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin other/list-data', error)
          await m.reply('❌ ' + error.message)
       }
    }

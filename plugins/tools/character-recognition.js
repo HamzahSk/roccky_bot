@@ -1,6 +1,7 @@
 import { nexray } from '../../lib/request.js'
 import { uguu } from '../../lib/scrapers/uploader.js'
 import { isMimeImage } from '../../lib/functions/common.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: 'ocr',
@@ -27,7 +28,7 @@ export default {
          await m.reply(data.result.text)
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin tools/character-recognition', error)
          await m.reply('❌ ' + error.message)
       }
    },

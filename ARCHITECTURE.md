@@ -27,6 +27,16 @@ directly over HTTPS through `lib/ai-gateway.js`, configured by the
 safely; `endpoint` is a base URL and `apiType` selects Chat Completions vs
 Responses; HTTPS only except localhost development). There is no plaintext
 HTTP proxy in that path and user media is not uploaded automatically.
+All outbound HTTP goes through the bounded transport in `lib/http.js`:
+`fetchResource`/`fetchBuffer` validate the initial URL and every redirect hop
+as public HTTP(S) (no userinfo, no private/loopback/link-local/metadata hosts)
+by default, follow at most 5 redirects manually (stripping credential headers
+cross-origin), and enforce timeouts and byte caps while streaming. Hostname
+validation is string-based; DNS rebinding is not yet closed. Message bodies
+are not logged by default, and production errors go through
+`reportError(scope, error)` instead of raw `console.error` dumps. The passive
+chatbot reserves 1 limit per answered request (partners bypass; refunded when
+the gateway fails) with a short per-sender cooldown.
 Downloader and other AI providers remain in `lib/scrapers/` and their existing plugins.
 Each downloader scraper is one self-contained file that imports only the shared HTTP
 and runtime modules; `downloader.js` alone knows the fallback order and the queue.

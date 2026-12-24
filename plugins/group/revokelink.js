@@ -1,4 +1,5 @@
 import { frame } from '../../lib/functions/utilities.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: 'revokelink',
@@ -17,7 +18,7 @@ export default {
          await m.reply(print)
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin group/revokelink', error)
          await m.reply('❌ ' + error.message)
       }
    },

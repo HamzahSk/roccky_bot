@@ -44,3 +44,44 @@ test('iLoveIMG scraper parses its page config and accepts supported scale aliase
    assert.equal(normalizeMultiplier('hd'), 4)
    assert.throws(() => normalizeMultiplier(3), /Multiplier tidak didukung/)
 })
+
+const flowFetch = (requests, { source, download } = {}) => async (url, options = {}) => {
+   const address = String(url)
+   requests.push(address)
+   if (address === 'https://www.iloveimg.com/id/tingkatkan-gambar')
+      return new Response(page, { headers: { 'content-type': 'text/html' } })
+   if (source && address === source.url) return source.response()
+   if (address === 'https://api3g.iloveimg.com/v1/upload')
+      return new Response(JSON.stringify({ server_filename: 'input.png' }), { headers: { 'content-type': 'application/json' } })
+   if (address === 'https://api3g.iloveimg.com/v1/process')
+      return new Response(JSON.stringify({ status: 'TaskSuccess', download_filename: 'output.png' }), { headers: { 'content-type': 'application/json' } })
+   if (address === 'https://api3g.iloveimg.com/v1/download/task-123')
+      return download ? download() : new Response(samplePng, { headers: { 'content-type': 'image/png' } })
+   throw new Error(`Unexpected URL: ${address}`)
+}
+
+test('iLoveIMG source URL must be public and is capped while streaming', async () => {
+   const privateRequests = []
+   await assert.rejects(
+      iloveimgUpscale('http://127.0.0.1/private.png', { fetchImpl: flowFetch(privateRequests) }),
+      { code: 'ILOVEIMG_INPUT_FETCH_FAILED' }
+   )
+   assert.ok(!privateRequests.some(address => address.includes('127.0.0.1')))
+
+   const requests = []
+   const source = { url: 'https://cdn.example.test/big.png', response: () => new Response(Buffer.alloc(4096), { headers: { 'content-type': 'image/png' } }) }
+   await assert.rejects(
+      iloveimgUpscale(source.url, { maxInputBytes: 1024, fetchImpl: flowFetch(requests, { source }) }),
+      { code: 'ILOVEIMG_TOO_LARGE' }
+   )
+   assert.ok(!requests.some(address => address.endsWith('/v1/upload')))
+})
+
+test('iLoveIMG result download is capped instead of buffered without limit', async () => {
+   const requests = []
+   const download = () => new Response(Buffer.alloc(4096), { headers: { 'content-type': 'image/png', 'content-length': '4096' } })
+   await assert.rejects(
+      iloveimgUpscale(samplePng, { maxDownloadBytes: 1024, fetchImpl: flowFetch(requests, { download }) }),
+      { code: 'ILOVEIMG_TOO_LARGE' }
+   )
+})

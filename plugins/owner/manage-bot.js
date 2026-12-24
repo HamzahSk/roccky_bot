@@ -11,6 +11,7 @@ import { createFileName, toArray, isMimeAudio, isMimeImage } from '../../lib/fun
 import { persistToFile, resizeImage } from '../../lib/functions/utilities.js'
 import { ModuleCache } from '../../lib/plugins.js'
 import { resetUserLimit } from '../../lib/user-progression.js'
+import { reportError } from '../../lib/runtime.js'
 
 const TOP_PATH = 'roccky_bot-main/'
 
@@ -448,7 +449,7 @@ export default {
             if (process.send) process.send('reset'); else process.kill(process.pid, 'SIGTERM')
          }
          catch (error) {
-            console.error(error)
+            reportError('Plugin owner/manage-bot', error)
             await m.reply('❌ Failed to update the script.')
          }
       }

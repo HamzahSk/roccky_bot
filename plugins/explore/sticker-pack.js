@@ -1,6 +1,7 @@
 import { getStickerPack } from '../../lib/scrapers/search.js'
 import { createSticker, frame } from '../../lib/functions/utilities.js'
 import { shuffleArray } from '../../lib/functions/common.js'
+import { reportError } from '../../lib/runtime.js'
 
 const CDN_URL = 'https://s3.getstickerpack.com/'
 
@@ -73,7 +74,7 @@ export default {
          }
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin explore/sticker-pack', error)
          await m.reply('❌ ' + error.message)
       }
    },

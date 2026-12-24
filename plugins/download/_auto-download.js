@@ -9,6 +9,7 @@ import { videy } from '../../lib/scrapers/videy.js'
 import { ytDownloaderHub } from '../../lib/scrapers/ytdownloaderhub.js'
 import { sendDownloaderFile, sendDownloaderMedia } from '../../lib/functions/downloader.js'
 import { isURL } from '../../lib/functions/common.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    async run(m, {
@@ -81,7 +82,7 @@ export default {
          }
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin download/_auto-download', error)
          await m.reply('❌ ' + error.message)
       }
    }

@@ -1,4 +1,5 @@
 import { isMimeImage, isMimeVideo, isMimeWebP } from '../../lib/functions/common.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: 'swm',
@@ -30,7 +31,7 @@ export default {
          })
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin tools/sticker-watermark', error)
          await m.reply('❌ ' + error.message)
       }
    },

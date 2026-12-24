@@ -1,5 +1,6 @@
 import { nexray } from '../../lib/request.js'
 import { shuffleArray } from '../../lib/functions/common.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: 'pinimg',
@@ -37,7 +38,7 @@ export default {
          })
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin explore/pinterest', error)
          await m.reply('❌ ' + error.message)
       }
    },

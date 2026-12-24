@@ -2,6 +2,7 @@ import { NEWSLETTER_URL_REGEX } from '../../lib/constants.js'
 import { fetchAsBuffer, frame } from '../../lib/functions/utilities.js'
 import { formatNumber } from '../../lib/functions/common.js'
 import { greeting } from '../../lib/functions/date-time.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: 'channelid',
@@ -39,7 +40,7 @@ export default {
          })
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin tools/newsletter-id', error)
          await m.reply('❌ ' + error.message)
       }
    },

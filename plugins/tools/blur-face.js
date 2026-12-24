@@ -1,6 +1,7 @@
 import { nexray } from '../../lib/request.js'
 import { uguu } from '../../lib/scrapers/uploader.js'
 import { isMimeImage } from '../../lib/functions/common.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: 'blurface',
@@ -27,7 +28,7 @@ export default {
          await sock.sendMedia(m.chat, data, '', m)
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin tools/blur-face', error)
          await m.reply('❌ ' + error.message)
       }
    },

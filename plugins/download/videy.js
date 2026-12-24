@@ -1,4 +1,5 @@
 import { videy } from '../../lib/scrapers/videy.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: 'videy',
@@ -19,7 +20,7 @@ export default {
          await sock.sendMedia(m.chat, data.downloadUrl, '', m)
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin download/videy', error)
          await m.reply('❌ ' + error.message)
       }
    },

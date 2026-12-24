@@ -1,4 +1,5 @@
 import { deline, nexray } from '../../lib/request.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: ['attp', 'ttp'],
@@ -28,7 +29,7 @@ export default {
          })
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin maker/attp', error)
          await m.reply('❌ ' + error.message)
       }
    },

@@ -2,6 +2,7 @@ import { nexray } from '../../lib/request.js'
 import { uguu } from '../../lib/scrapers/uploader.js'
 import { isMimeImage } from '../../lib/functions/common.js'
 import { resizeImage } from '../../lib/functions/utilities.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: 'wasted',
@@ -30,7 +31,7 @@ export default {
          await sock.sendMedia(m.chat, data, '', m)
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin maker/wasted', error)
          await m.reply('❌ ' + error.message)
       }
    },

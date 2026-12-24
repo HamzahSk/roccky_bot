@@ -1,6 +1,7 @@
 import { deline } from '../../lib/request.js'
 import { uguu } from '../../lib/scrapers/uploader.js'
 import { isMimeImage } from '../../lib/functions/common.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: 'smeme',
@@ -35,7 +36,7 @@ export default {
          })
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin maker/smeme', error)
          await m.reply('❌ ' + error.message)
       }
    },

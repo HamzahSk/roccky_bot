@@ -12,10 +12,25 @@ import { reportError } from '../../lib/runtime.js'
 // endpoint) the chatbot stays completely silent: no reply and no per-message
 // log, so an unconfigured deployment does not spam chats. Attached media gets
 // one honest explanation instead of being processed or uploaded.
+//
+// Limit policy (the listener never charges passive events, so this plugin
+// owns the cost, mirroring plugins/download/_auto-download.js): one answered
+// request costs 1 limit, the same as the limit:1 AI commands. Partners
+// (which include the owner) bypass the cost; premium users pay from their
+// 4x daily allowance. The limit is reserved synchronously before the gateway
+// call so concurrent messages/commands cannot spend the same last limit
+// twice, and it is refunded in full when the gateway fails, returns no
+// answer, or the answer cannot be delivered — users never pay for a
+// provider error. No charge happens when the gateway is unconfigured, the
+// text is empty, media is refused, another request from the same sender is
+// still in flight, or the sender is inside the short post-request cooldown.
 
 const MAX_USER_CHARS = 4000
 const MAX_QUOTED_CHARS = 2000
+const LIMIT_COST = 1
+const COOLDOWN_MS = 5000
 const inFlight = new Set()
+const cooldownUntil = new Map()
 
 function buildSystemPrompt() {
    const date = new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'full', timeStyle: 'long' })
@@ -26,7 +41,7 @@ Jawab hanya dengan teks. Kamu tidak bisa menjalankan kode, membuka URL, mengakse
 }
 
 export default {
-   async run(m, { sock, body, setting, func, isPremium }) {
+   async run(m, { sock, body, setting, func, user, db, isPremium, isPartner, isPrefix }) {
       if (globalThis[Symbol.for('roccky.owner-agent.runtime')]?.activeChats?.has(m.chat)) return
       if (!setting?.chatBot || !isPremium || m.fromMe) return
       if (!isAiGatewayConfigured()) return
@@ -42,8 +57,42 @@ export default {
       const flightKey = `${m.chat}:${m.sender || ''}`
       if (inFlight.has(flightKey))
          return m.reply('Tunggu sebentar, pesan sebelumnya masih diproses.')
-      inFlight.add(flightKey)
 
+      const senderKey = m.sender || m.chat
+      if (!isPartner) {
+         const remainingMs = (cooldownUntil.get(senderKey) || 0) - Date.now()
+         if (remainingMs > 0)
+            return m.reply(`Tunggu ${Math.ceil(remainingMs / 1000)} detik sebelum bertanya lagi ke AI.`)
+         cooldownUntil.delete(senderKey)
+      }
+
+      // Reserve the limit synchronously (no await between check and deduct)
+      // so a second chat or command cannot spend the same limit meanwhile.
+      let reserved = false
+      let reservedResetDate
+      if (!isPartner) {
+         const limit = Number.isFinite(user?.limit) ? user.limit : 0
+         if (!user || limit < LIMIT_COST) {
+            const prefix = isPrefix || setting?.prefixes?.[0] || '.'
+            return m.reply(`⚠️ Limit tidak cukup (perlu ${LIMIT_COST}) untuk bertanya ke AI. Reset pukul 00.00 (${global.localTimezone || 'Asia/Jakarta'}), atau gunakan \`${prefix}claim\`.`)
+         }
+         user.limit -= LIMIT_COST
+         reserved = true
+         reservedResetDate = user.limitResetDate
+         db?.requestWrite?.()
+      }
+      const refund = () => {
+         if (!reserved) return
+         reserved = false
+         // A daily reset since the reservation already restored the full
+         // allowance; refunding on top would exceed it.
+         if (user.limitResetDate === reservedResetDate) {
+            user.limit += LIMIT_COST
+            db?.requestWrite?.()
+         }
+      }
+
+      inFlight.add(flightKey)
       const quotedText = m.quoted?.text?.trim()
       const userMessage = quotedText
          ? `[Pesan yang dikutip]\n${quotedText.slice(0, MAX_QUOTED_CHARS)}\n\n[Pesan pengguna]\n${text.slice(0, MAX_USER_CHARS)}`
@@ -56,18 +105,29 @@ export default {
             .ask(userMessage, { system: buildSystemPrompt() })
          if (thinking?.key)
             await sock.sendMessage(m.chat, { delete: thinking.key }).catch(() => {})
-         if (!answer)
-            return m.reply('❌ AI gateway tidak memberikan respons. Coba lagi nanti.')
+         if (!answer) {
+            refund()
+            return m.reply('❌ AI gateway tidak memberikan respons. Limit kamu tidak terpotong. Coba lagi nanti.')
+         }
          if (func?.sendAI)
-            return func.sendAI(sock, m.chat, answer, { quoted: m })
-         return m.reply(answer)
+            return await func.sendAI(sock, m.chat, answer, { quoted: m })
+         return await m.reply(answer)
       } catch (error) {
          reportError('chatbot', error)
+         refund()
          if (thinking?.key)
             await sock.sendMessage(m.chat, { delete: thinking.key }).catch(() => {})
-         return m.reply('❌ Terjadi kesalahan saat menghubungi AI gateway.')
+         return m.reply('❌ Terjadi kesalahan saat menghubungi AI gateway. Limit kamu tidak terpotong.')
       } finally {
          inFlight.delete(flightKey)
+         if (!isPartner) {
+            if (cooldownUntil.size > 1000) {
+               const now = Date.now()
+               for (const [key, until] of cooldownUntil)
+                  if (until <= now) cooldownUntil.delete(key)
+            }
+            cooldownUntil.set(senderKey, Date.now() + COOLDOWN_MS)
+         }
       }
    }
 }

@@ -1,5 +1,6 @@
 import { sendDownloaderFile } from '../../lib/functions/downloader.js'
 import { googleDrive } from '../../lib/scrapers/google-drive.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: 'gdrive',
@@ -19,7 +20,7 @@ export default {
          await sendDownloaderFile(m, sock, await googleDrive(args[0]))
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin download/google-drive', error)
          await m.reply('❌ ' + error.message)
       }
    },

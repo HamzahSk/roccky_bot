@@ -1,4 +1,5 @@
 import { isMimeAudio, isMimeVideo } from '../../lib/functions/common.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: ['toaudio', 'tovn'],
@@ -20,7 +21,7 @@ export default {
          })
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin tools/toaudio', error)
          await m.reply('❌ ' + error.message)
       }
    },

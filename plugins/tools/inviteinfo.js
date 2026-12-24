@@ -1,4 +1,5 @@
 import { frame } from '../../lib/functions/utilities.js'
+import { reportError } from '../../lib/runtime.js'
 
 const CHAT_WHATSAPP_URL = 'https://chat.whatsapp.com/'
 
@@ -30,7 +31,7 @@ export default {
          await m.reply(print)
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin tools/inviteinfo', error)
          await m.reply('❌ ' + error.message)
       }
    },

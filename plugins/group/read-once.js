@@ -1,4 +1,5 @@
 import { isMimeWebP, isMimeAudio } from '../../lib/functions/common.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: 'rvo',
@@ -23,7 +24,7 @@ export default {
          })
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin group/read-once', error)
          await m.reply('❌ Failed to get view once message.')
       }
    },

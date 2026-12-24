@@ -1,4 +1,5 @@
 import { deline, nexray } from '../../lib/request.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: ['bratanime', 'bratgirl'],
@@ -31,7 +32,7 @@ export default {
          })
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin maker/brat-variant', error)
          await m.reply('❌ ' + error.message)
       }
    },

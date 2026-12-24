@@ -1,6 +1,7 @@
 import { nekolabs } from '../../lib/request.js'
 import { uguu } from '../../lib/scrapers/uploader.js'
 import { fetchAsBuffer } from '../../lib/functions/utilities.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: 'qc',
@@ -34,7 +35,7 @@ export default {
          })
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin maker/qc', error)
          await m.reply('❌ ' + error.message)
       }
    },

@@ -1,6 +1,7 @@
 import { nexray } from '../../lib/request.js'
 import { uguu } from '../../lib/scrapers/uploader.js'
 import { fetchAsBuffer } from '../../lib/functions/utilities.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: 'fakeml',
@@ -34,7 +35,7 @@ export default {
          await sock.sendMedia(m.chat, data, '', m)
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin maker/fake-ml', error)
          await m.reply('❌ ' + error.message)
       }
    },

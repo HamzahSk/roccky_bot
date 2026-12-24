@@ -2,6 +2,7 @@ import { nexray } from '../../lib/request.js'
 import { uguu } from '../../lib/scrapers/uploader.js'
 import { fetchAsBuffer } from '../../lib/functions/utilities.js'
 import { randomInteger } from '../../lib/functions/common.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: 'fakethreads',
@@ -38,7 +39,7 @@ export default {
          await sock.sendMedia(m.chat, data, '', m)
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin maker/fake-threads', error)
          await m.reply('❌ ' + error.message)
       }
    },

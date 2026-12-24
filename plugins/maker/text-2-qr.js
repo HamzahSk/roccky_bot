@@ -1,4 +1,5 @@
 import { faa } from '../../lib/request.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: 'text2qr',
@@ -21,7 +22,7 @@ export default {
          await sock.sendMedia(m.chat, data, '', m)
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin maker/text-2-qr', error)
          await m.reply('❌ ' + error.message)
       }
    },

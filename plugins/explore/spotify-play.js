@@ -3,6 +3,7 @@ import { isJidNewsletter } from 'baileys'
 import { zenzxz } from '../../lib/request.js'
 import { fetchAsBuffer, frame } from '../../lib/functions/utilities.js'
 import { toTime } from '../../lib/functions/common.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: 'spotplay',
@@ -50,7 +51,7 @@ export default {
          })
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin explore/spotify-play', error)
          await m.reply('❌ ' + error.message)
       }
    },

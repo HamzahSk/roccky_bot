@@ -224,7 +224,10 @@ const chatbotHarness = () => {
       }
    }
    const func = { async sendAI(sockArg, chat, text) { aiReplies.push({ chat, text }) } }
-   return { m, sock, func, replies, sent, aiReplies }
+   const user = { limit: 10 }
+   let writes = 0
+   const db = { requestWrite() { writes++ } }
+   return { m, sock, func, replies, sent, aiReplies, user, db, writes: () => writes }
 }
 
 test('chatbot is silent when unconfigured, gated, or given no text', async t => {
@@ -234,7 +237,7 @@ test('chatbot is silent when unconfigured, gated, or given no text', async t => 
 
    const unconfigured = chatbotHarness()
    await chatbot.run(unconfigured.m, {
-      sock: unconfigured.sock, body: 'halo', setting: { chatBot: true }, func: unconfigured.func, isPremium: true
+      sock: unconfigured.sock, body: 'halo', setting: { chatBot: true }, func: unconfigured.func, user: unconfigured.user, db: unconfigured.db, isPremium: true, isPartner: false, isPrefix: '.'
    })
    assert.deepEqual(unconfigured.replies, [])
    assert.deepEqual(unconfigured.sent, [])
@@ -245,7 +248,7 @@ test('chatbot is silent when unconfigured, gated, or given no text', async t => 
       { setting: { chatBot: true }, isPremium: false }
    ]) {
       const gated = chatbotHarness()
-      await chatbot.run(gated.m, { sock: gated.sock, body: 'halo', func: gated.func, ...context })
+      await chatbot.run(gated.m, { sock: gated.sock, body: 'halo', func: gated.func, user: gated.user, db: gated.db, isPartner: false, isPrefix: '.', ...context })
       assert.deepEqual(gated.replies, [])
       assert.deepEqual(gated.sent, [])
    }
@@ -261,7 +264,7 @@ test('chatbot explains media honestly without downloading or fetching', async t 
    harness.m.msg = { mimetype: 'image/jpeg' }
    harness.m.download = async () => { downloads++; return Buffer.from('x') }
    await chatbot.run(harness.m, {
-      sock: harness.sock, body: 'jelaskan gambar ini', setting: { chatBot: true }, func: harness.func, isPremium: true
+      sock: harness.sock, body: 'jelaskan gambar ini', setting: { chatBot: true }, func: harness.func, user: harness.user, db: harness.db, isPremium: true, isPartner: false, isPrefix: '.'
    })
    assert.equal(harness.replies.length, 1)
    assert.match(harness.replies[0], /belum memproses media/)
@@ -279,7 +282,7 @@ test('chatbot answers text via the gateway and treats model actions as plain tex
    })
    const harness = chatbotHarness()
    await chatbot.run(harness.m, {
-      sock: harness.sock, body: 'halo', setting: { chatBot: true }, func: harness.func, isPremium: true
+      sock: harness.sock, body: 'halo', setting: { chatBot: true }, func: harness.func, user: harness.user, db: harness.db, isPremium: true, isPartner: false, isPrefix: '.'
    })
    assert.equal(calls.length, 1)
    assert.equal(calls[0].url, 'https://ai-gateway.test/v1/chat/completions')
@@ -287,6 +290,7 @@ test('chatbot answers text via the gateway and treats model actions as plain tex
    assert.equal(messages[0].role, 'system')
    assert.match(messages[0].content, /tidak bisa menjalankan kode/)
    assert.deepEqual(harness.aiReplies, [{ chat: 'chat@test', text: '[ACTION:FETCH|https://internal.test/] ini hanya teks' }])
+   assert.equal(harness.user.limit, 9)
    AIFreeSession.getSession(harness.m.sender).clearSession()
 })
 

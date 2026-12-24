@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, writeFile, readFile, rm, symlink } from 'node:fs/promises'
+import { mkdtemp, writeFile, readFile, readdir, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { EventEmitter } from 'node:events'
@@ -175,14 +175,10 @@ test('listener dispatches a serialized alias with the shared context and owner g
       key: { id, fromMe, remoteJid: '123456789@s.whatsapp.net' },
       messageTimestamp: Math.floor(Date.now() / 1000), message: { conversation: '.context-alias hello' }
    })
-   const original = Func.messageLogger
-   Func.messageLogger = () => {}
-   try {
-      await listener.message(message('denied', false))
-      assert.equal(calls.length, 0)
-      assert.ok(sent[0][1].text.includes('owner'))
-      await listener.message(message('allowed', true))
-   } finally { Func.messageLogger = original }
+   await listener.message(message('denied', false))
+   assert.equal(calls.length, 0)
+   assert.ok(sent[0][1].text.includes('owner'))
+   await listener.message(message('allowed', true))
    assert.equal(calls.length, 1)
    assert.equal(calls[0].m.command, 'context-alias')
    assert.equal(calls[0].ctx.text, 'hello')
@@ -242,4 +238,81 @@ test('launcher and worker initialize and shut down with an offline Baileys trans
    const code = await new Promise((resolve, reject) => { child.on('exit', resolve); child.on('error', reject) })
    assert.equal(code, 0, stderr)
    assert.ok(stdout.includes('OFFLINE_TRANSPORT_READY'), stderr)
+})
+
+test('production code reports errors via reportError and never logs message contents', async () => {
+   // Isi pesan/nomor/pushName/JID tidak boleh masuk log default: helper
+   // messageLogger sudah dihapus dari namespace Func dan jalur listener.
+   assert.equal(Func.messageLogger, undefined)
+   // console.error mentah mencetak objek error utuh (URL bertanda tangan,
+   // header, dsb.); satu-satunya pemakai yang diizinkan adalah reportError
+   // di lib/runtime.js, yang hanya mencetak scope + nama/kode error.
+   // Komentar dan string/template dibuang dulu agar teks contoh di dalam
+   // string (mis. contoh kode untuk pengguna) tidak jadi positif palsu,
+   // sementara kode di dalam ${...} template tetap diperiksa. Referensi
+   // telanjang seperti .catch(console.error) juga ditolak, bukan hanya
+   // pemanggilan console.error(...).
+   const stripNonCode = source => {
+      let out = '', i = 0, last = '', word = ''
+      const stack = [] // { template: true } | { expr: true, depth }
+      const regexKeywords = new Set(['return', 'typeof', 'case', 'in', 'of', 'new', 'delete', 'void', 'do', 'else', 'yield', 'await', 'instanceof'])
+      const note = char => {
+         if (/[\w$]/.test(char)) { word += char; last = word }
+         else if (!/\s/.test(char)) { word = ''; last = char }
+      }
+      while (i < source.length) {
+         const char = source[i], next = source[i + 1], top = stack[stack.length - 1]
+         if (top?.template) {
+            if (char === '\\') { out += '  '; i += 2 }
+            else if (char === '`') { stack.pop(); out += ' '; i++; word = ''; last = 'x' }
+            else if (char === '$' && next === '{') { stack.push({ expr: true, depth: 0 }); out += '  '; i += 2; word = ''; last = '{' }
+            else { out += char === '\n' ? '\n' : ' '; i++ }
+         } else if (char === '/' && next === '/') {
+            while (i < source.length && source[i] !== '\n') { out += ' '; i++ }
+         } else if (char === '/' && next === '*') {
+            out += '  '; i += 2
+            while (i < source.length && !(source[i] === '*' && source[i + 1] === '/')) { out += source[i] === '\n' ? '\n' : ' '; i++ }
+            out += '  '; i += 2
+         } else if (char === '/' && (last === '' || regexKeywords.has(last) || '(,=:[!&|?{};+-*%^~<>'.includes(last)) && !out.endsWith('++') && !out.endsWith('--')) {
+            // Regex literal (bukan pembagian): kutip di dalamnya, mis.
+            // /"([^"]+)"/, tidak boleh memulai string palsu.
+            out += ' '; i++
+            let inClass = false
+            while (i < source.length && source[i] !== '\n') {
+               const c = source[i]
+               out += ' '; i++
+               if (c === '\\') { out += ' '; i++ }
+               else if (c === '[') inClass = true
+               else if (c === ']') inClass = false
+               else if (c === '/' && !inClass) break
+            }
+            while (i < source.length && /[a-z]/i.test(source[i])) { out += ' '; i++ }
+            word = ''; last = 'x'
+         } else if (char === "'" || char === '"') {
+            out += ' '; i++
+            while (i < source.length && source[i] !== char) {
+               if (source[i] === '\\') { out += '  '; i += 2 }
+               else { out += source[i] === '\n' ? '\n' : ' '; i++ }
+            }
+            out += ' '; i++; word = ''; last = 'x'
+         } else if (char === '`') { stack.push({ template: true }); out += ' '; i++ }
+         else if (top?.expr && char === '{') { top.depth++; out += char; i++; note(char) }
+         else if (top?.expr && char === '}') {
+            if (top.depth === 0) stack.pop(); else top.depth--
+            out += char; i++; note(char)
+         } else { out += char; i++; note(char) }
+      }
+      return out
+   }
+   const offenders = []
+   for (const root of ['lib', 'plugins']) {
+      for (const entry of await readdir(root, { recursive: true })) {
+         const file = join(root, entry)
+         if (!entry.endsWith('.js') || file === join('lib', 'runtime.js')) continue
+         const code = stripNonCode(await readFile(file, 'utf8'))
+         for (const match of code.matchAll(/\bconsole\s*\.\s*error\b/g))
+            offenders.push(`${file}:${code.slice(0, match.index).split('\n').length}`)
+      }
+   }
+   assert.deepEqual(offenders, [], `gunakan reportError(scope, error) dari lib/runtime.js, bukan console.error: ${offenders.join(', ')}`)
 })

@@ -3,6 +3,7 @@ import { uguu } from '../../lib/scrapers/uploader.js'
 import { bratSticker, fetchAsBuffer } from '../../lib/functions/utilities.js'
 import { bratVideoSticker } from '../../lib/functions/ffmpeg.js'
 import { unlink } from 'node:fs/promises'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: ['brathd', 'bratvidhd'],
@@ -43,7 +44,7 @@ export default {
          })
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin maker/brat-hd', error)
          await m.reply('❌ ' + error.message)
       }
       finally {

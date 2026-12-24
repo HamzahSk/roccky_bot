@@ -2,6 +2,7 @@ import { CATEGORY_DESCRIPTIONS, CATEGORY_EMOJIS, FAKE_QUOTE, POPULAR_CATEGORIES 
 
 import { Func } from '#func'
 import { CommandIndex, ModuleCache, registryRevision } from '../lib/plugins.js'
+import { reportError } from '../lib/runtime.js'
 
 const HIGHLIGHT_LABEL = { highlight_label: 'Most Used' }
 
@@ -91,7 +92,7 @@ const buildDocumentHeader = async (title = '', mimetype = DOC_MIMETYPE) => {
       }
    }
    catch (error) {
-      console.error('❌ buildDocumentHeader error:', error)
+      reportError('Menu document header', error)
       return {}
    }
 }
@@ -102,7 +103,7 @@ const safeSend = async (m, fallbackText, sendFn) => {
       return await sendFn()
    }
    catch (error) {
-      console.error('❌ Interactive menu send failed:', error)
+      reportError('Menu interactive send', error)
       return m.reply(fallbackText.trim())
    }
 }
@@ -290,12 +291,12 @@ export default {
          else return m.reply(fallbackText)
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin menu', error)
          await m.reply('❌ Menu gagal diproses. Coba menu text.')
       } finally {
          if (setting.menuMusic) {
             try { await sock.sendMedia(m.chat, botMenuMusic, '', FAKE_QUOTE, { ptt: true }) }
-            catch (error) { console.error('Menu music failed', error) }
+            catch (error) { reportError('Menu music', error) }
          }
       }
    }

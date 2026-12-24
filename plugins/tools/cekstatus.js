@@ -1,5 +1,6 @@
 import { extractNumber } from '../../lib/serialize.js'
 import { frame } from '../../lib/functions/utilities.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: 'cekstatus',
@@ -24,7 +25,7 @@ export default {
          await m.reply(print)
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin tools/cekstatus', error)
          await m.reply('❌ ' + error.message)
       }
    },

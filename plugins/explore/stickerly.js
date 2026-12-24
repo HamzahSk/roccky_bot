@@ -1,6 +1,7 @@
 import { stickerLy } from '../../lib/scrapers/search.js'
 import { createSticker, frame } from '../../lib/functions/utilities.js'
 import { shuffleArray } from '../../lib/functions/common.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: 'stickerly',
@@ -69,7 +70,7 @@ export default {
          }
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin explore/stickerly', error)
          await m.reply('❌ ' + error.message)
       }
    },

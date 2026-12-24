@@ -1,4 +1,5 @@
 import { resolveYouTubeDownload, searchYouTube } from '../../lib/scrapers/downloader.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: ['playvideo', 'ptv'],
@@ -24,7 +25,7 @@ export default {
          })
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin explore/youtube-video', error)
          await m.reply('❌ ' + error.message)
       }
    },

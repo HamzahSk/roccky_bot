@@ -1,5 +1,6 @@
 import { deline } from '../../lib/request.js'
 import { randomInteger } from '../../lib/functions/common.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: 'fakexnxx',
@@ -26,7 +27,7 @@ export default {
          await sock.sendMedia(m.chat, data, '', m)
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin maker/fake-xnxx', error)
          await m.reply('❌ ' + error.message)
       }
    },

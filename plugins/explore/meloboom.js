@@ -1,5 +1,6 @@
 import { meloboom } from '../../lib/scrapers/search.js'
 import { frame } from '../../lib/functions/utilities.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: 'meloboom',
@@ -50,7 +51,7 @@ export default {
          }
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin explore/meloboom', error)
          await m.reply('❌ ' + error.message)
       }
    },

@@ -1,4 +1,5 @@
 import { frame } from '../../lib/functions/utilities.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: ['joinreq', 'accjoin', 'rejjoin'],
@@ -48,7 +49,7 @@ export default {
          await m.reply(`✅ Successfully ${action}d @${target.jid.split('@')[0]}.`)
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin group/joinreq', error)
          await m.reply('❌ ' + error.message)
       }
    },

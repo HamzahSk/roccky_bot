@@ -1,4 +1,5 @@
 import { nexray } from '../../lib/request.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: 'emojimix',
@@ -26,7 +27,7 @@ export default {
          })
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin tools/emoji-mix', error)
          await m.reply('❌ ' + error.message)
       }
    },

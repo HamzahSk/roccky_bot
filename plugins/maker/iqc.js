@@ -1,4 +1,5 @@
 import { nexray } from '../../lib/request.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: 'iqc',
@@ -21,7 +22,7 @@ export default {
          await sock.sendMedia(m.chat, data, '', m)
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin maker/iqc', error)
          await m.reply('❌ ' + error.message)
       }
    },

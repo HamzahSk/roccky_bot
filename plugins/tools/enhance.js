@@ -2,6 +2,7 @@ import { faa } from '../../lib/request.js'
 import { uguu } from '../../lib/scrapers/uploader.js'
 import { upscaleImage, normalizeMultiplier } from '../../lib/scrapers/iloveimg.js'
 import { isMimeImage, isMimeVideo } from '../../lib/functions/common.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: 'hd',
@@ -43,7 +44,7 @@ export default {
          return sock.sendMedia(m.chat, output, `✅ Gambar berhasil ditingkatkan ke HD ${scale}x.`, m)
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin tools/enhance', error)
          return m.reply('❌ Gagal memproses gambar HD: ' + error.message)
       }
    },

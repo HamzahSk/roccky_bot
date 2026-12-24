@@ -1,5 +1,6 @@
 import { toArray } from '../../lib/functions/common.js'
 import { ModuleCache } from '../../lib/plugins.js'
+import { reportError } from '../../lib/runtime.js'
 
 const INNER_TEXT = 'There\'s affordable price\'s!'
 
@@ -89,7 +90,7 @@ export default {
             quoted: m
          })
       } catch (error) {
-         console.error('❌ Failed to send pricing message:', error?.message || error)
+         reportError('Pricing send', error)
          
          // Fallback: Kirim string mentah sebagai penyelamat agar pengguna tetap mendapat balasan
          try {
@@ -99,7 +100,7 @@ export default {
                quoted: m
             })
          } catch (fallbackError) {
-            console.error('❌ Fallback pricing message also failed:', fallbackError?.message || fallbackError)
+            reportError('Pricing fallback send', fallbackError)
          }
       }
    }

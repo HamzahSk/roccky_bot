@@ -1,5 +1,6 @@
 import { sendDownloaderFile } from '../../lib/functions/downloader.js'
 import { mediafire } from '../../lib/scrapers/mediafire.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: 'mediafire',
@@ -20,7 +21,7 @@ export default {
          await sendDownloaderFile(m, sock, await mediafire(args[0]), { document: true })
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin download/mediafire', error)
          await m.reply('❌ ' + error.message)
       }
    },

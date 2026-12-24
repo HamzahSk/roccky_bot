@@ -46,6 +46,8 @@ di-upload otomatis oleh chatbot. Atur di blok `aiGateway` pada `config.js`:
 - `apiType`: `'chat-completions'` (POST `.../v1/chat/completions`) atau
   `'responses'` (POST `.../v1/responses`), sesuaikan dengan API provider.
 - `timeoutMs` dan `maxResponseBytes`: batas waktu dan ukuran respons.
+- Setiap jawaban chatbot memotong 1 limit (partner/owner bebas biaya;
+  limit dikembalikan bila gateway gagal atau jawaban kosong).
 
 > **Tindak lanjut keamanan:** versi lama `config.js.example` pernah berisi
 > nilai nyata (nomor dan nilai mirip API key). Menghapusnya dari file tidak
@@ -115,8 +117,10 @@ jatah, serta ucapan dengan tombol profil dan claim (fallback teks jika gagal).
 
 Command kategori `download`, `maker`, `explore`, dan `ai` menghabiskan 1 limit
 jika metadata biaya tidak ditentukan. Metadata `limit` eksplisit tetap berlaku,
-termasuk `limit: false` atau `0` untuk pengecualian. Event pasif tidak dikenai
-biaya kategori. Setelah memperbarui kode atau konfigurasi, restart worker.
+termasuk `limit: false` atau `0` untuk pengecualian. Event pasif tidak dikenai biaya kategori, kecuali chatbot dan
+unduhan otomatis: keduanya memotong 1 limit per permintaan yang benar-benar
+diproses untuk pengguna non-partner (chatbot mengembalikan limitnya bila
+gateway gagal, dan punya cooldown singkat per pengirim). Setelah memperbarui kode atau konfigurasi, restart worker.
 
 ```text
 index.js / socket.js     supervised launcher / WhatsApp worker

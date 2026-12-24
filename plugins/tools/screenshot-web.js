@@ -1,5 +1,6 @@
 import { zenzxz } from '../../lib/request.js'
 import { isURL } from '../../lib/functions/common.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: 'ssweb',
@@ -24,7 +25,7 @@ export default {
          await sock.sendMedia(m.chat, data.result.url, '', m)
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin tools/screenshot-web', error)
          await m.reply('❌ ' + error.message)
       }
    },

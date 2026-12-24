@@ -1,5 +1,6 @@
 import { bratSticker } from '../../lib/functions/utilities.js'
 import { bratVideoSticker } from '../../lib/functions/ffmpeg.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: ['brat', 'bratvid'],
@@ -27,7 +28,7 @@ export default {
          })
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin maker/brat', error)
          await m.reply('❌ ' + error.message)
       }
    },

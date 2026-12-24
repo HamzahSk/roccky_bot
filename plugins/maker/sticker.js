@@ -1,4 +1,5 @@
 import { isMimeGif, isMimeImage, isMimeVideo, isMimeWebP } from '../../lib/functions/common.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: 'sticker',
@@ -26,7 +27,7 @@ export default {
          })
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin maker/sticker', error)
          await m.reply('❌ ' + error.message)
       }
    },

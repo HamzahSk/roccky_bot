@@ -1,5 +1,6 @@
 import { nexray } from '../../lib/request.js'
 import { frame } from '../../lib/functions/utilities.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: 'wallcraft',
@@ -53,7 +54,7 @@ export default {
          }
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin explore/wallcraft', error)
          await m.reply('❌ ' + error.message)
       }
    },

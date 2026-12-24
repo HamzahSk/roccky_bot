@@ -33,7 +33,7 @@ lib/
   persistence.js           serialization, atomic writes, coalesced flushes
   snapshot-file.js          local snapshots and pending cloud-upload markers
   cloud-database.js         lazy MongoDB/PostgreSQL connection and retry cooldown
-  http.js / request.js      bounded HTTP transport / external API helpers
+  http.js / request.js      bounded HTTP transport (public-URL + redirect validation by default) / external API helpers
   ai-gateway.js             chatbot AI provider client (HTTPS, config aiGateway)
   config-validation.js      start-time ownerNumber validation (socket.js only)
   runtime.js               safe error reporting and keyed task queue
@@ -182,7 +182,9 @@ name for authorization. Add `owner: true` to privileged operations.
 Partners bypass costs. `lib/user-progression.js` owns daily allowances, local-date
 resets, claim cooldowns, EXP/level rewards, and main-group invite resolution.
 Commands in download/maker/explore/ai default to one limit when metadata is absent;
-explicit `limit: false`/`0` stays free. Premium allowances are four times regular
+explicit `limit: false`/`0` stays free. Passive events are not charged by the
+listener; the chatbot and auto-download charge 1 limit themselves for
+non-partners (chatbot refunds on gateway failure). Premium allowances are four times regular
 allowances at the same level. Keep transfer balance mutations synchronous and
 mark writes before awaiting replies. Preserve the partner `+limit`/`-limit` aliases
 and use owner gates for `setlimit`/`addlimit`/`dellimit`. Optional `onConnect(sock)`

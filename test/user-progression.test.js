@@ -228,12 +228,10 @@ test('listener menerapkan reset, biaya kategori, izin owner, bonus grup dan pers
    })
    CommandIndex.set('progression-maker-test', { category: 'maker', run(m) { executed.push(m.sender) } })
    CommandIndex.set('progression-owner-test', { owner: true, run(m) { executed.push(m.sender) } })
-   const oldUrl = global.botGroupUrl, logger = Func.messageLogger
+   const oldUrl = global.botGroupUrl
    global.botGroupUrl = 'https://chat.whatsapp.com/Abc123'
-   Func.messageLogger = () => {}
    t.after(async () => {
       global.botGroupUrl = oldUrl
-      Func.messageLogger = logger
       CommandIndex.delete('progression-maker-test')
       CommandIndex.delete('progression-owner-test')
       await listener.unbind()

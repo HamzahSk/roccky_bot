@@ -1,4 +1,5 @@
 import { capcut } from '../../lib/scrapers/capcut.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: 'capcut',
@@ -20,7 +21,7 @@ export default {
          await sock.sendMedia(m.chat, data.downloadUrl, data.title || '', m)
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin download/capcut', error)
          await m.reply('❌ ' + error.message)
       }
    },

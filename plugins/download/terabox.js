@@ -3,6 +3,7 @@ import { zenzxz } from '../../lib/request.js'
 import { formatTime } from '../../lib/functions/date-time.js'
 import { frame } from '../../lib/functions/utilities.js'
 import { isURL } from '../../lib/functions/common.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: 'terabox',
@@ -67,7 +68,7 @@ export default {
          }
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin download/terabox', error)
          await m.reply('❌ ' + error.message)
       }
    },

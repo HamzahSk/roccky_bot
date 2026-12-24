@@ -2,6 +2,7 @@ import { zenzxz } from '../../lib/request.js'
 import { fetchAsBuffer, frame } from '../../lib/functions/utilities.js'
 import { formatNumber } from '../../lib/functions/common.js'
 import { formatTime } from '../../lib/functions/date-time.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: ['dcstalk', 'ffstalk', 'igstalk', 'robloxstalk', 'ttstalk'],
@@ -159,7 +160,7 @@ export default {
          }
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin tools/stalk', error)
          await m.reply('❌ ' + error.message)
       }
    },

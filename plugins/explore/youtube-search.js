@@ -3,6 +3,7 @@ import { isJidNewsletter } from 'baileys'
 import { resolveYouTubeDownload, searchYouTube } from '../../lib/scrapers/downloader.js'
 import { frame } from '../../lib/functions/utilities.js'
 import { formatNumber } from '../../lib/functions/common.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: 'ytsearch',
@@ -69,7 +70,7 @@ export default {
          }
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin explore/youtube-search', error)
          await m.reply('❌ ' + error.message)
       }
    },

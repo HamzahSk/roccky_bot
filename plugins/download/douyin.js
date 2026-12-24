@@ -2,6 +2,7 @@ import { isJidNewsletter } from 'baileys'
 
 import { sendDownloaderMedia } from '../../lib/functions/downloader.js'
 import { douyin } from '../../lib/scrapers/douyin.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: ['douyin', 'doump3', 'douvn'],
@@ -30,7 +31,7 @@ export default {
          })
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin download/douyin', error)
          await m.reply('❌ ' + error.message)
       }
    },

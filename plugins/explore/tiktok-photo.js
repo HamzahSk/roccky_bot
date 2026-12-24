@@ -1,5 +1,6 @@
 import { nexray } from '../../lib/request.js'
 import { frame, resizeImage } from '../../lib/functions/utilities.js'
+import { reportError } from '../../lib/runtime.js'
 
 export default {
    command: 'ttphoto',
@@ -83,7 +84,7 @@ export default {
          }
       }
       catch (error) {
-         console.error(error)
+         reportError('Plugin explore/tiktok-photo', error)
          await m.reply('❌ ' + error.message)
       }
    },
