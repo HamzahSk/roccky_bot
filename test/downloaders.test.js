@@ -195,7 +195,7 @@ const mockReal = (overrides = {}) => ({ resolve: async () => ({ downloadUrl: 'ht
    assert.equal((await getSocialDownloadInfo(tt, { providers: { tiktok: async () => tiktok } })).source, 'tikwm')
    const spare = { tiktok: unavailable, tiktokFallback: async () => ({ title: 'Cadangan', photos: [{ downloadUrl: 'https://cdn.example.test/1.jpg' }, { downloadUrl: 'https://cdn.example.test/2.jpg' }] }) }
    assert.deepEqual((await resolveSocialDownload(tt, { providers: spare })).media.map(item => item.type), ['image', 'image'])
-   await assert.rejects(resolveTikTok(tt, { providers: { tiktok: unavailable, tiktokFallback: unavailable } }), { code: 'DOWNLOADER_BLOCKED' })
+   await assert.rejects(resolveTikTok(tt, { providers: { tiktok: unavailable, tiktokFallback: unavailable, snaptik: unavailable } }), { code: 'DOWNLOADER_BLOCKED' })
 })
 
 test('Facebook, Instagram, X/Twitter, Pinterest and Reddit commands use the shared fallback routes', async () => {

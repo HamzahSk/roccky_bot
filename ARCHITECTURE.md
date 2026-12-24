@@ -60,8 +60,11 @@ and runtime modules; `downloader.js` alone knows the fallback order and the queu
 Social links are read from the platform first (`facebook.js`, `instagram.js`,
 `pinterest.js`, `reddit.js`, `twitter.js` through FxTwitter, `tiktok.js` through TikWM)
 and fall back to `ytdownloaderhub.js`. Facebook instead falls back to `fdownloader.js`,
-then `fdown.js` for public links, and TikTok to `savetik.js`. YouTube tries
-`real-y2mate.js`, `vidsave.js`, `y2mate.js` and `ytdownloaderhub.js`; Y2Mate has no
+then `fdown.js` for public links, and TikTok to `savetik.js`, then `snaptik.js`
+(album/slideshow posts return `images[]` and are sent as one WhatsApp album
+message, split at 30 items, with per-image fallback). YouTube tries
+`real-y2mate.js`, `vidsave.js`, `y2mate.js`, `ytdownloaderhub.js`, and finally
+`savefrom.js` for MP4/MP3; Y2Mate has no
 quality choice, so a video quality other than 720p asks YTDownloaderHub before it.
 `capcut.js`, `douyin.js`, `google-drive.js`, `mediafire.js` and `videy.js` serve their own
 commands. `lib/functions/downloader.js` sends media, albums and files.

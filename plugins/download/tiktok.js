@@ -2,6 +2,7 @@ import { unlink, stat } from 'node:fs/promises'
 import { fileTypeFromFile } from 'file-type'
 import sharp from 'sharp'
 import { reportError } from '../../lib/runtime.js'
+import { sendAlbumMedia } from '../../lib/functions/downloader.js'
 
 const formatCount = value => {
    const count = Number(value)
@@ -143,7 +144,33 @@ export default {
 
          let sentMedia
          let isOver = false
-         for (const [index, download] of downloads.entries()) {
+         // Slideshow: one WhatsApp album message from the already downloaded
+         // and validated local files (never raw provider URLs), caption on
+         // the first item. Oversized images keep the per-file document path
+         // below; a single image also stays an ordinary send. Album failure
+         // falls back to per-image sends inside sendAlbumMedia, and the
+         // finally block below still cleans up every owned temp file.
+         const albumDownloads = selectedFormat.type === 'image' && downloads.length > 1 &&
+            (await Promise.all(downloads.map(async download => (await stat(download.file)).size))).every(size => size <= 50 * 1024 * 1024)
+            ? downloads
+            : null
+         if (albumDownloads) {
+            sentMedia = await sendAlbumMedia(m, sock, albumDownloads.map(download => ({
+               type: 'image',
+               source: download.file,
+               mimetype: download.mime
+            })), {
+               caption,
+               numbered: true,
+               sendOne: (item, index, itemCaption) => sock.sendMessage(m.chat, {
+                  image: { url: item.source },
+                  mimetype: item.mimetype,
+                  fileName: `${cleanTitle}_${index + 1}.${albumDownloads[index].ext}`,
+                  caption: itemCaption
+               }, { quoted: m })
+            })
+         }
+         for (const [index, download] of (albumDownloads ? [] : downloads).entries()) {
             let file = download.file
             let mime = download.mime
             let extension = download.ext

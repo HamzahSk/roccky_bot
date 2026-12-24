@@ -31,7 +31,7 @@ const down = status => () => new Response('refused', { status })
 test('downloader scrapers are self-contained files', () => {
    const folder = new URL('../lib/scrapers/', import.meta.url)
    assert.ok(!readdirSync(folder).includes('downloader-utils.js'))
-   for (const name of ['capcut', 'douyin', 'facebook', 'fdown', 'fdownloader', 'google-drive', 'instagram', 'mediafire', 'pinterest', 'real-y2mate', 'reddit', 'savetik', 'tiktok', 'twitter', 'videy', 'vidsave', 'y2mate', 'ytdownloaderhub']) {
+   for (const name of ['capcut', 'douyin', 'facebook', 'fdown', 'fdownloader', 'google-drive', 'instagram', 'mediafire', 'pinterest', 'real-y2mate', 'reddit', 'savetik', 'snaptik', 'savefrom', 'tiktok', 'twitter', 'videy', 'vidsave', 'y2mate', 'ytdownloaderhub']) {
       const imports = readFileSync(new URL(`${name}.js`, folder), 'utf8').split('\n').filter(line => line.startsWith('import '))
       const siblings = imports.filter(line => /['"]\.\//.test(line))
       assert.deepEqual(siblings, [], name)

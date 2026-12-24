@@ -58,7 +58,8 @@ lib/
     ytdownloaderhub.js     YouTube/social job API, last fallback (no TikTok)
     fdownloader.js, fdown.js
                            Facebook fallbacks: FDownloader.net, then fdown.vn
-    savetik.js             TikTok fallback
+    savetik.js, snaptik.js TikTok fallbacks (in that order, after TikWM)
+    savefrom.js            YouTube MP4/MP3 last fallback
     imagetools.js          ImageTools.org catalog, gallery API and YouTube thumbnails
   components/              scheduler, maintenance, quizzes, reminders, moderation
 plugins/                   bot commands and passive events, grouped by responsibility

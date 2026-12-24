@@ -198,13 +198,13 @@ Tiap scraper berdiri sendiri dalam satu file di `lib/scrapers/`; urutan cadangan
 
 | Platform | Sumber utama | Cadangan |
 | --- | --- | --- |
-| YouTube | real-y2mate | VidSave, Y2Mate, YTDownloaderHub |
+| YouTube | real-y2mate | VidSave, Y2Mate, YTDownloaderHub, SaveFrom (MP4/MP3) |
 | Facebook | halaman Facebook | FDownloader.net, fdown.vn |
 | Instagram | halaman Instagram, lalu embed | YTDownloaderHub |
 | X/Twitter | FxTwitter, lalu vxTwitter | YTDownloaderHub |
 | Pinterest | API pin, lalu halaman pin | YTDownloaderHub |
 | Reddit | halaman embed Reddit | YTDownloaderHub |
-| TikTok | TikWM | SaveTik |
+| TikTok | TikWM | SaveTik, SnapTik |
 | CapCut, Douyin, Google Drive, MediaFire, Videy | situs aslinya | tidak ada |
 
 Hanya konten publik yang didukung. Y2Mate memberi MP4 720p, jadi kualitas lain meminta YTDownloaderHub lebih dulu, yang bisa butuh sampai 3 menit. Penyedia YouTube dapat menolak IP tertentu, sehingga hasilnya bisa berbeda antar server. Bot mengikuti `maxDownloadBytes` (default 32 MB); file Google Drive/MediaFire yang lebih besar dibalas dengan tautan unduhnya. Tautan unduhan bersifat sementara.
