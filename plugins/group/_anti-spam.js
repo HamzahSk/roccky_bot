@@ -25,10 +25,11 @@ export default {
             body.length > 2048
          )
       ) {
-         const participant = group.participants[m.sender]
          await handleWarning(m, {
             sock,
-            participant,
+            group,
+            participant: group.participants?.[m.sender],
+            kind: 'spam',
             note: `3 warnings and you’ll be removed. No more spam.`,
             max: 3
          })

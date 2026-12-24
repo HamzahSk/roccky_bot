@@ -61,41 +61,56 @@ export default {
             setting.broadcastCooldown >= 1000 ?
                setting.broadcastCooldown :
                DEFAULT_BROADCAST_COOLDOWN
-         for (const id of new Set(ids)) {
-            if (bufferMedia)
-               await sock.sendMedia(id, bufferMedia, printBody, FAKE_QUOTE, {
-                  sticker: isMimeWebP(mimetype),
-                  groupStatus: isGroupStatus,
-                  mentionAll: true,
-                  contextInfo: {
-                     isForwarded: true,
-                     forwardingScore: 999
-                  }
-               })
-            else
-               await sock.sendText(id, printBody, FAKE_QUOTE, {
-                  groupStatus: isGroupStatus,
-                  mentionAll: true,
-                  contextInfo: {
-                     isForwarded: true,
-                     forwardingScore: 999
-                  },
-                  externalAdReply: {
-                     title: botName,
-                     body: greeting(),
-                     thumbnail: await fetchAsBuffer('./media/Image/broadcast.jpg'),
-                     largeThumbnail: true
-                  }
-               }, {
-                  backgroundColor: randomHex()
-               })
-            await delay(broadcastCooldown)
+         const recipients = [...new Set(ids)]
+         // Fetch the thumbnail once, not once per recipient.
+         const thumbnail = bufferMedia ? null :
+            await fetchAsBuffer('./media/Image/broadcast.jpg').catch(() => null)
+         let sent = 0, failed = 0
+         for (let index = 0; index < recipients.length; index++) {
+            const id = recipients[index]
+            try {
+               if (bufferMedia)
+                  await sock.sendMedia(id, bufferMedia, printBody, FAKE_QUOTE, {
+                     sticker: isMimeWebP(mimetype),
+                     groupStatus: isGroupStatus,
+                     mentionAll: true,
+                     contextInfo: {
+                        isForwarded: true,
+                        forwardingScore: 999
+                     }
+                  })
+               else
+                  await sock.sendText(id, printBody, FAKE_QUOTE, {
+                     groupStatus: isGroupStatus,
+                     mentionAll: true,
+                     contextInfo: {
+                        isForwarded: true,
+                        forwardingScore: 999
+                     },
+                     externalAdReply: {
+                        title: botName,
+                        body: greeting(),
+                        thumbnail,
+                        largeThumbnail: true
+                     }
+                  }, {
+                     backgroundColor: randomHex()
+                  })
+               sent++
+            } catch (error) {
+               // One bad recipient must not stop the rest of the broadcast.
+               failed++
+               reportError('Plugin owner/broadcast recipient', error)
+            }
+            if (index < recipients.length - 1) await delay(broadcastCooldown)
          }
-         await m.reply(`✅ Successfully sent broadcast to ${new Set(ids).size} chats.`)
+         await m.reply(failed ?
+            `✅ Broadcast sent to ${sent} chats, failed for ${failed} chats.` :
+            `✅ Successfully sent broadcast to ${sent} chats.`)
       }
       catch (error) {
          reportError('Plugin owner/broadcast', error)
-         await m.reply('❌ ' + error.message)
+         await m.reply('❌ Broadcast gagal diproses. Coba lagi nanti.')
       }
    },
    owner: true

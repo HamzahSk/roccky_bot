@@ -86,7 +86,7 @@ export default {
       else if (option === 'open') {
          if (!isBotAdmin)
             return m.reply('❌ Bot is not an admin in that group.')
-         await sock.groupSettingUpdate(m.chat, 'not_announcement')
+         await sock.groupSettingUpdate(group.id, 'not_announcement')
          await m.reply('✅ Successfully open the grup.')
          await sock.sendText(group.id, '📣 Group opened by bot staff.', FAKE_QUOTE)
       }
@@ -102,12 +102,14 @@ export default {
          await sock.sendText(group.id, '📣 Bot unmuted in this group by bot staff.', FAKE_QUOTE)
       }
       else if (option?.endsWith('d')) {
-         const days = parseInt(option)
-         const isAlreadyRent = group.rentExpiry > 0
+         const days = Number(option.slice(0, -1))
+         if (!Number.isSafeInteger(days) || days < 1 || days > 3650)
+            return m.reply('❌ Rent duration must be a whole number of days between 1 and 3650, e.g. 30d.')
          const expiry = DAY * days
-         group.rentExpiry = isAlreadyRent ?
-            group.rentExpiry + expiry :
-            Date.now() + expiry
+         // Extend from now when the previous rent already expired, never
+         // from a moment in the past.
+         const base = group.rentExpiry > Date.now() ? group.rentExpiry : Date.now()
+         group.rentExpiry = base + expiry
          group._notifiedRent = false
          const expiredAt = formatTime(undefined, group.rentExpiry)
          await m.reply(`✅ Successfully add bot access for ${group.name} group and will expired at ${expiredAt}.`)

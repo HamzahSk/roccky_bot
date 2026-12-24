@@ -20,7 +20,7 @@ export default {
             command: stickerCommand,
             text: stickerText,
             args: stickerArgs
-         } = parseCommand(body)
+         } = parseCommand(body, setting)
          if (!stickerPrefix || !stickerCommand)
             return m.reply(`👉🏻 *Example*: ${isPrefix + command} ${isPrefix}menu`)
          setting.stickerCommand[base64Hash] = {

@@ -1,4 +1,5 @@
 import { isMimeImage, isMimeVideo, isMimeWebP } from '../../lib/functions/common.js'
+import { unlink } from 'node:fs/promises'
 import { persistToFile, resizeImage } from '../../lib/functions/utilities.js'
 
 import SightEngine from '../../lib/components/sight-engine.js'
@@ -20,24 +21,31 @@ export default {
          !apiUser ||
          !apiSecret
       ) return
+      const isImage = isMimeImage(m.msg.mimetype)
+      const isVideo = isMimeVideo(m.msg.mimetype) && m.msg.seconds < 60
+      if (!isImage && !isVideo) return
       let buffer = await m.download()
       if (!Buffer.isBuffer(buffer)) return
       if (isMimeWebP(m.msg.mimetype))
          buffer = await resizeImage(buffer)
       const filePath = await persistToFile(buffer)
-      let isPorn
-      if (isMimeImage(m.msg.mimetype))
-         isPorn = await SightEngine.detectImage(filePath)
-      else if (isMimeVideo(m.msg.mimetype) && m.msg.seconds < 60)
-         isPorn = await SightEngine.detectVideo(filePath)
-      if (isPorn) {
-         const participant = group.participants[m.sender]
-         await handleWarning(m, {
-            sock,
-            participant,
-            note: `3 warnings and you’ll be removed. No more nsfw content.`,
-            max: 3
-         })
+      try {
+         const isPorn = isImage ?
+            await SightEngine.detectImage(filePath) :
+            await SightEngine.detectVideo(filePath)
+         if (isPorn) {
+            await handleWarning(m, {
+               sock,
+               group,
+               participant: group.participants?.[m.sender],
+               kind: 'porn',
+               note: `3 warnings and you’ll be removed. No more nsfw content.`,
+               max: 3
+            })
+         }
+      } finally {
+         // The persisted copy of group media must not linger on disk.
+         await unlink(filePath).catch(() => {})
       }
    },
    group: true,

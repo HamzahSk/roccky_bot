@@ -89,11 +89,18 @@ export default {
             participants[userId] = {
                ...SCHEMA.Participant
             }
-         if (participants[userId].warningPoint < 5)
-            ++participants[userId].warningPoint
+         const member = participants[userId]
+         member.warnings = member.warnings && typeof member.warnings === 'object' ? member.warnings : {}
+         if (member.warningPoint < 5) {
+            ++member.warningPoint
+            member.warnings.manual = (Number(member.warnings.manual) || 0) + 1
+         }
          await m.reply(`✅ Added +1 warning point for @${userId.split('@')[0]}.`)
-         if (participants[userId].warningPoint >= 5) 
+         if (member.warningPoint >= 5) {
+            member.warningPoint = 0
+            member.warnings = {}
             await sock.groupParticipantsUpdate(m.chat, [userId], 'remove')
+         }
       }
       else if (command === '-warn') {
          if (!participants[userId])
@@ -103,6 +110,7 @@ export default {
          if (participants[userId].warningPoint < 1)
             return m.reply(`❌ @${userId.split('@')[0]} warning point already 0.`)
          --participants[userId].warningPoint
+         if (participants[userId].warnings?.manual > 0) --participants[userId].warnings.manual
          await m.reply(`✅ Reduced -1 warning point for @${userId.split('@')[0]}.`)
       }
       else {

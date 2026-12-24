@@ -9,7 +9,7 @@ import { basename, dirname, join, relative, resolve } from 'path'
 import { AVAILABLE_MODELS } from '../../lib/constants.js'
 import { createFileName, toArray, isMimeAudio, isMimeImage } from '../../lib/functions/common.js'
 import { persistToFile, resizeImage } from '../../lib/functions/utilities.js'
-import { ModuleCache } from '../../lib/plugins.js'
+import { CommandIndex, ModuleCache } from '../../lib/plugins.js'
 import { resetUserLimit } from '../../lib/user-progression.js'
 import { reportError } from '../../lib/runtime.js'
 
@@ -241,33 +241,26 @@ export default {
          const [cmd] = args
          if (!cmd)
             return m.reply(`👉🏻 *Example*: ${isPrefix + command} claim`)
-         const commands = new Set()
-         for (const modules of ModuleCache.values()) {
-            const moduleList = Array.isArray(modules) ? modules : [modules]
-            for (const module of moduleList) {
-               const cachedCommand = module.command
-               if (cachedCommand)
-                  for (const cmds of toArray(cachedCommand))
-                     commands.add(cmds)
-            }
-         }
-         if (!commands.has(cmd))
+         // Disable is per handler: any visible name or hidden alias
+         // disables the whole handler (listener checks all its names).
+         const handler = CommandIndex.get(cmd.toLowerCase())
+         if (!handler)
             return m.reply('❌ Command not found.')
-         if (setting.disabledCommand.includes(cmd))
+         const names = [...toArray(handler.command), ...toArray(handler.hidden)]
+         if (names.some(name => setting.disabledCommand.includes(name)))
             return m.reply('💭 Command already disabled.')
-         setting.disabledCommand.push(cmd)
+         setting.disabledCommand.push(cmd.toLowerCase())
          await m.reply(`✅ Successfully disabling *"${cmd}"*.`)
       }
       else if (command === 'enable') {
          const [cmd] = args
          if (!cmd)
             return m.reply(`👉🏻 *Example*: ${isPrefix + command} claim`)
-         if (!setting.disabledCommand.includes(cmd))
+         const handler = CommandIndex.get(cmd.toLowerCase())
+         const names = handler ? [...toArray(handler.command), ...toArray(handler.hidden)] : [cmd.toLowerCase()]
+         if (!names.some(name => setting.disabledCommand.includes(name)))
             return m.reply('💭 Command already enabled.')
-         setting.disabledCommand.forEach((data, index) => {
-            if (data === cmd)
-               setting.disabledCommand.splice(index, 1)
-         })
+         setting.disabledCommand = setting.disabledCommand.filter(name => !names.includes(name))
          await m.reply(`✅ Successfully enabling *"${cmd}"*.`)
       }
       else if (command === 'resetlimit') {

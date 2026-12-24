@@ -147,6 +147,22 @@ Object.assign(globalThis, {
    // Ignore user old message (sec)
    ignoreOldMessageTS: 30,
 
+   // Umur maksimum metadata grup sebelum di-refresh untuk cek admin (ms).
+   groupMetadataTtlMs: 300_000,
+
+   // Batas waktu satu handler plugin / tugas antrean pesan / hook
+   // lifecycle plugin (ms). Yang hang tidak memblokir chat/reconnect lain.
+   pluginTimeoutMs: 120_000,
+   messageTaskTimeoutMs: 180_000,
+   lifecycleTimeoutMs: 10_000,
+
+   // File lock instance tunggal (satu worker per sesi/database).
+   instanceLockFile: '.roccky.lock',
+
+   // Namespace key snapshot cloud; isi bila beberapa bot berbagi database
+   // cloud yang sama agar snapshot tidak tertukar.
+   snapshotNamespace: '',
+
    // RSS limit (mb)
    rssLimit: 1_024 * 1_024 * 768,
 

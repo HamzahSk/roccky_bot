@@ -167,8 +167,8 @@ test('pending cloud markers preserve newest local data until confirmed upload', 
    const directory = await temporary(t), file = join(directory, 'database.json')
    let uploads = [], fail = true
    const cloud = { configured: true, connected: false,
-      async read() { throw new Error('pending local snapshot must win') },
-      async write(key, content) { if (fail) throw new Error('offline'); uploads.push([key, decode(content)]) } }
+      async readMeta() { return null },
+      async write(key, content) { if (fail) throw new Error('offline'); uploads.push([key, decode(content)]); return true } }
    const local = LocalDatabase(file, { cloud })
    await local.write({ value: 1 })
    assert.equal(await readFile(`${file}.pending`, 'utf8'), 'pending\n')
@@ -180,7 +180,7 @@ test('pending cloud markers preserve newest local data until confirmed upload', 
    fail = false
    assert.equal(await local.sync(), true)
    assert.deepEqual(uploads, [['database', { value: 1 }]])
-   assert.deepEqual(await readdir(directory), ['database.json'])
+   assert.deepEqual((await readdir(directory)).sort(), ['database.json', 'database.json.rev'])
    await local.close()
 })
 

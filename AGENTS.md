@@ -36,7 +36,9 @@ lib/
   http.js / request.js      bounded HTTP transport (public-URL + redirect validation by default) / external API helpers
   ai-gateway.js             chatbot AI provider client (HTTPS, config aiGateway)
   config-validation.js      start-time ownerNumber validation (socket.js only)
-  runtime.js               safe error reporting and keyed task queue
+  runtime.js               safe error reporting, timeouts, and keyed task queue
+  instance-lock.js         single-instance lock for one session/database pair
+  file-guard.js            local file inputs confined to media/temp trees
   constants.js             schemas, protocol constants, menu metadata, media args
   directory-loader.js      helper discovery and optional development watchers
   media-process.js         bounded, timed external process runner
@@ -182,9 +184,23 @@ name for authorization. Add `owner: true` to privileged operations.
 Partners bypass costs. `lib/user-progression.js` owns daily allowances, local-date
 resets, claim cooldowns, EXP/level rewards, and main-group invite resolution.
 Commands in download/maker/explore/ai default to one limit when metadata is absent;
-explicit `limit: false`/`0` stays free. Passive events are not charged by the
+explicit `limit: false`/`0` stays free. Refund policy: the listener reserves
+limit/energy before a command handler runs and refunds both in full when the
+handler throws or times out (`pluginTimeoutMs`); a completed handler that
+replies "wrong format" still costs. Passive events are not charged by the
 listener; the chatbot and auto-download charge 1 limit themselves for
-non-partners (chatbot refunds on gateway failure). Premium allowances are four times regular
+non-partners (both refund on failure; auto-download detects the platform by
+hostname and charges only once a supported download starts). Disabling a
+command disables its whole handler, including hidden aliases. Group metadata
+used for admin permission refreshes after `groupMetadataTtlMs` and on
+reconnect; participant events in the first 15s after connect are delayed,
+not dropped. Dispose/shutdown steps are independent and time-bounded so
+reconnect and the persistence flush are always reached; one worker per
+session/database is enforced by `lib/instance-lock.js`. Snapshots carry
+monotonic revisions (`.rev` sidecar), cloud uploads compare-and-swap on
+revision, and corrupt snapshots are quarantined as `*.corrupt-<ts>` while
+the other copy is tried. Local file paths handed to helpers must stay inside
+`media/`/temp (realpath-checked in `lib/file-guard.js`). Premium allowances are four times regular
 allowances at the same level. Keep transfer balance mutations synchronous and
 mark writes before awaiting replies. Preserve the partner `+limit`/`-limit` aliases
 and use owner gates for `setlimit`/`addlimit`/`dellimit`. Optional `onConnect(sock)`

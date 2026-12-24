@@ -12,14 +12,13 @@ const getPingEmojis = (ms) => {
    return '🐌'
 }
 
-export default {
-   command: ['disk', 'ping', 'ram', 'run', 'server', 'statistic'],
-   category: 'other',
-   async run (m, {
+// Host details (OS/CPU/RAM/disk/settings) are owner-only; ping/runtime
+// stay public. Two handlers in one file keep every command name.
+const run = async (m, {
       sock,
       setting,
       command
-   }) {
+   }) => {
       if (command === 'disk') {
          const diskUsage = await getDiskStats()
          await m.reply('🗂️ *Disk Used*: ' + formatSize(diskUsage.used) + ' / ' + formatSize(diskUsage.total))
@@ -125,5 +124,18 @@ export default {
             }
          })
       }
-   }
 }
+
+export default [
+   {
+      command: ['disk', 'ram', 'server', 'statistic'],
+      category: 'other',
+      owner: true,
+      run
+   },
+   {
+      command: ['ping', 'run'],
+      category: 'other',
+      run
+   }
+]

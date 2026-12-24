@@ -16,7 +16,14 @@ the listener. Shutdown flushes persistence before exiting.
 `event.js` owns Baileys subscriptions and bounded queues, `serialize.js` normalizes
 incoming and quoted messages, `listener.js` applies permissions and dispatches
 plugins, and `socket-client.js` supplies send/media helpers. MongoDB and PostgreSQL
-remain optional backends behind local atomic snapshots and pending-upload markers.
+remain optional backends behind local atomic snapshots (fsync + unique temp
+names) and pending-upload markers. Snapshots carry monotonic revisions,
+cloud uploads compare-and-swap on revision, corrupt snapshots are
+quarantined while the other copy is tried, and a single-instance lock
+refuses a second worker on the same session/database. Dispose/shutdown
+steps are independent and time-bounded, group metadata refreshes on a TTL
+and after reconnect, and early participant events are delayed rather than
+dropped.
 The worker refuses to start (exit 78, so the supervisor does not restart it
 in a loop) when `ownerNumber` is empty, still the `config.js.example`
 placeholder, or not a valid international number; importing the config for
@@ -135,6 +142,11 @@ failed-reload recovery, command/event permissions, persistence on handler errors
 local database defaults and binary-message round trips, event deduplication and
 append storage, interactive reply parsing, quoted sender identity, listener dispatch,
 offline launcher/worker startup and shutdown, and local image/sticker/audio/probe processing.
+As of the Tahap 2 correctness/resilience pass the suite is 159 tests,
+including dispose/reconnect, queue close/timeout, metadata TTL, auto-download
+refund, passive moderation, path guard, atomic write, snapshot
+quarantine/revision conflict, and instance-lock coverage
+(`test/resilience.test.js`).
 
 The earlier migration was validated with Node 22.12.0 (the minimum), Node
 22.23.5, and Bun 1.4.4. The memory/latency audit uses Node 22.23.5 and Bun 1.4.4;

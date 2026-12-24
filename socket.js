@@ -18,10 +18,11 @@ import { startMaintenance } from './lib/components/maintenance.js'
 import { registerAllEvents } from './lib/event.js'
 import { stopQuizzes } from './lib/components/quiz-factory.js'
 import { ConnectionManager } from './lib/connection-manager.js'
-import { reportError } from './lib/runtime.js'
+import { positiveInt, reportError, withTimeout } from './lib/runtime.js'
+import { acquireInstanceLock } from './lib/instance-lock.js'
 import { assertValidOwnerNumber } from './lib/config-validation.js'
 
-let db, store, listener, reminder, manager, stopMaintenance, shuttingDown
+let db, store, listener, reminder, manager, stopMaintenance, shuttingDown, instanceLock
 let credentialWrites = Promise.resolve()
 const groupCache = new NodeCache({ stdTTL: 300, checkperiod: 120, useClones: false, maxKeys: 2000 })
 const processedMessages = new NodeCache({ stdTTL: 30, checkperiod: 15, useClones: false, maxKeys: 10000 })
@@ -31,14 +32,23 @@ const shutdown = code => shuttingDown ||= (async () => {
    // An unresponsive external operation must not prevent process termination.
    const deadline = setTimeout(() => process.exit(code), 12000)
    deadline.unref?.()
-   stopMaintenance?.(); closeWatchers(); closeUtilityWatchers(); reminder?.stop()
-   try {
-      await manager?.stop()
-      await credentialWrites
-      const results = await Promise.allSettled([db?.close(), store?.close()])
-      for (const result of results) if (result.status === 'rejected') reportError('Shutdown persistence', result.reason)
-      await closeCloudDB()
-   } catch (error) { reportError('Shutdown', error) }
+   // Every step is independent and time-bounded: a hung socket drain must
+   // never skip the persistence flush, and flush must not wait behind it.
+   const step = async (scope, work, timeoutMs) => {
+      try { await withTimeout(work, timeoutMs, scope) }
+      catch (error) { reportError(scope, error) }
+   }
+   for (const stop of [() => stopMaintenance?.(), closeWatchers, closeUtilityWatchers, () => reminder?.stop()])
+      try { stop() } catch (error) { reportError('Shutdown service stop', error) }
+   await step('Shutdown socket', () => manager?.stop(), 3500)
+   await step('Shutdown credentials', () => credentialWrites, 1500)
+   const results = await Promise.allSettled([
+      withTimeout(() => db?.close(), 4500, 'Shutdown database'),
+      withTimeout(() => store?.close(), 4500, 'Shutdown store')
+   ])
+   for (const result of results) if (result.status === 'rejected') reportError('Shutdown persistence', result.reason)
+   await step('Shutdown cloud database', () => closeCloudDB(), 1000)
+   await step('Shutdown instance lock', () => instanceLock?.release(), 500)
    for (const cache of [groupCache, processedMessages, msgRetryCounterCache]) cache.close()
    process.exit(code)
 })()
@@ -51,6 +61,8 @@ try {
    // masih salinan config.js.example). Import config sendiri tidak throw,
    // jadi check/test offline tetap jalan.
    assertValidOwnerNumber()
+   // One worker per session/database: refuse to start beside a live twin.
+   instanceLock = await acquireInstanceLock(join(process.cwd(), global.instanceLockFile || '.roccky.lock'))
    await loadFunc(); await loadScrap()
    const url = process.env.ROCCKY_DATABASE_URL ?? global.databaseUrl
    if (url) await connectCloudDB(url)
@@ -90,13 +102,20 @@ try {
          sock.ev.on('creds.update', save)
          const disposeEvents = registerAllEvents(sock, { db, store, listener, sholatReminder: reminder, groupCache, processedMessages, connectionManager: manager })
          cleanup.set(sock, async () => {
-            sock.ev.off('creds.update', save)
-            reminder.stop(); stopQuizzes()
-            await pluginLifecycle('onDisconnect', sock)
+            // Independent steps: a failure/hang in one must not skip the
+            // rest (transport end, queue drain, cache flush).
+            const step = async (scope, work, timeoutMs = 5000) => {
+               try { await withTimeout(work, timeoutMs, scope) }
+               catch (error) { reportError(scope, error) }
+            }
+            await step('Dispose credentials listener', () => sock.ev.off('creds.update', save))
+            await step('Dispose reminder', () => reminder.stop())
+            await step('Dispose quizzes', () => stopQuizzes())
+            await step('Dispose plugin lifecycle', () => pluginLifecycle('onDisconnect', sock), positiveInt(global.lifecycleTimeoutMs, 10000, 60000) + 1000)
             // End the transport to settle pending sends, then drain command work.
-            sock.end(new Error('Socket disposed'))
-            await disposeEvents()
-            await listener.unbind()
+            await step('Dispose transport', () => sock.end(new Error('Socket disposed')))
+            await step('Dispose events', () => disposeEvents())
+            await step('Dispose listener', () => listener.unbind())
             groupCache.flushAll()
          })
          return sock
@@ -106,4 +125,4 @@ try {
    })
    await manager.start()
    stopMaintenance = startMaintenance({ db, store, temporaryFolderPath, requestRestart: () => shutdown(75) })
-} catch (error) { reportError('Worker startup', error); await shutdown(error?.code === 'ERR_INVALID_OWNER_NUMBER' ? 78 : 1) }
+} catch (error) { reportError('Worker startup', error); await shutdown(['ERR_INVALID_OWNER_NUMBER', 'ERR_INSTANCE_LOCKED'].includes(error?.code) ? 78 : 1) }
