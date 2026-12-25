@@ -15,6 +15,7 @@ import {
    setBusuuSession, getBusuuSession, clearBusuuSession,
    busuuSessionStatus, BusuuSessionError
 } from '../../lib/busuu-session.js'
+import { unlink } from 'node:fs/promises'
 import { reportError } from '../../lib/runtime.js'
 import { fetchBuffer } from '../../lib/http.js'
 
@@ -48,12 +49,22 @@ export const createBusuuPlugin = (deps = {}) => {
    const api = {
       busuuMe, busuuUserUuid, busuuCourses, busuuProgress, busuuNextLesson,
       busuuSubmitExercise, busuuSubmitFinished, busuuSessionId,
-      fetchMedia: async url => (await fetchBuffer(url, { maxBytes: 16 * 1024 * 1024, timeoutMs: 30000 })).buffer,
+      fetchMedia: async url => {
+         const { buffer, headers } = await fetchBuffer(url, { maxBytes: 16 * 1024 * 1024, timeoutMs: 60000 })
+         const declared = Number(headers?.get?.('content-length'))
+         if (declared > 0 && declared !== buffer.length)
+            throw new Error(`Download media tidak utuh: ${buffer.length}/${declared} byte`)
+         return buffer
+      },
       ...deps
    }
 
-   const run = async (m, { sock, db, user, isPrefix, text }) => {
-      const prefix = isPrefix || '.'
+   const run = async (m, { sock, db, user, isPrefix, text, setting, Func }) => {
+      // m.prefix untuk pesan non-command adalah huruf pertama body (lihat
+      // parseCommand), jadi hanya pakai isPrefix bila memang prefix bot.
+      const knownPrefixes = Array.isArray(setting?.prefixes) && setting.prefixes.length
+         ? setting.prefixes : ['.']
+      const prefix = knownPrefixes.includes(isPrefix) ? isPrefix : knownPrefixes[0]
       const input = String(text ?? '').trim()
       const isGroupChat = Boolean(m.isGroup) || String(m.chat || '').endsWith('@g.us')
       const requestWrite = () => { if (typeof db?.requestWrite === 'function') db.requestWrite() }
@@ -116,11 +127,49 @@ export const createBusuuPlugin = (deps = {}) => {
          return false
       }
 
-      const sendButtons = async (view, buttons) => {
+      // header opsional: { type: 'video'|'image', buffer, mimetype,
+      // jpegThumbnail?, seconds? } — media visual menyatu dengan soal +
+      // tombol dalam satu pesan interaktif.
+      const sendButtons = async (view, buttons, header = null) => {
          if (typeof sock?.sendButton === 'function' && buttons.length) {
             try {
-               return await sock.sendButton(m.chat, { text: view, buttons, fallbackText: view, quoted: m })
-            } catch { /* jatuh ke teks biasa */ }
+               return await sock.sendButton(m.chat, {
+                  text: view, buttons, fallbackText: view, quoted: m,
+                  ...(header ? {
+                     [header.type]: header.buffer,
+                     mimetype: header.mimetype,
+                     jpegThumbnail: header.jpegThumbnail,
+                     seconds: header.seconds,
+                     // fallback teks helper tidak boleh menelan kegagalan
+                     // header media; tangani sendiri di bawah.
+                     fallback: false
+                  } : {})
+               })
+            } catch (error) {
+               if (!header) { /* jatuh ke teks biasa */ }
+               else {
+                  reportError('busuu-media-header', error)
+                  // Media sebagai caption soal + tombol terpisah: soal tidak hilang.
+                  try {
+                     await sock.sendMedia(m.chat, header.buffer, view, m, {
+                        type: header.type,
+                        mimetype: header.mimetype,
+                        fileName: header.type === 'video' ? 'busuu-video.mp4' : 'busuu-image.jpg'
+                     })
+                     return sendButtons('👆 Soal di atas — ketuk tombol atau ketik jawabanmu di chat ini.', buttons)
+                  } catch (mediaError) {
+                     reportError('busuu-media-fallback', mediaError)
+                  }
+               }
+            }
+         } else if (header && typeof sock?.sendMedia === 'function') {
+            try {
+               return await sock.sendMedia(m.chat, header.buffer, view, m, {
+                  type: header.type,
+                  mimetype: header.mimetype,
+                  fileName: header.type === 'video' ? 'busuu-video.mp4' : 'busuu-image.jpg'
+               })
+            } catch (error) { reportError('busuu-media-fallback', error) }
          }
          return m.reply(view)
       }
@@ -141,22 +190,117 @@ export const createBusuuPlugin = (deps = {}) => {
       const flatExercises = state => state.lesson.activities.flatMap(activity =>
          activity.exercises.map(exercise => ({ activity, exercise })))
 
-      // Audio soal -> voice note, video -> pesan video, gambar -> pesan
-      // gambar. Kegagalan media tidak menggagalkan soal teksnya.
-      const sendExerciseMedia = async exercise => {
+      // Validasi container MP4 sebelum media dikirim: ftyp + moov + mdat,
+      // box tidak terpotong, codec H.264/AAC. Buffer bukan MP4 utuh
+      // (redirect/HTML/download terpotong) tidak boleh terkirim sebagai
+      // video rusak yang ditolak WhatsApp.
+      const mp4Info = buffer => {
+         if (!Buffer.isBuffer(buffer) || buffer.length < 16) return null
+         const boxes = []
+         for (let offset = 0; offset + 8 <= buffer.length;) {
+            const size = buffer.readUInt32BE(offset)
+            const type = buffer.toString('ascii', offset + 4, offset + 8)
+            if (!/^[a-zA-Z0-9 ]{4}$/.test(type) || size < 8 || offset + size > buffer.length) return null
+            boxes.push(type)
+            offset += size
+            if (buffer.length - offset < 8) break
+         }
+         if (boxes[0] !== 'ftyp' || !boxes.includes('moov') || !boxes.includes('mdat')) return null
+         return {
+            boxes,
+            moovBeforeMdat: boxes.indexOf('moov') < boxes.indexOf('mdat'),
+            h264: buffer.includes('avc1'),
+            aac: buffer.includes('mp4a')
+         }
+      }
+      const imageMimetype = buffer => {
+         if (!Buffer.isBuffer(buffer) || buffer.length < 12) return null
+         if (buffer[0] === 0xff && buffer[1] === 0xd8) return 'image/jpeg'
+         if (buffer.toString('ascii', 1, 4) === 'PNG') return 'image/png'
+         if (buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP') return 'image/webp'
+         if (buffer.toString('ascii', 0, 3) === 'GIF') return 'image/gif'
+         return null
+      }
+
+      // Normalisasi video Busuu sebelum kirim. File sumber terprobe sehat
+      // (avc1/mp4a, moov di depan), tapi WhatsApp tetap menolak sebagian
+      // file aslinya ("something is wrong with the video file"), jadi
+      // transcode ke H.264/AAC yuv420p faststart maks 720p bila ffmpeg ada,
+      // sekalian ambil thumbnail + durasi. Tanpa ffmpeg: kirim asli hanya
+      // bila container utuh + H.264 + moov di depan; selain itu lewati
+      // video dengan catatan, jangan kirim file yang tidak bisa diputar.
+      const normalizeVideo = async buffer => {
+         const info = mp4Info(buffer)
+         if (!info) throw new Error('Buffer video Busuu bukan MP4 utuh')
+         if (!Func?.persistToFile || !Func?.ffmpeg || !Func?.fetchAsBuffer) {
+            if (info.h264 && info.moovBeforeMdat) return { buffer }
+            throw new Error('Video Busuu tidak kompatibel dan ffmpeg tidak tersedia')
+         }
+         let input = null, output = null, thumb = null
+         try {
+            input = await Func.persistToFile(buffer)
+            output = await Func.ffmpeg(input, [], [
+               '-vf', "scale='min(720,iw)':-2,format=yuv420p",
+               '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '26',
+               '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart'
+            ], 'mp4')
+            const normalized = await Func.fetchAsBuffer(output)
+            if (!mp4Info(normalized)) throw new Error('Hasil transcode video tidak valid')
+            const meta = {}
+            if (Func.probeMedia) {
+               const probe = await Func.probeMedia(output).catch(() => null)
+               const seconds = Math.round(Number(probe?.format?.duration) || 0)
+               if (seconds > 0) meta.seconds = seconds
+            }
+            thumb = await Func.ffmpeg(output, [], ['-frames:v', '1', '-vf', 'scale=320:-2', '-q:v', '5'], 'jpg')
+               .catch(() => null)
+            if (thumb) meta.jpegThumbnail = await Func.fetchAsBuffer(thumb).catch(() => undefined)
+            return { buffer: normalized, ...meta }
+         } catch (error) {
+            reportError('busuu-video-transcode', error)
+            if (info.h264 && info.moovBeforeMdat) return { buffer }
+            throw error
+         } finally {
+            for (const file of [input, output, thumb]) if (file) await unlink(file).catch(() => {})
+         }
+      }
+
+      // Audio soal -> voice note terpisah. Video/gambar -> header pesan
+      // interaktif soal (satu pesan beserta tombol). Kegagalan media tidak
+      // menggagalkan soal teksnya.
+      const prepareExerciseMedia = async exercise => {
+         let header = null
+         let note = ''
          for (const media of exercise.media ?? []) {
             try {
                const buffer = await api.fetchMedia(media.url)
-               if (media.type === 'audio')
+               if (media.type === 'audio') {
                   await sock.sendMedia(m.chat, buffer, '', m, { ptt: true })
-               else if (media.type === 'video')
-                  await sock.sendMedia(m.chat, buffer, '🎬 Perhatikan videonya:', m, { type: 'video', mimetype: 'video/mp4' })
-               else if (media.type === 'image')
-                  await sock.sendMedia(m.chat, buffer, '', m, { type: 'image' })
+               } else if (media.type === 'video' && !header) {
+                  const normalized = await normalizeVideo(buffer)
+                  header = { type: 'video', mimetype: 'video/mp4', ...normalized }
+               } else if (media.type === 'image' && !header) {
+                  const mimetype = imageMimetype(buffer)
+                  if (!mimetype) throw new Error('Buffer gambar Busuu tidak dikenali')
+                  header = { type: 'image', buffer, mimetype }
+               } else if (media.type === 'video' || media.type === 'image') {
+                  // Media visual tambahan di luar header utama.
+                  const visual = media.type === 'video' ? (await normalizeVideo(buffer)).buffer : buffer
+                  if (media.type === 'image' && !imageMimetype(buffer))
+                     throw new Error('Buffer gambar Busuu tidak dikenali')
+                  await sock.sendMedia(m.chat, visual, '', m, {
+                     type: media.type,
+                     mimetype: media.type === 'video' ? 'video/mp4' : imageMimetype(buffer),
+                     fileName: media.type === 'video' ? 'busuu-video.mp4' : 'busuu-image.jpg'
+                  })
+               }
             } catch (error) {
                reportError('busuu-media', error)
+               if (media.type === 'video')
+                  note = '\n⚠️ Video soal tidak bisa dimuat dengan format yang bisa diputar WhatsApp, jadi dilewati. Soal tetap bisa dikerjakan.'
             }
          }
+         return { header, note }
       }
 
       const sendExercise = async state => {
@@ -174,30 +318,30 @@ export const createBusuuPlugin = (deps = {}) => {
          const shownIndex = items.slice(0, state.index + 1)
             .filter(item => item.exercise.kind !== 'unsupported').length
          const heading = `📚 *${state.lesson.objectiveTitle || 'Lesson Busuu'}* (${shownIndex}/${supported.length})`
-         await sendExerciseMedia(exercise)
+         const { header, note } = await prepareExerciseMedia(exercise)
          if (exercise.kind === 'info') {
-            const view = `${heading}\n\n${exercise.prompt}\n\nKetuk Lanjut kalau sudah dibaca.`
+            const view = `${heading}\n\n${exercise.prompt}${note}\n\nKetuk Lanjut kalau sudah dibaca.`
             return sendButtons(view, [
                { type: 'reply', displayText: '▶️ Lanjut', id: `${prefix}busuu jawab lanjut` },
                { type: 'reply', displayText: '🛑 Batal', id: `${prefix}busuu batal` }
-            ])
+            ], header)
          }
          if (exercise.kind === 'choice') {
             const lines = exercise.options.map((option, i) => `${i + 1}. ${option.text}`)
-            const view = `${heading}\n\n${exercise.prompt}\n\n${lines.join('\n')}\n\nKetuk tombol atau ketik nomor/jawabannya.`
+            const view = `${heading}\n\n${exercise.prompt}${note}\n\n${lines.join('\n')}\n\nKetuk tombol atau ketik nomor/jawabannya.`
             const buttons = exercise.options.slice(0, 9).map((option, i) => ({
                type: 'reply',
                displayText: truncate(`${i + 1}. ${option.text}`, 24),
                id: `${prefix}busuu jawab ${i + 1}`
             }))
             buttons.push({ type: 'reply', displayText: '🛑 Batal', id: `${prefix}busuu batal` })
-            return sendButtons(view, buttons)
+            return sendButtons(view, buttons, header)
          }
          // typing
-         const view = `${heading}\n\n${exercise.prompt}${exercise.hint ? `\n💡 ${exercise.hint}` : ''}\n\nKetik jawabanmu di chat ini.`
+         const view = `${heading}\n\n${exercise.prompt}${note}${exercise.hint ? `\n💡 ${exercise.hint}` : ''}\n\nKetik jawabanmu di chat ini.`
          return sendButtons(view, [
             { type: 'reply', displayText: '🛑 Batal', id: `${prefix}busuu batal` }
-         ])
+         ], header)
       }
 
       const finishLesson = async state => {
@@ -491,8 +635,13 @@ export const createBusuuPlugin = (deps = {}) => {
          const state = user?.busuuLearn
          if (!state || state.chatJid !== m.chat || !state.expiresAt || state.expiresAt < Date.now()) return
          const body = String(ctx.body ?? m.body ?? m.text ?? '').trim()
-         if (!body || body.startsWith(ctx.isPrefix || '.')) return
-         return run(m, { ...ctx, text: `jawab ${body}` })
+         // JANGAN cek body.startsWith(ctx.isPrefix): untuk pesan non-command
+         // m.prefix adalah huruf pertama body itu sendiri (parseCommand),
+         // sehingga cek itu selalu benar dan jawaban ketik selalu dibuang.
+         const prefixes = Array.isArray(ctx.setting?.prefixes) && ctx.setting.prefixes.length
+            ? ctx.setting.prefixes : ['.']
+         if (!body || m.isHasPrefix || prefixes.some(prefix => body.startsWith(prefix))) return
+         return run(m, { ...ctx, isPrefix: prefixes[0], text: `jawab ${body}` })
       }
    }
 

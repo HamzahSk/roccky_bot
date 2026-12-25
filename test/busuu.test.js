@@ -14,6 +14,21 @@ const json = (body, status = 200) => new Response(
    { status, headers: { 'content-type': 'application/json' } }
 )
 
+// MP4 minimal valid: ftyp + moov (codec) + mdat, ukuran box konsisten.
+const mp4Buffer = (codec = 'avc1') => {
+   const box = (type, payload) => {
+      const header = Buffer.alloc(8)
+      header.writeUInt32BE(8 + payload.length)
+      header.write(type, 4, 'ascii')
+      return Buffer.concat([header, payload])
+   }
+   return Buffer.concat([
+      box('ftyp', Buffer.from('M4V \x00\x00\x00\x00M4V mp42')),
+      box('moov', Buffer.from(`....${codec}....mp4a....`)),
+      box('mdat', Buffer.alloc(64, 1))
+   ])
+}
+
 test('sesi Busuu terenkripsi, terikat sender, cookie koma diterima', () => {
    const secret = 's'.repeat(40)
    const user = {}
@@ -261,7 +276,7 @@ test('susun kata menampilkan token teracak, pilihan dari distractors, media enti
    assert.equal(incomplete.kind, 'unsupported')
 })
 
-test('learn: penomoran tanpa lompat, audio jadi VN, video terkirim, media gagal tidak menggagalkan soal', async () => {
+test('learn: penomoran tanpa lompat, audio jadi VN, video header tombol, media gagal tidak menggagalkan soal', async () => {
    globalThis.sessionSecret = 's'.repeat(40)
    const lesson = {
       language: 'en', courseId: 'course_pack_en_complete', level: 'a2',
@@ -287,19 +302,21 @@ test('learn: penomoran tanpa lompat, audio jadi VN, video terkirim, media gagal 
       busuuSessionId: () => 'session-uuid',
       fetchMedia: async url => {
          if (url.endsWith('.jpg')) throw new Error('media down')
+         if (url.endsWith('.mp4')) return mp4Buffer()
          return Buffer.from('media')
       }
    })
    const user = {}
    const replies = []
    const sentMedia = []
+   const buttonPayloads = []
    const makeMessage = () => ({
       chat: '6281@s.whatsapp.net', sender: '6281@s.whatsapp.net', isGroup: false,
       reply: async text => { replies.push(text) },
       react: async () => {}
    })
    const sock = {
-      sendButton: async (chat, payload) => { replies.push(payload.text) },
+      sendButton: async (chat, payload) => { buttonPayloads.push(payload); replies.push(payload.text) },
       sendMedia: async (chat, buffer, caption, quoted, content) => { sentMedia.push(content) }
    }
    const ctx = text => ({ sock, db: { requestWrite() {} }, user, isPrefix: '.', text })
@@ -309,13 +326,208 @@ test('learn: penomoran tanpa lompat, audio jadi VN, video terkirim, media gagal 
    assert.ok(replies.some(text => text.includes('(1/3)')))
    assert.deepEqual(sentMedia, [{ ptt: true }])
    await plugin.commandHandler.run(makeMessage(), ctx('jawab lanjut'))
-   // unsupported dilewati: nomor berikutnya 2/3, bukan 3/4; video terkirim,
-   // gambar gagal tapi soal tetap tampil.
+   // unsupported dilewati: nomor berikutnya 2/3, bukan 3/4; video menyatu
+   // sebagai header pesan tombol (bukan pesan terpisah), gambar gagal tapi
+   // soal tetap tampil.
    assert.ok(replies.some(text => text.includes('(2/3)')))
-   assert.ok(sentMedia.some(content => content.type === 'video'))
+   assert.ok(!sentMedia.some(content => content.type === 'video'))
+   const videoHeader = buttonPayloads.find(payload => payload.video)
+   assert.ok(videoHeader)
+   assert.equal(videoHeader.mimetype, 'video/mp4')
+   assert.ok(videoHeader.buttons.some(button => button.id === '.busuu jawab lanjut'))
    await plugin.commandHandler.run(makeMessage(), ctx('jawab lanjut'))
    assert.ok(replies.some(text => text.includes('(3/3)')))
    await plugin.passiveHandler.run(makeMessage(), { ...ctx(''), body: 'Mix the' })
    assert.ok(replies.some(text => text.includes('Lesson selesai')))
    assert.ok(replies.some(text => text.includes('dilewati 1')))
+})
+
+test('jawaban ketik di grup direspons: prefix pesan non-command bukan huruf pertama body', async () => {
+   globalThis.sessionSecret = 's'.repeat(40)
+   const submitted = []
+   const lesson = {
+      language: 'en', courseId: 'course_pack_en_complete', level: 'a2',
+      packLevelId: 'level_a2', objectiveId: 'objective_1', objectiveTitle: 'Baking a cake',
+      unitId: 'unit_1', unitType: 'grammar', points: 5, exerciseCount: 3,
+      activities: [{
+         id: 'activity_1', type: 'mixed',
+         exercises: [
+            { id: 'ex_1', type: 'singleEntity', kind: 'info', prompt: 'Grate some cheese.' },
+            {
+               id: 'ex_2', type: 'fill-gap-typing', kind: 'typing',
+               prompt: "Lengkapi kalimat berikut:\nLet's ________________ these onions.",
+               correctText: 'grate'
+            },
+            {
+               id: 'ex_3', type: 'fill-gap-typing', kind: 'typing',
+               prompt: 'Lengkapi kalimat berikut:\nShe ____ the cheese.',
+               correctText: 'grates'
+            }
+         ]
+      }]
+   }
+   const plugin = createBusuuPlugin({
+      busuuMe: async () => ({ uid: 1, interfaceLanguage: 'id', learningDefault: 'en' }),
+      busuuUserUuid: async () => 'uuid-36',
+      busuuNextLesson: async () => lesson,
+      busuuSubmitExercise: async (cookie, payload) => { submitted.push(payload); return { submitted: true } },
+      busuuSubmitFinished: async () => ({ submitted: true }),
+      busuuProgress: async () => ({ completed: 1, entries: 2, completedLessons: null }),
+      busuuSessionId: () => 'session-uuid'
+   })
+   const user = {}
+   const replies = []
+   const buttonPayloads = []
+   const groupChat = '120363000000000000@g.us'
+   const makeMessage = () => ({
+      chat: groupChat, sender: '6281@s.whatsapp.net', isGroup: true, isHasPrefix: false,
+      reply: async text => { replies.push(text) },
+      react: async () => {}
+   })
+   const sock = { sendButton: async (chat, payload) => { buttonPayloads.push(payload); replies.push(payload.text) } }
+   const setting = { prefixes: ['.', '/', '!', '#', '🌱'] }
+   const ctx = text => ({ sock, db: { requestWrite() {} }, user, isPrefix: '.', setting, text })
+
+   // Login tetap di chat pribadi, learn di grup seperti screenshot.
+   await plugin.commandHandler.run(
+      { ...makeMessage(), chat: '6281@s.whatsapp.net', isGroup: false }, ctx('login a=1; b=2'))
+   await plugin.commandHandler.run(makeMessage(), ctx('learn'))
+   await plugin.commandHandler.run(makeMessage(), ctx('jawab lanjut'))
+   assert.ok(replies.some(text => text.includes("Let's ________________ these onions")))
+
+   // Persis kondisi live: parseCommand memberi m.prefix = 'G' (huruf pertama
+   // body) untuk pesan non-command "Grate on". Handler pasif tidak boleh
+   // membuangnya; jawaban salah tetap dinilai + disubmit + lanjut.
+   await plugin.passiveHandler.run(makeMessage(), { ...ctx(''), isPrefix: 'G', body: 'Grate on' })
+   assert.equal(submitted.at(-1).passed, false)
+   assert.equal(submitted.at(-1).inputText, 'Grate on')
+   assert.ok(replies.some(text => text.includes('Kurang tepat')))
+   assert.ok(replies.some(text => text.includes('She ____ the cheese')))
+   // Tombol soal berikutnya memakai prefix bot yang benar, bukan 'G'.
+   assert.ok(buttonPayloads.at(-1).buttons.every(button => button.id.startsWith('.busuu')))
+
+   await plugin.passiveHandler.run(makeMessage(), { ...ctx(''), isPrefix: 'G', body: 'Grates' })
+   assert.equal(submitted.at(-1).passed, true)
+   assert.ok(replies.some(text => text.includes('✅ Benar!')))
+   assert.ok(replies.some(text => text.includes('Lesson selesai')))
+})
+
+test('video tidak valid/HEVC tanpa ffmpeg dilewati dengan catatan, soal tetap tampil', async () => {
+   globalThis.sessionSecret = 's'.repeat(40)
+   const makePlugin = fetchMedia => createBusuuPlugin({
+      busuuMe: async () => ({ uid: 1, interfaceLanguage: 'id', learningDefault: 'en' }),
+      busuuUserUuid: async () => 'uuid-36',
+      busuuNextLesson: async () => ({
+         language: 'en', courseId: 'course_pack_en_complete', level: 'a2',
+         packLevelId: 'level_a2', objectiveId: 'objective_1', objectiveTitle: 'Baking a cake',
+         unitId: 'unit_1', unitType: 'grammar', points: 5, exerciseCount: 1,
+         activities: [{
+            id: 'activity_1', type: 'mixed',
+            exercises: [{
+               id: 'ex_1', type: 'comprehension_video', kind: 'info', prompt: 'Episode 7',
+               media: [{ type: 'video', url: 'https://cdn.busuu.com/episode.mp4' }]
+            }]
+         }]
+      }),
+      busuuSubmitExercise: async () => ({ submitted: true }),
+      busuuSubmitFinished: async () => ({ submitted: true }),
+      busuuProgress: async () => ({ completed: 1, entries: 2, completedLessons: null }),
+      busuuSessionId: () => 'session-uuid',
+      fetchMedia
+   })
+   const runLearn = async plugin => {
+      const user = {}
+      const replies = []
+      const buttonPayloads = []
+      const sentMedia = []
+      const makeMessage = () => ({
+         chat: '6281@s.whatsapp.net', sender: '6281@s.whatsapp.net', isGroup: false,
+         reply: async text => { replies.push(text) },
+         react: async () => {}
+      })
+      const sock = {
+         sendButton: async (chat, payload) => { buttonPayloads.push(payload); replies.push(payload.text) },
+         sendMedia: async (chat, buffer, caption, quoted, content) => { sentMedia.push(content) }
+      }
+      const ctx = text => ({ sock, db: { requestWrite() {} }, user, isPrefix: '.', text })
+      await plugin.commandHandler.run(makeMessage(), ctx('login a=1; b=2'))
+      await plugin.commandHandler.run(makeMessage(), ctx('learn'))
+      return { replies, buttonPayloads, sentMedia }
+   }
+
+   // Buffer terpotong/bukan MP4: tidak dikirim sebagai video rusak.
+   const truncated = await runLearn(makePlugin(async () => mp4Buffer().subarray(0, 40)))
+   assert.ok(!truncated.buttonPayloads.some(payload => payload.video))
+   assert.ok(!truncated.sentMedia.some(content => content.type === 'video'))
+   assert.ok(truncated.replies.some(text => text.includes('Video soal tidak bisa dimuat')))
+   assert.ok(truncated.replies.some(text => text.includes('Episode 7')))
+
+   // HEVC tanpa ffmpeg di ctx: dilewati jujur, bukan dikirim mentah.
+   const hevc = await runLearn(makePlugin(async () => mp4Buffer('hev1')))
+   assert.ok(!hevc.buttonPayloads.some(payload => payload.video))
+   assert.ok(hevc.replies.some(text => text.includes('Video soal tidak bisa dimuat')))
+})
+
+test('video HEVC ditranscode ffmpeg jadi header H.264 + thumbnail + durasi', async () => {
+   globalThis.sessionSecret = 's'.repeat(40)
+   const normalized = mp4Buffer('avc1')
+   const ffmpegCalls = []
+   const plugin = createBusuuPlugin({
+      busuuMe: async () => ({ uid: 1, interfaceLanguage: 'id', learningDefault: 'en' }),
+      busuuUserUuid: async () => 'uuid-36',
+      busuuNextLesson: async () => ({
+         language: 'en', courseId: 'course_pack_en_complete', level: 'a2',
+         packLevelId: 'level_a2', objectiveId: 'objective_1', objectiveTitle: 'Baking a cake',
+         unitId: 'unit_1', unitType: 'grammar', points: 5, exerciseCount: 1,
+         activities: [{
+            id: 'activity_1', type: 'mixed',
+            exercises: [{
+               id: 'ex_1', type: 'comprehension_video', kind: 'info', prompt: 'Episode 7',
+               media: [
+                  { type: 'audio', url: 'https://cdn.busuu.com/a.mp3' },
+                  { type: 'video', url: 'https://cdn.busuu.com/episode.mp4' }
+               ]
+            }]
+         }]
+      }),
+      busuuSubmitExercise: async () => ({ submitted: true }),
+      busuuSubmitFinished: async () => ({ submitted: true }),
+      busuuProgress: async () => ({ completed: 1, entries: 2, completedLessons: null }),
+      busuuSessionId: () => 'session-uuid',
+      fetchMedia: async url => url.endsWith('.mp4') ? mp4Buffer('hev1') : Buffer.from('audio')
+   })
+   const user = {}
+   const replies = []
+   const buttonPayloads = []
+   const sentMedia = []
+   const makeMessage = () => ({
+      chat: '6281@s.whatsapp.net', sender: '6281@s.whatsapp.net', isGroup: false,
+      reply: async text => { replies.push(text) },
+      react: async () => {}
+   })
+   const sock = {
+      sendButton: async (chat, payload) => { buttonPayloads.push(payload); replies.push(payload.text) },
+      sendMedia: async (chat, buffer, caption, quoted, content) => { sentMedia.push(content) }
+   }
+   const Func = {
+      persistToFile: async () => '/tmp/busuu-test-input.mp4',
+      ffmpeg: async (input, inputArgs, outputArgs, extension) => {
+         ffmpegCalls.push(outputArgs.join(' '))
+         return `/tmp/busuu-test-output.${extension}`
+      },
+      fetchAsBuffer: async file => file.endsWith('.jpg') ? Buffer.from('jpeg-thumb') : normalized,
+      probeMedia: async () => ({ format: { duration: '42.4' } })
+   }
+   const ctx = text => ({ sock, db: { requestWrite() {} }, user, isPrefix: '.', text, Func })
+
+   await plugin.commandHandler.run(makeMessage(), ctx('login a=1; b=2'))
+   await plugin.commandHandler.run(makeMessage(), ctx('learn'))
+   // Audio tetap VN terpisah; video menyatu header tombol hasil transcode.
+   assert.deepEqual(sentMedia, [{ ptt: true }])
+   const header = buttonPayloads.find(payload => payload.video)
+   assert.ok(header)
+   assert.equal(header.video, normalized)
+   assert.equal(header.seconds, 42)
+   assert.equal(header.jpegThumbnail.toString(), 'jpeg-thumb')
+   assert.ok(ffmpegCalls.some(args => args.includes('libx264') && args.includes('faststart')))
 })
