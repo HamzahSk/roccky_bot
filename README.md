@@ -295,7 +295,11 @@ kirim lebih sedikit — slot sisa memakai media terakhir. Konfirmasi dengan
 `.amrender render` (atau tombol), batal dengan `.amrender batal`, cek sesi
 dengan `.amrender status`. Estimasi render preset ±26 detik: 720p ±3
 menit, 1080p ±7 menit (tergantung durasi preset); hasil MP4 dikirim ke
-chat. Limit dikembalikan bila sesi batal/kedaluwarsa atau render gagal.
+chat. Selama inspect/render, satu pesan progres di chat diperbarui di
+tempat (edit pesan, di-throttle) mengikuti tahap workflow GitHub —
+antre, install mesin, unduh media, render, upload — lengkap dengan waktu
+berjalan dan estimasi sisa; workflow render berjalan headless di bawah
+xvfb. Limit dikembalikan bila sesi batal/kedaluwarsa atau render gagal.
 Foto/video yang kamu kirim di-upload sementara ke uploader publik
 (uguu/quax/catbox) agar mesin render bisa mengunduhnya — jangan kirim media
 privat.

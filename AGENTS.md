@@ -307,7 +307,10 @@ that lives only in local `config.js`, is never chat-settable or logged, and
 is sent only to `api.github.com`. Preset metadata is cached in the database
 setting; sessions are in-memory with a manually reserved/refunded limit;
 user media goes to a public temporary uploader for the runner, which the
-command help must keep stating. The optional MCP server
+command help must keep stating. Inspect/render progress is reported by
+editing one WhatsApp message in place (throttled, change-only, edit
+failure falls back to a final new message) from the client's onProgress
+jobs/steps polling; the workflow runs headless under xvfb-run. The optional MCP server
 (`lib/mcp-server.js`, `global.mcp`) is an in-process stateless
 streamable-HTTP JSON-RPC endpoint for AI agents, disabled unless enabled
 with a ≥24-char token in local `config.js` (never chat-settable, never

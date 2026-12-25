@@ -6,6 +6,10 @@ run-name: amrender ${{ inputs.request_id }}
 # .github/workflows/amrender.yml, lalu isi config amrender di bot
 # (githubToken PAT + repo). Berfungsi juga bila repo render = repo bot.
 # Mesin: skill adamnursetyawan3/amrender-skill, commit di-pin.
+# Headless eksplisit: inspect/render jalan di bawah xvfb-run (display
+# virtual) karena runner tidak punya display; jalur GL software Mesa yang
+# sudah terbukti tidak diubah (tanpa LIBGL_ALWAYS_SOFTWARE/EGL_PLATFORM,
+# agar tidak menggeser perilaku render yang sudah jalan).
 # Semua input diteruskan lewat env var, bukan interpolasi ke script.
 
 on:
@@ -112,7 +116,7 @@ jobs:
       - name: Buat wrapper ffmpeg executable
         run: chmod +x amrender-skill/scripts/amffmpegwrapper.mjs
 
-      - name: Install ffmpeg + library EGL/GLES (render headless)
+      - name: Install ffmpeg + library EGL/GLES + xvfb (render headless)
         timeout-minutes: 6
         env:
           DEBIAN_FRONTEND: noninteractive
@@ -124,16 +128,18 @@ jobs:
           command -v ffprobe >/dev/null || need+=(ffmpeg)
           ldconfig -p | grep -q 'libEGL\.so' || need+=(libegl1 libgl1 libgles2)
           ldconfig -p | grep -q 'libxkbcommon\.so' || need+=(libxkbcommon0)
+          command -v Xvfb >/dev/null || need+=(xvfb)
           if [ "${#need[@]}" -gt 0 ]; then
             echo "Install: ${need[*]}"
             APT_OPTS=(-o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20)
             sudo apt-get "${APT_OPTS[@]}" update -qq || true
             sudo apt-get "${APT_OPTS[@]}" install -y -qq --no-install-recommends "${need[@]}"
           else
-            echo "ffmpeg + EGL/GLES sudah tersedia, skip apt."
+            echo "ffmpeg + EGL/GLES + xvfb sudah tersedia, skip apt."
           fi
           ffmpeg -version | head -1
           ffprobe -version | head -1
+          command -v xvfb-run
 
       - name: Install dependensi skill
         working-directory: amrender-skill
@@ -153,14 +159,16 @@ jobs:
         working-directory: amrender-skill
         run: |
           set -o pipefail
+          echo "[amrender] tahap: inspect preset (headless xvfb)"
           start=$(date +%s)
-          node scripts/amrendercli.js inspect "$PRESET_URL" | tee "$RUNNER_TEMP/inspect.json"
+          xvfb-run -a -s "-screen 0 1280x1024x24" node scripts/amrendercli.js inspect "$PRESET_URL" | tee "$RUNNER_TEMP/inspect.json"
           echo "inspect: $(( $(date +%s) - start ))s"
           python3 -c "import json,sys; d=json.load(open('$RUNNER_TEMP/inspect.json')); sys.exit(0 if d.get('ok') else 'inspect preset gagal')"
 
       - name: Unduh media pengisi slot
         if: inputs.mode == 'render'
         run: |
+          echo "[amrender] tahap: unduh media pengisi slot"
           python3 - <<'PY'
           import json, os, subprocess, sys
           urls = json.loads(os.environ['MEDIA_URLS'])
@@ -194,8 +202,9 @@ jobs:
         working-directory: amrender-skill
         run: |
           set -o pipefail
+          echo "[amrender] tahap: render MP4 (headless xvfb, res=$RES fps=$FPS)"
           start=$(date +%s)
-          node scripts/amrendercli.js render "$PRESET_URL" \
+          xvfb-run -a -s "-screen 0 1280x1024x24" node scripts/amrendercli.js render "$PRESET_URL" \
             --media "$MEDIA_PATHS" \
             --res "$RES" --fps "$FPS" \
             --out "$RUNNER_TEMP/amrender_out.mp4" | tee "$RUNNER_TEMP/render.json"

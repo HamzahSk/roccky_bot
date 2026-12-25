@@ -134,7 +134,10 @@ owner's separate render repo (`global.amrender` config; fine-grained PAT
 with Actions read/write on that repo only, config-file only, never
 chat-settable, sent only to `api.github.com` — the bounded transport strips
 it on the cross-origin artifact redirect), finds the run by a unique
-`request_id` in the run name, polls to a deadline, and extracts the MP4
+`request_id` in the run name, polls to a deadline (also fetching the run's
+jobs/steps each poll for an optional onProgress callback: dispatch,
+queued, running with the active step, completed/failed; jobs-API or
+callback failures never fail the render), and extracts the MP4
 from the artifact zip in memory with entry-path/size validation (fflate).
 Preset metadata comes from a `mode=inspect` run and is cached per preset
 URL in the database setting (`amrenderPresets`, capped at 200 entries), so
@@ -149,7 +152,11 @@ User media is uploaded to a public temporary uploader (uguu, then quax,
 then catbox) so the runner can fetch it — stated in the command help.
 Measured on a GPU-less runner: a 26.4s/6-slot preset at height 1080 took
 405s render (608×1080, 30fps, 11.7 MB); default height is 720. The
-workflow checks out the pinned amrender-skill, installs EGL/GLES libraries,
+plugin shows inspect/render progress by editing one WhatsApp message in
+place (throttled, only on change; edit failure falls back to a final new
+message). The workflow checks out the pinned amrender-skill, installs
+EGL/GLES libraries + xvfb and runs inspect/render headless under
+`xvfb-run` (proven Mesa software-GL path otherwise unchanged),
 and validates all inputs (preset host allowlist, HTTPS media, res/fps
 ranges) with values passed via env vars only. An optional in-process MCP
 server (`lib/mcp-server.js`, `global.mcp` config) exposes a stateless

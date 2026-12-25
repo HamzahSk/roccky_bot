@@ -163,3 +163,49 @@ test('client run gagal dan timeout dilaporkan jujur', async () => {
    })
    await assert.rejects(timeoutClient.inspectPreset(PRESET, { timeoutMs: 2500 }), /batas waktu/)
 })
+
+test('onProgress: fase dispatch→queued→running(step aktif)→completed', async () => {
+   const base = mockGithub()
+   let listCalls = 0, runCalls = 0
+   const fetchImpl = async (url, init) => {
+      const path = new URL(url).pathname
+      if (path.endsWith('/actions/runs') && ++listCalls === 1)
+         return new Response(JSON.stringify({ workflow_runs: [] }), { status: 200 })
+      if (path.endsWith('/actions/runs/42/jobs'))
+         return new Response(JSON.stringify({ jobs: [{ steps: [
+            { name: 'Install ffmpeg + library EGL/GLES + xvfb (render headless)', status: 'completed' },
+            { name: 'Render MP4', status: 'in_progress' },
+            { name: 'Upload hasil', status: 'queued' }
+         ] }] }), { status: 200 })
+      if (path.endsWith('/actions/runs/42') && ++runCalls === 1)
+         return new Response(JSON.stringify({ id: 42, status: 'in_progress' }), { status: 200 })
+      return base.fetchImpl(url, init)
+   }
+   const events = []
+   const client = createAmrenderClient(config(), { fetchImpl, sleep: async () => {}, pollIntervalMs: 1 })
+   await client.renderPreset({
+      presetUrl: PRESET, mediaUrls: ['https://uguu.example/a.jpg'], res: 720,
+      onProgress: progress => events.push(progress)
+   })
+   assert.deepEqual(events.map(e => e.phase), ['dispatch', 'queued', 'running', 'running', 'running', 'completed'])
+   const running = events[2]
+   assert.equal(running.currentStep, 'Render MP4')
+   assert.equal(running.completedSteps, 1)
+   assert.equal(running.totalSteps, 3)
+   assert.ok(events.every(e => Number.isFinite(e.elapsedMs)))
+})
+
+test('onProgress: jobs API gagal dan callback melempar tidak menggagalkan render', async () => {
+   const base = mockGithub()
+   const fetchImpl = async (url, init) => {
+      if (new URL(url).pathname.endsWith('/jobs'))
+         return new Response(JSON.stringify({ message: 'boom' }), { status: 500 })
+      return base.fetchImpl(url, init)
+   }
+   const client = createAmrenderClient(config(), { fetchImpl, sleep: async () => {}, pollIntervalMs: 1 })
+   const result = await client.renderPreset({
+      presetUrl: PRESET, mediaUrls: ['https://uguu.example/a.jpg'], res: 720,
+      onProgress: () => { throw new Error('callback rusak') }
+   })
+   assert.deepEqual([...result.mp4], [9, 9, 9])
+})

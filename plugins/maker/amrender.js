@@ -79,6 +79,7 @@ export const createAmrenderPlugin = (deps = {}) => {
    const now = deps.now || Date.now
    const setTimer = deps.setTimer || ((fn, ms) => { const timer = setTimeout(fn, ms); timer.unref?.(); return timer })
    const clearTimer = deps.clearTimer || clearTimeout
+   const progressEditIntervalMs = deps.progressEditIntervalMs ?? 12000
 
    const sessions = new Map() // sender -> session (satu sesi aktif per user)
    const renderQueue = []
@@ -122,6 +123,81 @@ export const createAmrenderPlugin = (deps = {}) => {
          } catch { /* jatuh ke teks biasa di bawah */ }
       }
       return sock.sendText(m.chat, text, m)
+   }
+
+   const stageLabel = progress => {
+      if (progress.phase === 'dispatch') return 'Menghubungi GitHub'
+      if (progress.phase === 'queued') return 'Antre di GitHub'
+      const step = progress.currentStep || ''
+      if (/install ffmpeg/i.test(step)) return 'Install mesin render (headless)'
+      if (/install dependensi|setup mesin/i.test(step)) return 'Siapkan mesin render'
+      if (/inspect preset/i.test(step)) return 'Cek preset'
+      if (/unduh media/i.test(step)) return 'Unduh media pengisi slot'
+      if (/render mp4/i.test(step)) return 'Render video'
+      if (/upload hasil/i.test(step)) return 'Upload hasil'
+      if (/unduh hasil/i.test(step)) return 'Unduh hasil dari GitHub'
+      return step || 'Berjalan di GitHub'
+   }
+
+   const progressText = (session, progress, estimateSeconds) => {
+      const elapsedSeconds = Math.round((progress.elapsedMs || 0) / 1000)
+      const fraction = progress.totalSteps > 0
+         ? progress.completedSteps / progress.totalSteps
+         : Math.min(0.95, elapsedSeconds / Math.max(1, estimateSeconds))
+      const filled = Math.round(Math.min(1, Math.max(0, fraction)) * 10)
+      const bar = '▰'.repeat(filled) + '▱'.repeat(10 - filled)
+      const stepText = progress.totalSteps > 0
+         ? ` step ${Math.min(progress.totalSteps, progress.completedSteps + (progress.currentStep ? 1 : 0))}/${progress.totalSteps}`
+         : ''
+      const remaining = Math.max(0, estimateSeconds - elapsedSeconds)
+      return [
+         `🎬 *${session.metadata?.title || 'Render Alight Motion'}*`,
+         `Tahap: ${stageLabel(progress)}`,
+         `${bar}${stepText}`,
+         `Berjalan ${formatDuration(progress.elapsedMs || 0)}` +
+            (remaining > 0 ? ` • estimasi sisa ${formatEstimate(remaining)}` : ' • hampir selesai')
+      ].join('\n')
+   }
+
+   // Satu pesan progres yang di-edit di tempat (Baileys { text, edit: key }).
+   // Edit di-throttle dan hanya saat teks berubah agar tidak kena rate
+   // limit WA; edit yang gagal tidak menggagalkan render — pesan akhir
+   // jatuh ke pesan baru. Tanpa key (client/mock tidak mengembalikan
+   // pesan terkirim) update antara dilewati, pesan akhir tetap dikirim.
+   const createProgress = session => {
+      let key = null, lastText = '', lastEditAt = 0, editBroken = false
+      const sendFinal = async text => {
+         try {
+            const sent = await session.sock.sendText(session.m.chat, text, session.m)
+            key = sent?.key || null
+            lastText = text
+            lastEditAt = now()
+         } catch (error) { reportError('Plugin maker/amrender progress', error) }
+      }
+      return {
+         async start(text) {
+            session.lastProgress = text
+            await sendFinal(text)
+         },
+         async update(text, { force = false, final = false } = {}) {
+            if (!text || text === lastText) return
+            session.lastProgress = text
+            if (!final && !force && now() - lastEditAt < progressEditIntervalMs) return
+            if (!key || editBroken || typeof session.sock.sendMessage !== 'function') {
+               if (final) await sendFinal(text)
+               return
+            }
+            try {
+               await session.sock.sendMessage(session.m.chat, { text, edit: key })
+               lastText = text
+               lastEditAt = now()
+            } catch {
+               editBroken = true
+               if (final) await sendFinal(text)
+            }
+         },
+         finish(text) { return this.update(text, { final: true }) }
+      }
    }
 
    const refund = session => {
@@ -201,45 +277,57 @@ export const createAmrenderPlugin = (deps = {}) => {
       await promptMedia(session)
    }
 
-   const inspectInBackground = session => track((async () => {
+   const inspectInBackground = (session, progress) => track((async () => {
       try {
-         const metadata = await makeClient(session.config).inspectPreset(session.presetUrl)
+         const metadata = await makeClient(session.config).inspectPreset(session.presetUrl, {
+            onProgress: update => progress.update(progressText(session, update, 60))
+         })
          if (sessions.get(session.sender) !== session) return // dibatalkan saat inspect
          writeCache(session, metadata)
          session.metadata = metadata
+         await progress.finish(`✅ Preset terbaca: *${metadata.title}* (${metadata.slotCount} slot).`)
          await startCollecting(session)
       } catch (error) {
          if (sessions.get(session.sender) !== session) return
          closeSession(session, { refundLimit: true })
          reportError('Plugin maker/amrender inspect', error)
-         await session.sock.sendText(session.m.chat,
-            `❌ Gagal mengecek preset: ${error.message} Limit dikembalikan.`, session.m)
-            .catch(sendError => reportError('Plugin maker/amrender inspect reply', sendError))
+         await progress.finish(`❌ Gagal mengecek preset: ${error.message} Limit dikembalikan.`)
       }
    })())
 
    const runRender = session => track((async () => {
       const { sock, m, metadata } = session
+      const estimateSeconds = estimateRenderSeconds(metadata.durationMs, session.res)
+      const progress = createProgress(session)
+      const startedAt = now()
       try {
          session.state = 'rendering'
+         await progress.start(
+            `🚀 Render *${metadata.title}* dimulai (tinggi ${session.res}px, ${session.media.length}/${metadata.slotCount} media).\n` +
+            `Tahap: Upload media\nEstimasi ${formatEstimate(estimateSeconds)}; progres diperbarui di pesan ini, hasil dikirim ke chat ini.`)
          const mediaUrls = []
-         for (const media of session.media) mediaUrls.push(await uploadMedia(media.buffer))
-         await sock.sendText(m.chat,
-            `🚀 Render *${metadata.title}* dimulai (tinggi ${session.res}px, ${session.media.length}/${metadata.slotCount} media). Estimasi ${formatEstimate(estimateRenderSeconds(metadata.durationMs, session.res))}; hasil dikirim ke chat ini.`,
-            m)
+         for (const [index, media] of session.media.entries()) {
+            mediaUrls.push(await uploadMedia(media.buffer))
+            await progress.update(
+               `🎬 *${metadata.title}*\nTahap: Upload media ${index + 1}/${session.media.length}\n` +
+               `Berjalan ${formatDuration(now() - startedAt)} • estimasi sisa ${formatEstimate(Math.max(0, estimateSeconds - (now() - startedAt) / 1000))}`)
+         }
          const result = await makeClient(session.config).renderPreset({
-            presetUrl: session.presetUrl, mediaUrls, res: session.res
+            presetUrl: session.presetUrl, mediaUrls, res: session.res,
+            onProgress: update => progress.update(progressText(session, {
+               ...update, elapsedMs: (now() - startedAt)
+            }, estimateSeconds))
          })
          const caption = `🎬 *${metadata.title}* selesai` +
             (result.render?.width ? `\n${result.render.width}×${result.render.height}` : '') +
             (result.render?.durationSec ? ` • ${result.render.durationSec} detik` : '')
+         await progress.finish(`✅ Render *${metadata.title}* selesai dalam ${formatDuration(now() - startedAt)}. Video dikirim di bawah ini.`)
          await sock.sendMedia(m.chat, result.mp4, caption, m, { type: 'video', mimetype: 'video/mp4', fileName: 'amrender.mp4' })
          closeSession(session)
       } catch (error) {
          closeSession(session, { refundLimit: true })
          reportError('Plugin maker/amrender render', error)
-         await sock.sendText(m.chat, `❌ Render gagal: ${error.message} Limit dikembalikan.`, m)
-            .catch(sendError => reportError('Plugin maker/amrender render reply', sendError))
+         await progress.finish(`❌ Render gagal: ${error.message} Limit dikembalikan.`)
       } finally {
          activeRenders--
          const next = renderQueue.shift()
@@ -291,7 +379,8 @@ export const createAmrenderPlugin = (deps = {}) => {
                queued: `antre render posisi ${renderQueue.indexOf(existing) + 1}`,
                rendering: 'sedang render di GitHub'
             }[existing.state] || existing.state
-            return m.reply(`🎬 Sesi render *${existing.metadata?.title || existing.presetUrl}*: ${stateText}.`)
+            return m.reply(`🎬 Sesi render *${existing.metadata?.title || existing.presetUrl}*: ${stateText}.` +
+               (existing.lastProgress ? `\n\n${existing.lastProgress}` : ''))
          }
          if (['render', 'konfirmasi', 'go'].includes(sub)) {
             if (!existing) return m.reply(`Tidak ada sesi render aktif. Mulai dengan ${prefix}amrender <url preset>.`)
@@ -342,8 +431,9 @@ export const createAmrenderPlugin = (deps = {}) => {
             await startCollecting(session)
             return
          }
-         await m.reply('🔍 Mengecek preset dulu (±1 menit)…')
-         inspectInBackground(session)
+         const progress = createProgress(session)
+         await progress.start('🔍 Mengecek preset dulu (±1 menit)… Progresnya diperbarui di pesan ini.')
+         inspectInBackground(session, progress)
       }
    }
 
