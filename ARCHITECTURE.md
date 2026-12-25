@@ -96,6 +96,25 @@ transport; input hosts are Pinterest/pin.it only and result media must be
 HTTPS `*.pinimg.com`. Lens upload/search-by-URL needs login and stays
 `PINTEREST_LENS_NOT_LIVE`. The legacy `pinterestInfo`/`pinterestDownload`
 contract (auto-download/social) is unchanged.
+ChatGPT web (`.chatgpt`, `plugins/ai/chatgpt.js`) uses each user's own
+chatgpt.com cookie through `lib/scrapers/chatgpt.js` (adapted user toolkit:
+cookie -> accessToken via `/api/auth/session`, sentinel proof-of-work, SSE
+chat with conversation/parent ids, file upload to Azure blob, picture_v2
+image generate/edit) over the bounded transport with host allowlists
+(chatgpt.com API; OpenAI blob/CDN hosts for file transfer) and typed errors
+that never carry cookie/token/body. Cookies (string or Netscape file,
+foreign domains dropped) are stored per user encrypted by
+`lib/chatgpt-session.js` (same AES-256-GCM/sessionSecret pattern as
+Pintarnya; login private-chat only, verified against `/api/auth/session`
+before storing, rotated Set-Cookie saved back encrypted). Non-sensitive
+state (model, conversation ids, lastUsedAt, chatbot mode chatJid) lives in
+`user.chatgpt`. Chat/image work runs in the background with a manually
+reserved/refunded 1-limit cost so the 5-minute stream cap cannot hit
+`pluginTimeoutMs`; conversation auto-resets after 6h idle. Chatbot mode
+replies only in the chat where it was enabled (groups: mention/quote only)
+and the gateway `_chatbot.js` skips a sender whose ChatGPT mode owns that
+chat, so the two never double-reply. Expired cookies (401) clear the
+session and mode and ask for re-login.
 Alight Motion rendering (`.amrender`/`.jjam`, `plugins/maker/amrender.js`)
 runs on GitHub Actions, not the panel (no EGL/native am-render engine
 there): `lib/amrender.js` dispatches `.github/workflows/amrender.yml` in the

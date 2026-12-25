@@ -58,6 +58,31 @@ di-upload otomatis oleh chatbot. Atur di blok `aiGateway` pada `config.js`:
   `resetconfig <key>`; secret, nomor owner/bot, path file, dan
   `databaseUrl` sengaja tidak masuk whitelist.
 
+### ChatGPT akun sendiri (`.chatgpt`)
+
+Selain gateway, pengguna bisa login dengan cookie ChatGPT-nya sendiri
+(per pengguna, terenkripsi AES-256-GCM memakai `sessionSecret` yang sama;
+owner wajib mengisi `sessionSecret` dulu):
+
+- Login hanya di chat pribadi: `.chatgpt login <cookie>` — tempel cookie
+  string hasil ekspor Cookie-Editor untuk domain `chatgpt.com` (browser
+  sudah login), atau kirim/quote file Netscape `.txt`. Cookie adalah kunci
+  akun: jangan kirim di grup, jangan bagikan, hapus pesan cookie setelah
+  login. `.chatgpt akun` status, `.chatgpt logout` menghapus cookie+sesi.
+- `.chatgpt <prompt>` chat dengan konteks berlanjut (quote gambar/file
+  untuk lampiran), `.chatgpt gambar <prompt>` buat gambar,
+  `.chatgpt edit <prompt>` sambil quote gambar, `.chatgpt model [nama]`,
+  `.chatgpt reset` percakapan baru. Sesi otomatis reset setelah idle
+  6 jam. Setiap chat/gambar memotong 1 limit (partner/owner bebas,
+  direfund bila gagal).
+- `.chatgpt chatbot on/off`: mode balas otomatis hanya di chat tempat
+  dinyalakan, memakai sesi pengirimnya; di grup hanya merespons
+  mention/quote bot. Mode mati saat logout/cookie kedaluwarsa.
+- Batas: model & kuota mengikuti akun ChatGPT pengguna (rate limit akun
+  bisa kena), cookie bisa kedaluwarsa sewaktu-waktu dan harus login ulang,
+  dan jalur web ChatGPT bisa berubah (sentinel/Cloudflare) sehingga fitur
+  ini bisa berhenti bekerja sampai disesuaikan.
+
 > **Tindak lanjut keamanan:** versi lama `config.js.example` pernah berisi
 > nilai nyata (nomor dan nilai mirip API key). Menghapusnya dari file tidak
 > menghapusnya dari riwayat git, jadi pemilik harus **merotasi/mencabut**

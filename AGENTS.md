@@ -37,6 +37,7 @@ lib/
   ai-gateway.js             chatbot AI provider client (HTTPS, config aiGateway + owner overrides)
   owner-settings.js         owner chat overrides: AI gateway fields + whitelisted config globals
   pintarnya-session.js      per-user Pintarnya cookie sessions, AES-256-GCM at rest (sessionSecret)
+  chatgpt-session.js        per-user ChatGPT cookie jar + state, AES-256-GCM at rest (sessionSecret)
   amrender.js               Alight Motion render client: GitHub Actions dispatch/poll/artifact (config amrender)
   mcp-server.js             optional in-process MCP endpoint for AI agents (config mcp, bearer token)
   config-validation.js      start-time ownerNumber validation (socket.js only)
@@ -66,6 +67,7 @@ lib/
     imagetools.js          ImageTools.org catalog, gallery API and YouTube thumbnails
     pintarnya.js           Pintarnya job search/similar/filters/categories/locations (guest + optional per-user cookie)
     pinterest.js           Pinterest pin download + search/stalk/board/visual (anon resource API, pinimg-only media)
+    chatgpt.js             ChatGPT web per-user cookie session (sentinel PoW, SSE chat, upload, picture_v2 images)
   components/              scheduler, maintenance, quizzes, reminders, moderation
 plugins/                   bot commands and passive events, grouped by responsibility
 media/{Image,Audio,Text}/   bundled assets and quiz datasets (case-sensitive paths)
@@ -288,7 +290,14 @@ sessions (Pintarnya `.loker login`, private chat only) are encrypted at rest
 by `lib/pintarnya-session.js` under `global.sessionSecret` (random string,
 min. 32 chars, local `config.js` only, never chat-settable; missing/short/
 placeholder refuses storage, no plaintext fallback, changing it invalidates
-stored sessions). Never echo or log a user cookie. Alight Motion rendering
+stored sessions). Never echo or log a user cookie. ChatGPT web (`.chatgpt`)
+uses the same per-user encrypted cookie pattern (`lib/chatgpt-session.js`,
+login private-chat only, cookie string or Netscape file, foreign domains
+dropped, verified before storing, rotated cookies saved back encrypted);
+chat/image work runs in the background with manual limit reserve/refund,
+conversation auto-resets after 6h idle, chatbot mode replies only in the
+chat where it was enabled (groups mention/quote only), and the gateway
+chatbot must skip senders whose ChatGPT mode owns that chat. Alight Motion rendering
 (`.amrender`/`.jjam`) runs on GitHub Actions in the owner's separate render
 repo via `lib/amrender.js` + `.github/workflows/amrender.yml` (copy that
 workflow into the render repo); `global.amrender.githubToken` is a

@@ -44,8 +44,8 @@ Object.assign(globalThis, {
    apiUser: '',
    apiSecret: '',
 
-   // Secret untuk mengenkripsi sesi cookie per pengguna (mis. login
-   // Pintarnya) yang tersimpan di database. Isi HANYA di config.js lokal
+   // Secret untuk mengenkripsi sesi cookie per pengguna (login Pintarnya
+   // dan ChatGPT) yang tersimpan di database. Isi HANYA di config.js lokal
    // Anda dengan string acak panjang (minimal 32 karakter, makin panjang
    // makin baik); jangan pernah menulis nilai aslinya di
    // config.js.example / repo, dan nilai ini tidak bisa diatur lewat chat.
