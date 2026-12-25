@@ -53,6 +53,8 @@ export default {
       if (globalThis[Symbol.for('roccky.owner-agent.runtime')]?.activeChats?.has(m.chat)) return
       // .chatgpt chatbot mode owns this sender in this chat: never double-reply.
       if (user?.chatgpt?.chatbot?.chatJid === m.chat && user?.chatgptSession) return
+      // .busuu learn owns typed answers in this chat: never double-reply.
+      if (user?.busuuLearn?.chatJid === m.chat && user.busuuLearn.expiresAt > Date.now()) return
       if (!setting?.chatBot || !isPremium || m.fromMe) return
       if (!isAiGatewayConfigured()) return
 

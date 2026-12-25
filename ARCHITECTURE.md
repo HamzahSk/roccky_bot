@@ -98,6 +98,21 @@ search/similar requests, never echoed or logged; public reference data is
 fetched without a cookie and cached in memory (1h TTL), so the shared cache
 holds no per-user data. A 401/403 with a cookie (`SESSION_EXPIRED`) or a
 corrupt record clears the stored session and asks the user to log in again.
+Busuu (`.busuu`, `plugins/explore/busuu.js`) uses `lib/scrapers/busuu.js`
+against `api.busuu.com` only, through the bounded transport, with the
+user's own cookie stored encrypted by `lib/busuu-session.js` (same
+AES-256-GCM/sessionSecret pattern as Pintarnya; login is private-chat only
+and verified before storing). Dashboard/courses/progress are reads;
+`.busuu learn` fetches the next incomplete objective in the active level
+(skipping speaking/roleplay/checkpoint units), presents exercises one by
+one as WhatsApp buttons/text (typed answers via a passive handler, with
+the passive chatbot suppressed while a learn session is active in that
+chat), grades the answer the user picked, and submits that answer with
+the same progress events as Busuu web (`POST /progress` viewed/graded/
+finished, `POST /v3/progress` exercise completion, GraphQL `me.id` for
+the v3 user UUID) — verified live 2026-12-25 via the scrape-agent probe.
+Unsupported exercise types are skipped honestly, never submitted as
+correct. Learn state lives on the user record with a 30-minute expiry.
 Pinterest is split by responsibility: downloader `.pin`
 (`plugins/download/pin.js`, ID/URL, carousel/story albums, HLS-only pins
 reported honestly instead of sending `.m3u8`) and search

@@ -291,6 +291,28 @@ Pencarian lowongan kerja Pintarnya, kategori `explore` (1 limit). Pencarian tamu
 - Owner: isi `sessionSecret` di `config.js` lokal dengan string acak minimal 32 karakter (lihat `config.js.example`; tidak bisa diatur lewat chat). Bila kosong/placeholder/terlalu pendek, login ditolak dan tidak ada sesi yang disimpan (tidak ada fallback plaintext). Mengganti `sessionSecret` membuat sesi tersimpan tidak terbaca sehingga pengguna login ulang.
 - Detail lowongan, melamar, dan bookmark belum tersedia karena butuh endpoint akun terverifikasi; hasil pencarian sudah memuat perusahaan, kota, gaji, tipe kerja, pendidikan, dan batas waktu.
 
+## Busuu (WhatsApp)
+
+Belajar bahasa Busuu, kategori `explore` (1 limit), memakai cookie sesi
+pengguna sendiri:
+
+- `.busuu` — dashboard (kursus aktif, progress, streak) dengan tombol
+  Learn/Kursus/Progress. `.busuu kursus`, `.busuu progress [bahasa]`.
+- `.busuu learn [bahasa]` — lesson berikutnya dikirim satu-satu sebagai
+  tombol/teks WhatsApp (pilihan ganda, benar/salah, ketik jawaban, materi).
+  Jawaban yang dipilih pengguna dinilai lalu **disubmit ke Busuu**, jadi
+  progress akun naik; selesai lesson ditutup ringkasan skor + progress baru.
+  Batal: `.busuu batal`. Tipe exercise yang butuh mikrofon/percakapan
+  (speaking, roleplay, checkpoint, match-up) dilewati dengan jujur dan
+  tidak disubmit sebagai benar.
+- Akun hanya di chat pribadi: `.busuu login <cookie>` (header Cookie atau
+  JSON Cookie-Editor; diverifikasi ke Busuu sebelum disimpan),
+  `.busuu akun`, `.busuu logout`. Cookie disimpan terenkripsi (AES-256-GCM)
+  per pengguna, hanya dikirim ke `api.busuu.com`, tidak pernah ditampilkan
+  atau dicatat di log. Sesi kedaluwarsa/rusak otomatis dihapus.
+- Owner: isi `sessionSecret` di `config.js` (string acak minimal 32
+  karakter) agar login bisa disimpan; tanpa itu login ditolak.
+
 ## Pinterest (WhatsApp)
 
 Downloader dan pencarian terpisah, anonim tanpa akun (1 limit):

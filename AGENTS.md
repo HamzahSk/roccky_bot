@@ -37,6 +37,7 @@ lib/
   ai-gateway.js             chatbot AI provider client (HTTPS, config aiGateway + owner overrides)
   owner-settings.js         owner chat overrides: AI gateway fields + whitelisted config globals
   pintarnya-session.js      per-user Pintarnya cookie sessions, AES-256-GCM at rest (sessionSecret)
+  busuu-session.js          per-user Busuu cookie sessions, AES-256-GCM at rest (sessionSecret)
   chatgpt-session.js        per-user ChatGPT cookie jar + state, AES-256-GCM at rest (sessionSecret)
   amrender.js               Alight Motion render client: GitHub Actions dispatch/poll/artifact (config amrender)
   job-recovery.js           persistent long-running task jobs + restart recovery registry (db.jobs)
@@ -72,6 +73,7 @@ lib/
     pinterest.js           Pinterest pin download + search/stalk/board/visual (anon resource API, pinimg-only media)
     chatgpt.js             ChatGPT web per-user cookie session (sentinel PoW, SSE chat, upload, picture_v2 images)
     mlbb.js                Mobile Legends stalk via Moonton game protocol (guest TCP/SDP/zstd, serialized guest mutex)
+    busuu.js               Busuu dashboard/courses/progress/next lesson + submit user answers (per-user cookie, api.busuu.com only)
   components/              scheduler, maintenance, quizzes, reminders, moderation
 plugins/                   bot commands and passive events, grouped by responsibility
 media/{Image,Audio,Text}/   bundled assets and quiz datasets (case-sensitive paths)
