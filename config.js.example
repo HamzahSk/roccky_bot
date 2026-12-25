@@ -107,6 +107,10 @@ Object.assign(globalThis, {
       fps: 30,
       sessionTimeoutMs: 5 * 60 * 1000, // batas kirim media setelah preset dicek
       renderTimeoutMs: 45 * 60 * 1000, // batas tunggu render di GitHub
+      // Slot render GLOBAL (semua chat/user berbagi): bila penuh, render
+      // masuk antrean berprioritas (premium/partner mendahului free,
+      // sesama tier FIFO, posisi ditampilkan); owner bebas tanpa antre
+      // dan tidak memakan slot ini.
       maxConcurrentRenders: 2
    },
 

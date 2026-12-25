@@ -1,6 +1,6 @@
 import test, { beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { createAmrenderPlugin, parseAmrenderArgs } from '../plugins/maker/amrender.js'
+import { createAmrenderPlugin, formatSessionCard, parseAmrenderArgs, parseResolutionChoice, resolutionOptions } from '../plugins/maker/amrender.js'
 import { amrenderConfig } from '../lib/amrender.js'
 
 const PRESET = 'https://alight.link/abc123'
@@ -16,10 +16,12 @@ afterEach(() => {
 const metadata = {
    url: PRESET, title: 'PRESET JJ', width: 1080, height: 1920,
    durationMs: 26400, fps: 60, slotCount: 3,
-   slots: [{ type: 'image' }, { type: 'image' }, { type: 'video' }]
+   slots: [{ type: 'image', startMs: 0 }, { type: 'image', startMs: 10900 }, { type: 'video', startMs: 16400 }],
+   xmlFileName: 'preset-jj.xml', ratios: ['9:16'],
+   cc: { has: true, layers: 3, coloring: true }, hasAudio: true, creator: 'rnzdzy'
 }
 
-const harness = ({ inspectError, renderError, cached = false, progressEvents = [], editFails = false, progressEditIntervalMs } = {}) => {
+const harness = ({ inspectError, renderError, cached = false, progressEvents = [], editFails = false, progressEditIntervalMs, renderGate, recoveryQueueDelayMs } = {}) => {
    let clock = 1_000_000
    const calls = { inspect: 0, render: [], upload: [] }
    const timers = []
@@ -32,6 +34,7 @@ const harness = ({ inspectError, renderError, cached = false, progressEvents = [
          },
          renderPreset: async options => {
             calls.render.push(options)
+            if (renderGate) await renderGate(options, calls.render.length)
             for (const event of progressEvents) {
                if (event.advanceMs) clock += event.advanceMs
                await options.onProgress?.(event)
@@ -40,12 +43,13 @@ const harness = ({ inspectError, renderError, cached = false, progressEvents = [
             return { mp4: Buffer.from([1, 2, 3]), render: { width: 404, height: 720, durationSec: 26.4, slotsUsed: 3 } }
          }
       }),
-      uploadMedia: async buffer => {
+      uploadMedia: async (buffer, kind) => {
          calls.upload.push(buffer)
-         return `https://uguu.example/media-${calls.upload.length}.jpg`
+         return `https://uguu.example/media-${calls.upload.length}.${kind === 'audio' ? 'mp3' : 'jpg'}`
       },
       now: () => clock,
       progressEditIntervalMs,
+      recoveryQueueDelayMs,
       setTimer: (fn, ms) => { const timer = { fn, ms }; timers.push(timer); return timer },
       clearTimer: () => {}
    })
@@ -63,6 +67,7 @@ const harness = ({ inspectError, renderError, cached = false, progressEvents = [
          return { key: content.edit }
       },
       sendButton: async (chat, options) => { sent.push({ kind: 'button', chat, options }) },
+      sendList: async (chat, options) => { sent.push({ kind: 'list', chat, options }) },
       sendMedia: async (chat, source, caption) => { sent.push({ kind: 'media', chat, source, caption }) }
    }
    const user = { limit: 5, limitResetDate: '2026-12-25' }
@@ -80,7 +85,7 @@ const harness = ({ inspectError, renderError, cached = false, progressEvents = [
    }
    const run = async (text, m = message(), extra = {}) => {
       await command.run(m, {
-         sock, db, user, setting, isPartner: false, isPrefix: '.', command: 'amrender', text, ...extra
+         sock, db, user, setting, isPartner: false, isPremium: true, isOwner: false, isPrefix: '.', command: 'amrender', text, ...extra
       })
       return m
    }
@@ -97,7 +102,7 @@ const harness = ({ inspectError, renderError, cached = false, progressEvents = [
 
 test('parseAmrenderArgs: --res dan penolakan opsi asing', () => {
    const config = amrenderConfig(globalThis.amrender)
-   assert.deepEqual(parseAmrenderArgs(`${PRESET} --res 1080`, config), { res: 1080, rest: [PRESET] })
+   assert.deepEqual(parseAmrenderArgs(`${PRESET} --res 1080`, config), { res: 1080, resExplicit: true, rest: [PRESET] })
    assert.equal(parseAmrenderArgs(PRESET, config).res, 720)
    assert.throws(() => parseAmrenderArgs(`${PRESET} --res 4000`, config), /320–1080/)
    assert.throws(() => parseAmrenderArgs(`${PRESET} --cepat`, config), /tidak dikenal/)
@@ -125,7 +130,10 @@ test('alur penuh: inspect, cache, kumpul media, progres, konfirmasi kurang, MP4 
    await h.plugin.whenIdle()
    assert.equal(h.calls.inspect, 1)
    assert.ok(h.setting.amrenderPresets[PRESET], 'metadata masuk cache database')
-   assert.match(h.allText(), /butuh \*3 media\*/)
+   assert.match(h.allText(), /0\/3 terpasang/)
+   assert.match(h.allText(), /preset-jj\.xml/)
+   assert.match(h.allText(), /3 layer CC \+ Efek Coloring/)
+   assert.match(h.allText(), /tampil 10\.9s/)
    assert.equal(h.user.limit, 4)
 
    const first = await h.sendMedia()
@@ -134,6 +142,9 @@ test('alur penuh: inspect, cache, kumpul media, progres, konfirmasi kurang, MP4 
    assert.match(second.replies.join('\n'), /2\/3/)
 
    await h.run('render')
+   assert.match(h.allText(), /pilih resolusi ekspor/)
+   assert.ok(h.sent.some(item => item.kind === 'list'), 'list interaktif resolusi')
+   await h.passive.run(h.message({ body: '2', text: '2' }), { sock: h.sock })
    await h.plugin.whenIdle()
    assert.equal(h.calls.upload.length, 2)
    assert.equal(h.calls.render.length, 1)
@@ -149,7 +160,10 @@ test('preset dari cache: tanpa inspect, langsung minta media', async () => {
    await h.run(`${PRESET} --res 1080`)
    assert.equal(h.calls.inspect, 0)
    assert.match(h.allText(), /PRESET JJ/)
-   assert.match(h.allText(), /tinggi 1080px/)
+   await h.sendMedia()
+   await h.run('render') // preselect --res sesuai tier: langsung render
+   await h.plugin.whenIdle()
+   assert.equal(h.calls.render[0].res, 1080)
 })
 
 test('batal dan kedaluwarsa mengembalikan limit', async () => {
@@ -180,6 +194,7 @@ test('inspect gagal dan render gagal: limit direfund, pesan jujur', async () => 
    await renderFail.run(PRESET)
    await renderFail.sendMedia()
    await renderFail.run('render')
+   await renderFail.run('2')
    await renderFail.plugin.whenIdle()
    assert.match(renderFail.allText(), /Render gagal/)
    assert.equal(renderFail.user.limit, 5)
@@ -228,6 +243,7 @@ test('progres render: satu pesan di-edit, ter-throttle, hanya saat berubah', asy
    await h.run(PRESET)
    await h.sendMedia()
    await h.run('render')
+   await h.run('2')
    await h.plugin.whenIdle()
    const edits = h.sent.filter(item => item.kind === 'edit')
    assert.equal(edits.length, 3, 'dua edit progres ter-throttle + satu edit akhir')
@@ -252,6 +268,7 @@ test('edit pesan gagal: render tetap jalan, pesan akhir jadi pesan baru', async 
    await h.run(PRESET)
    await h.sendMedia()
    await h.run('render')
+   await h.run('2')
    await h.plugin.whenIdle()
    assert.ok(h.sent.some(item => item.kind === 'media'), 'MP4 tetap terkirim')
    assert.ok(h.sent.some(item => item.kind === 'text' && /selesai dalam/.test(item.text)),
@@ -264,6 +281,7 @@ test('render gagal: pesan progres di-edit jadi gagal, limit direfund', async () 
    await h.run(PRESET)
    await h.sendMedia()
    await h.run('render')
+   await h.run('2')
    await h.plugin.whenIdle()
    const edits = h.sent.filter(item => item.kind === 'edit')
    assert.match(edits.at(-1).text, /Render gagal/)
@@ -279,7 +297,251 @@ test('progres sama persis tidak di-edit ulang (interval 0)', async () => {
    await h.run(PRESET)
    await h.sendMedia()
    await h.run('render')
+   await h.run('2')
    await h.plugin.whenIdle()
    const progressEdits = h.sent.filter(item => item.kind === 'edit' && /Tahap: Render video/.test(item.text))
    assert.equal(progressEdits.length, 1)
+})
+
+test('kartu metadata: baris opsional hilang bila data tidak ada', () => {
+   const bare = { ...metadata, xmlFileName: null, ratios: [], cc: null, hasAudio: null, creator: null,
+      slots: metadata.slots.map(({ type }) => ({ type })) }
+   const card = formatSessionCard({
+      metadata: bare, media: [], audio: null, prefix: '.', tier: 'premium',
+      config: amrenderConfig(globalThis.amrender)
+   })
+   assert.match(card, /ᴘʀᴇsᴇᴛ : \*PRESET JJ\*/)
+   assert.match(card, /1 rasio \(9:16\)/, 'rasio diturunkan dari dimensi')
+   assert.doesNotMatch(card, /ᴄᴄ|Creator|preset-jj\.xml|\(tampil/)
+})
+
+test('resolutionOptions/parseResolutionChoice per tier', () => {
+   const config = amrenderConfig(globalThis.amrender)
+   assert.deepEqual(resolutionOptions('free', config), [{ res: 480, fps: 30 }])
+   assert.deepEqual(resolutionOptions('premium', config).map(o => o.res), [480, 720, 1080])
+   const owner = resolutionOptions('owner', config)
+   assert.ok(owner.some(o => o.res === 1080 && o.fps === 60))
+   assert.deepEqual(parseResolutionChoice('2', owner), { res: 720, fps: 30 })
+   assert.deepEqual(parseResolutionChoice('1080@60', owner), { res: 1080, fps: 60 })
+   assert.equal(parseResolutionChoice('1080@60', resolutionOptions('premium', config)), null)
+   assert.equal(parseResolutionChoice('halo', owner), null)
+})
+
+test('free: --res 1080 diturunkan 480 + gas langsung render tanpa pilihan', async () => {
+   const h = harness({ cached: true })
+   const free = { isPremium: false }
+   const start = await h.run(`${PRESET} --res 1080`, h.message(), free)
+   assert.match(start.replies.join('\n'), /terkunci di \*480p\*/)
+   await h.sendMedia()
+   await h.passive.run(h.message({ body: 'gas', text: 'gas' }), { sock: h.sock })
+   await h.plugin.whenIdle()
+   assert.equal(h.calls.render.length, 1)
+   assert.equal(h.calls.render[0].res, 480)
+   assert.equal(h.calls.render[0].fps, 30)
+   assert.match(h.allText(), /free terkunci/)
+})
+
+test('owner: pilihan fps 60 diteruskan ke render', async () => {
+   const h = harness({ cached: true })
+   await h.run(PRESET, h.message(), { isOwner: true, isPremium: true, isPartner: true })
+   await h.sendMedia()
+   await h.run('gas')
+   assert.match(h.allText(), /1080p @60fps \(owner\)/)
+   await h.passive.run(h.message({ body: '1080@60', text: '1080@60' }), { sock: h.sock })
+   await h.plugin.whenIdle()
+   assert.equal(h.calls.render[0].res, 1080)
+   assert.equal(h.calls.render[0].fps, 60)
+})
+
+test('add via quote media lama + audio pengganti; tanpa sesi tidak mengganggu', async () => {
+   const h = harness({ cached: true })
+   // Tanpa sesi: add/gas pasif diam saja.
+   const stray = h.message({ body: 'add', text: 'add' })
+   await h.passive.run(stray, { sock: h.sock })
+   assert.equal(stray.replies.length, 0)
+   await h.run(PRESET)
+   const quotedImage = {
+      type: 'imageMessage', mimetype: 'image/jpeg',
+      download: async () => Buffer.from([0xff, 0xd8, 0xff])
+   }
+   const addMsg = h.message({ body: 'add', text: 'add', quoted: quotedImage })
+   await h.passive.run(addMsg, { sock: h.sock })
+   assert.match(addMsg.replies.join('\n'), /1\/3 terpasang/)
+   const quotedAudio = {
+      type: 'audioMessage', mimetype: 'audio/mpeg',
+      download: async () => Buffer.from([0x49, 0x44, 0x33])
+   }
+   const addAudio = h.message({ body: 'add', text: 'add', quoted: quotedAudio })
+   await h.passive.run(addAudio, { sock: h.sock })
+   assert.match(addAudio.replies.join('\n'), /Audio pengganti terpasang/)
+   await h.run('render')
+   await h.run('1')
+   await h.plugin.whenIdle()
+   assert.match(h.calls.render[0].audioUrl, /\.mp3$/)
+   assert.equal(h.calls.render[0].mediaUrls.length, 1)
+})
+
+test('audio langsung saat sesi aktif jadi pengganti, bukan slot', async () => {
+   const h = harness({ cached: true })
+   await h.run(PRESET)
+   const vn = h.message({
+      type: 'audioMessage', msg: { mimetype: 'audio/ogg; codecs=opus' },
+      download: async () => Buffer.from([1, 2, 3])
+   })
+   await h.passive.run(vn, { sock: h.sock })
+   assert.match(vn.replies.join('\n'), /Audio pengganti/)
+   assert.match(vn.replies.join('\n'), /0\/3 terpasang/)
+})
+
+// --- Antrean render global berprioritas ---
+const tick = () => new Promise(resolve => setImmediate(resolve))
+const deferred = () => {
+   let resolve
+   const promise = new Promise(res => { resolve = res })
+   return { promise, resolve }
+}
+
+// Mulai sesi sampai konfirmasi render untuk user tertentu (preset di-cache
+// agar tidak inspect). tier: free langsung gas; premium/owner pakai
+// preselect --res agar langsung antre/jalan.
+const startConfirmed = async (h, { sender, tier = 'free', url = PRESET }) => {
+   h.setting.amrenderPresets ||= {}
+   h.setting.amrenderPresets[url] = { ...metadata, url, cachedAt: 1 }
+   const user = { limit: 5, limitResetDate: '2026-12-25' }
+   const extra = {
+      user,
+      isPremium: tier !== 'free',
+      isPartner: tier === 'owner',
+      isOwner: tier === 'owner'
+   }
+   const msg = () => h.message({ sender, chat: sender })
+   await h.run(tier === 'free' ? url : `${url} --res 720`, msg(), extra)
+   await h.passive.run(h.message({
+      sender, chat: sender, type: 'imageMessage', msg: { mimetype: 'image/jpeg' },
+      download: async () => Buffer.from([0xff, 0xd8, 0xff])
+   }), { sock: h.sock })
+   await h.run('gas', msg(), extra)
+   await tick()
+   return { user, msg, extra }
+}
+
+test('antrean global: slot penuh antre + posisi tampil, premium menyalip free, FIFO sesama tier', async () => {
+   globalThis.amrender = { ...globalThis.amrender, maxConcurrentRenders: 1 }
+   const gates = []
+   const h = harness({
+      cached: true, progressEditIntervalMs: 0,
+      renderGate: () => { const gate = deferred(); gates.push(gate); return gate.promise }
+   })
+   const url = name => `https://alight.link/${name}`
+   await startConfirmed(h, { sender: 'a@s.whatsapp.net', url: url('aaaa') }) // jalan
+   assert.equal(h.calls.render.length, 1)
+   await startConfirmed(h, { sender: 'b@s.whatsapp.net', url: url('bbbb') }) // antre free
+   await startConfirmed(h, { sender: 'c@s.whatsapp.net', url: url('cccc') }) // antre free
+   assert.match(h.allText(), /ke-1 dari 1/)
+   assert.match(h.allText(), /ke-2 dari 2/)
+   await startConfirmed(h, { sender: 'd@s.whatsapp.net', tier: 'premium', url: url('dddd') })
+   await startConfirmed(h, { sender: 'e@s.whatsapp.net', tier: 'premium', url: url('eeee') })
+   assert.equal(h.calls.render.length, 1, 'belum ada yang menyela render berjalan')
+   assert.deepEqual(h.plugin.renderQueue.map(s => s.sender),
+      ['d@s.whatsapp.net', 'e@s.whatsapp.net', 'b@s.whatsapp.net', 'c@s.whatsapp.net'],
+      'premium di depan (FIFO), lalu free FIFO')
+   assert.match(h.allText(), /ke-1 dari 3/, 'premium pertama tampil posisi 1')
+   assert.match(h.allText(), /ke-3 dari 4/, 'free tersalip posisinya diperbarui jujur')
+   // Lepas satu-satu: urutan render harus A, D, E, B, C.
+   for (let i = 0; i < 5; i++) { gates[i].resolve(); await tick(); await tick() }
+   await h.plugin.whenIdle()
+   assert.deepEqual(h.calls.render.map(call => call.presetUrl),
+      [url('aaaa'), url('dddd'), url('eeee'), url('bbbb'), url('cccc')])
+   assert.equal(h.plugin.renderQueue.length, 0)
+})
+
+test('owner bebas tanpa antre dan tidak memakan slot global', async () => {
+   globalThis.amrender = { ...globalThis.amrender, maxConcurrentRenders: 1 }
+   const gates = []
+   const h = harness({
+      cached: true, progressEditIntervalMs: 0,
+      renderGate: () => { const gate = deferred(); gates.push(gate); return gate.promise }
+   })
+   await startConfirmed(h, { sender: 'a@s.whatsapp.net', url: 'https://alight.link/aaaa' })
+   await startConfirmed(h, { sender: 'b@s.whatsapp.net', url: 'https://alight.link/bbbb' })
+   assert.equal(h.calls.render.length, 1)
+   await startConfirmed(h, { sender: 'owner@s.whatsapp.net', tier: 'owner', url: 'https://alight.link/oooo' })
+   assert.equal(h.calls.render.length, 2, 'owner langsung jalan meski slot penuh')
+   assert.deepEqual(h.plugin.renderQueue.map(s => s.sender), ['b@s.whatsapp.net'],
+      'antrean user lain tidak berubah oleh owner')
+   gates[1].resolve() // owner selesai: slot global tetap dipakai A, B tetap antre
+   await tick(); await tick()
+   assert.equal(h.calls.render.length, 2)
+   gates[0].resolve()
+   await tick(); await tick()
+   assert.equal(h.calls.render.length, 3, 'B jalan setelah A selesai')
+   gates[2].resolve()
+   await h.plugin.whenIdle()
+})
+
+test('batal saat antre: refund dan posisi di belakang naik ter-update', async () => {
+   globalThis.amrender = { ...globalThis.amrender, maxConcurrentRenders: 1 }
+   const gates = []
+   const h = harness({
+      cached: true, progressEditIntervalMs: 0,
+      renderGate: () => { const gate = deferred(); gates.push(gate); return gate.promise }
+   })
+   await startConfirmed(h, { sender: 'a@s.whatsapp.net', url: 'https://alight.link/aaaa' })
+   const b = await startConfirmed(h, { sender: 'b@s.whatsapp.net', url: 'https://alight.link/bbbb' })
+   await startConfirmed(h, { sender: 'c@s.whatsapp.net', url: 'https://alight.link/cccc' })
+   assert.equal(b.user.limit, 4)
+   const cancel = await h.run('batal', b.msg(), b.extra)
+   assert.match(cancel.replies.join('\n'), /dibatalkan/)
+   assert.equal(b.user.limit, 5, 'limit antre yang batal direfund')
+   assert.deepEqual(h.plugin.renderQueue.map(s => s.sender), ['c@s.whatsapp.net'])
+   const cEdits = h.sent.filter(item => item.chat === 'c@s.whatsapp.net' &&
+      /ke-1 dari 1/.test(item.text || ''))
+   assert.ok(cEdits.length, 'posisi C naik ke 1 dan ditampilkan')
+   gates[0].resolve()
+   await tick(); await tick()
+   gates[1].resolve()
+   await h.plugin.whenIdle()
+})
+
+test('pemulihan antrean setelah restart: urut prioritas + waktu masuk, posisi tampil lagi', async () => {
+   globalThis.amrender = { ...globalThis.amrender, maxConcurrentRenders: 1 }
+   const gates = []
+   const h = harness({
+      cached: true, progressEditIntervalMs: 0, recoveryQueueDelayMs: 0,
+      renderGate: () => { const gate = deferred(); gates.push(gate); return gate.promise }
+   })
+   const users = new Map()
+   const db = {
+      jobs: new Map(), requestWrite: () => {},
+      getUser: sender => users.get(sender) || users.set(sender, { limit: 4, limitResetDate: '2026-12-25' }).get(sender),
+      getSetting: () => ({})
+   }
+   const job = (sender, tier, queuedAt, name) => ({
+      id: `job-${name}`, type: 'amrender', chatJid: sender, sender,
+      limitReserved: 1, limitResetDate: '2026-12-25', createdAt: queuedAt,
+      payload: {
+         phase: 'queued', presetUrl: `https://alight.link/${name}`,
+         res: tier === 'free' ? 480 : 720, fps: 30, tier, queuedAt, prefix: '.',
+         metadata: { ...metadata, url: `https://alight.link/${name}` },
+         mediaUrls: ['https://files.catbox.moe/a.jpg'], mediaLocal: 0
+      }
+   })
+   // Dipulihkan paralel dengan urutan acak; antrean harus tetap terurut.
+   await Promise.all([
+      h.plugin.resumeJob(job('b@s.whatsapp.net', 'free', 2000, 'bbbb'), { db, sock: h.sock }),
+      h.plugin.resumeJob(job('d@s.whatsapp.net', 'premium', 3000, 'dddd'), { db, sock: h.sock }),
+      h.plugin.resumeJob(job('c@s.whatsapp.net', 'free', 1000, 'cccc'), { db, sock: h.sock })
+   ])
+   assert.deepEqual(h.plugin.renderQueue.map(s => s.sender),
+      ['d@s.whatsapp.net', 'c@s.whatsapp.net', 'b@s.whatsapp.net'])
+   assert.match(h.allText(), /masuk lagi ke antrean global/)
+   assert.match(h.allText(), /ke-1 dari 3/, 'posisi hasil pemulihan ditampilkan')
+   for (const timer of h.timers.filter(timer => timer.ms === 0)) timer.fn() // jeda pemulihan lewat
+   await tick()
+   assert.equal(h.calls.render.length, 1)
+   assert.equal(h.calls.render[0].presetUrl, 'https://alight.link/dddd', 'premium jalan duluan')
+   for (let i = 0; i < 3; i++) { gates[i].resolve(); await tick(); await tick() }
+   await h.plugin.whenIdle()
+   assert.deepEqual(h.calls.render.map(call => call.presetUrl),
+      ['https://alight.link/dddd', 'https://alight.link/cccc', 'https://alight.link/bbbb'])
 })

@@ -29,6 +29,11 @@ on:
         required: false
         default: '[]'
         type: string
+      audio_url:
+        description: URL audio pengganti opsional (mode render)
+        required: false
+        default: ''
+        type: string
       res:
         description: Tinggi video keluaran (px)
         required: false
@@ -59,6 +64,7 @@ jobs:
       MODE: ${{ inputs.mode }}
       PRESET_URL: ${{ inputs.preset_url }}
       MEDIA_URLS: ${{ inputs.media_urls }}
+      AUDIO_URL: ${{ inputs.audio_url }}
       RES: ${{ inputs.res }}
       FPS: ${{ inputs.fps }}
       REQUEST_ID: ${{ inputs.request_id }}
@@ -87,6 +93,11 @@ jobs:
                   sys.exit('media_urls harus HTTPS publik tanpa kredensial')
           if os.environ['MODE'] == 'render' and not media_urls:
               sys.exit('mode render butuh minimal 1 media_url')
+          audio_url = os.environ.get('AUDIO_URL') or ''
+          if audio_url:
+              audio = urlparse(audio_url)
+              if audio.scheme != 'https' or not audio.hostname or audio.username or audio.password:
+                  sys.exit('audio_url harus HTTPS publik tanpa kredensial')
           if not os.environ['RES'].isdigit() or not (320 <= int(os.environ['RES']) <= 2160):
               sys.exit('res tidak valid')
           if not os.environ['FPS'].isdigit() or not (1 <= int(os.environ['FPS']) <= 60):
@@ -205,6 +216,72 @@ jobs:
           echo "inspect: $(( $(date +%s) - start ))s"
           python3 -c "import json,sys; d=json.load(open('$RUNNER_TEMP/inspect.json')); sys.exit(0 if d.get('ok') else 'inspect preset gagal')"
 
+      # Metadata lengkap (opsional, tidak pernah menggagalkan inspect):
+      # gali XML preset dari share link bila bisa ditemukan di halaman
+      # preset, lalu turunkan nama file XML, rasio, CC, audio, creator,
+      # dan waktu tampil slot secara konservatif. Heuristik CC: layer
+      # berlabel CC/coloring/color correction; tanpa bukti = field
+      # tidak ditulis (bot menyembunyikan barisnya, tidak mengarang).
+      - name: Perkaya metadata preset dari XML
+        env:
+          INSPECT_JSON: ${{ runner.temp }}/inspect.json
+        run: |
+          python3 - <<'PY'
+          import json, math, os, re, sys, urllib.request
+          path = os.environ['INSPECT_JSON']
+          try:
+              data = json.load(open(path))
+          except Exception:
+              sys.exit(0)
+          if not data.get('ok'):
+              sys.exit(0)
+          def fetch(url, limit=4_000_000):
+              req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
+              with urllib.request.urlopen(req, timeout=20) as resp:
+                  return resp.geturl(), resp.read(limit).decode('utf-8', 'replace')
+          xml, xml_name = '', ''
+          try:
+              final_url, html = fetch(os.environ['PRESET_URL'])
+              candidates = re.findall(r'https://[^"\'\\ ]+\.xml(?:\?[^"\'\\ ]*)?', html)
+              if final_url.split('?')[0].endswith('.xml'):
+                  candidates.insert(0, final_url)
+              for candidate in candidates[:3]:
+                  try:
+                      _, text = fetch(candidate.replace('\\/', '/'))
+                  except Exception:
+                      continue
+                  if '<scene' in text or '<project' in text or 'alight' in text.lower():
+                      xml, xml_name = text, candidate.split('?')[0].rsplit('/', 1)[-1]
+                      break
+          except Exception as error:
+              print(f'metadata XML tidak tersedia: {type(error).__name__}')
+          if xml_name:
+              data.setdefault('xmlFileName', xml_name)
+          width, height = data.get('width') or 0, data.get('height') or 0
+          if width and height:
+              d = math.gcd(int(width), int(height)) or 1
+              data.setdefault('ratios', [f'{int(width)//d}:{int(height)//d}'])
+          if xml:
+              labels = re.findall(r'(?:label|name|title)\s*=\s*"([^"]{1,80})"', xml, re.I)
+              cc_layers = [x for x in labels if re.search(r'\bcc\b|coloring|color correction', x, re.I)]
+              coloring = bool(re.search(r'coloring|color correction|colorbalance|hue', xml, re.I))
+              if cc_layers or coloring:
+                  data.setdefault('cc', {'has': True, 'layers': len(cc_layers), 'coloring': coloring})
+              if re.search(r'<audio[\s>]|type\s*=\s*"audio"|\.(mp3|m4a|ogg|wav)(?:"|\?)', xml, re.I):
+                  data.setdefault('hasAudio', True)
+              creator = re.search(r'(?:creator|author)\s*=\s*"([^"]{1,80})"', xml, re.I)
+              if creator:
+                  data.setdefault('creator', creator.group(1))
+              starts = [int(x) for x in re.findall(r'startTime\s*=\s*"(\d+)"', xml)]
+              slots = data.get('slots') or []
+              if slots and len(starts) >= len(slots):
+                  for slot, start in zip(slots, starts):
+                      slot.setdefault('startMs', start)
+          json.dump(data, open(path, 'w'))
+          print('metadata diperkaya:', sorted(k for k in data if k in
+                ('xmlFileName', 'ratios', 'cc', 'hasAudio', 'creator')))
+          PY
+
       - name: Unduh media pengisi slot
         if: inputs.mode == 'render'
         run: |
@@ -252,6 +329,57 @@ jobs:
           python3 -c "import json,sys; d=json.load(open('$RUNNER_TEMP/render.json')); sys.exit(0 if d.get('ok') else 'render gagal')"
           ls -la "$RUNNER_TEMP/amrender_out.mp4"
           ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate -show_entries format=duration,size -of default=noprint_wrappers=1 "$RUNNER_TEMP/amrender_out.mp4"
+
+      # Ganti audio (opsional): kegagalan di sini tidak menggagalkan
+      # render — MP4 asli tetap di-upload, render.json mencatat
+      # audioReplaced/audioNote agar bot bisa memberi tahu user jujur.
+      - name: Ganti audio hasil render
+        if: inputs.mode == 'render' && inputs.audio_url != ''
+        run: |
+          echo "[amrender] tahap: ganti audio"
+          python3 - <<'PY'
+          import json, os, subprocess
+          temp = os.environ['RUNNER_TEMP']
+          mp4 = os.path.join(temp, 'amrender_out.mp4')
+          audio = os.path.join(temp, 'audio-pengganti')
+          out = os.path.join(temp, 'amrender_audio.mp4')
+          note = ''
+          try:
+              subprocess.run(['curl', '-fsSL', '--max-time', '120', '--max-filesize', '33554432',
+                              '-A', 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/139.0.0.0 Mobile Safari/537.36',
+                              '-e', 'https://qu.ax/', os.environ['AUDIO_URL'], '-o', audio],
+                             check=True, capture_output=True, text=True)
+              if os.path.getsize(audio) == 0:
+                  raise RuntimeError('audio kosong')
+              with open(audio, 'rb') as fh:
+                  if fh.read(64).lstrip().startswith(b'<'):
+                      raise RuntimeError('audio bukan file media (halaman HTML dari uploader)')
+              duration = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration',
+                                         '-of', 'csv=p=0', mp4],
+                                        check=True, capture_output=True, text=True).stdout.strip()
+              subprocess.run(['ffmpeg', '-y', '-v', 'error', '-i', mp4, '-i', audio,
+                              '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-c:a', 'aac',
+                              '-t', duration, out],
+                             check=True, capture_output=True, text=True)
+              if os.path.getsize(out) == 0:
+                  raise RuntimeError('hasil ganti audio kosong')
+              os.replace(out, mp4)
+              replaced = True
+          except Exception as error:
+              replaced = False
+              note = str(error)[:160] or type(error).__name__
+              print(f'ganti audio gagal, pakai audio preset: {note}')
+          render_path = os.path.join(temp, 'render.json')
+          try:
+              render = json.load(open(render_path))
+          except Exception:
+              render = {'ok': True}
+          render['audioReplaced'] = replaced
+          if note:
+              render['audioNote'] = note
+          json.dump(render, open(render_path, 'w'))
+          PY
+
 
       - name: Upload hasil
         uses: actions/upload-artifact@v4

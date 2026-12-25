@@ -306,7 +306,21 @@ workflow into the render repo); `global.amrender.githubToken` is a
 fine-grained PAT (Actions read/write + Contents read on the render repo)
 that lives only in local `config.js`, is never chat-settable or logged, and
 is sent only to `api.github.com`. Preset metadata is cached in the database
-setting; sessions carry a manually reserved/refunded limit and are recorded as persistent jobs;
+setting (workflow enriches it from the preset XML when locatable: XML
+name, ratios, CC heuristic, audio presence, creator, slot start times —
+all optional, never fabricate; old cache entries stay valid); sessions
+carry a manually reserved/refunded limit and are recorded as persistent
+jobs (payload includes tier, res/fps, uploaded audio URL); media is
+collected directly or by quoting older media + `add` (passive, active
+session only; `.add` is admin-tools), audio/VN/MP3 replaces the preset
+track via the workflow `audio_url` ffmpeg swap with honest fallback;
+confirmation is tiered (free locked 480p immediate, premium picks up to
+maxRes, owner gets fps-60 options, `--res` is a within-tier preselect);
+the render queue is global (`maxConcurrentRenders` slots shared by all
+users) with effective positions shown/updated in the progress message,
+premium/partner ahead of queued free renders (FIFO within tier), owner
+bypassing without consuming a slot, queued cancel refunding, and queue
+tier/queued-at persisted for ordered recovery;
 user media goes to a public temporary uploader for the runner, which the
 command help must keep stating. Inspect/render progress is reported by
 editing one WhatsApp message in place (throttled, change-only, edit

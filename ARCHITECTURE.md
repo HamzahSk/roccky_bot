@@ -141,11 +141,37 @@ callback failures never fail the render), and extracts the MP4
 from the artifact zip in memory with entry-path/size validation (fflate).
 Preset metadata comes from a `mode=inspect` run and is cached per preset
 URL in the database setting (`amrenderPresets`, capped at 200 entries), so
-repeat presets skip the inspect run. Sessions are one per user (media
+repeat presets skip the inspect run. The workflow additionally enriches
+inspect.json from the preset XML when it can be located on the share page
+(XML file name, ratios, CC layer heuristic from layer labels, preset
+audio presence, creator, slot start times — all optional, never
+fabricated, enrichment failure never fails inspect; old inspect/cache
+entries without the fields stay valid). Sessions are one per user (media
 collected by a passive handler in the same chat within
 `sessionTimeoutMs`, default 5 minutes; expiry/cancel/failure refunds the
 manually reserved 1 limit, partner/owner free; subcommands are free).
-Confirmed renders queue globally (`maxConcurrentRenders`, default 2);
+Media can also be added by quoting an older message and typing `add`
+(passive, only with an active session in that chat; `.add` itself belongs
+to admin-tools, so `.amrender add` is the prefixed form); audio/VN/MP3
+becomes a replacement track (workflow `audio_url` input, ffmpeg swap
+after render, failure keeps the original audio with an honest note).
+Confirmation (`gas`/`.amrender render`) is tiered: free is locked to
+480p and renders immediately, premium/partner picks a resolution up to
+`maxRes` (interactive list + numeric/text reply, 2-minute choice window
+falling back to the session), owner additionally gets fps-60 options;
+`--res` is only a preselect within tier. Job payloads carry tier,
+res/fps, and the uploaded audio URL so recovery resumes the same run.
+Confirmed renders queue globally (`maxConcurrentRenders`, default 2, one
+slot pool for all chats/users): when full, the progress message shows the
+effective queue position and updates it as the queue moves (throttled
+edits, latest text flushed after the throttle window); premium/partner
+jump ahead of not-yet-started free renders, FIFO within a tier, and the
+owner bypasses the queue without consuming a slot so others never wait
+longer because of the owner. Cancelling while queued refunds and bumps
+the positions behind. Queue entries persist tier + queued-at in the job
+payload, so recovery rebuilds the queue in priority/arrival order (after
+a short registration grace) and re-displays positions; already-dispatched
+renders resume polling their GitHub run immediately;
 inspect/render run in the background so the listener's plugin timeout does
 not kill them. Sessions are recorded as persistent jobs (below), so a
 worker restart/reconnect resumes them instead of dropping them.

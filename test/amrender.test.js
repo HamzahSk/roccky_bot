@@ -58,6 +58,12 @@ test('normalizePresetMetadata memvalidasi bentuk dan slot', () => {
    const meta = normalizePresetMetadata(inspectJson, PRESET)
    assert.equal(meta.slotCount, 2)
    assert.deepEqual(meta.slots, [{ type: 'image' }, { type: 'video' }])
+   // inspect.json lama tanpa field lengkap: tetap valid, field null.
+   assert.equal(meta.xmlFileName, null)
+   assert.deepEqual(meta.ratios, [])
+   assert.equal(meta.cc, null)
+   assert.equal(meta.hasAudio, null)
+   assert.equal(meta.creator, null)
    assert.throws(() => normalizePresetMetadata({ ok: false }, PRESET), AmrenderError)
    assert.throws(() => normalizePresetMetadata({ ...inspectJson, slotCount: 99 }, PRESET), AmrenderError)
 })
@@ -208,4 +214,32 @@ test('onProgress: jobs API gagal dan callback melempar tidak menggagalkan render
       onProgress: () => { throw new Error('callback rusak') }
    })
    assert.deepEqual([...result.mp4], [9, 9, 9])
+})
+
+
+test('normalizePresetMetadata: field lengkap divalidasi + dibatasi', () => {
+   const meta = normalizePresetMetadata({
+      ...inspectJson,
+      xmlFileName: 'folder/preset jj.xml', ratios: ['9:16', '9/16', 'jahat', '1:1'],
+      cc: { has: true, layers: 3, coloring: true }, hasAudio: true, creator: 'rnzdzy',
+      slots: [{ type: 'image', startMs: 0 }, { type: 'video', startMs: 10900 }]
+   }, PRESET)
+   assert.equal(meta.xmlFileName, 'preset jj.xml')
+   assert.deepEqual(meta.ratios, ['9:16', '1:1'])
+   assert.deepEqual(meta.cc, { has: true, layers: 3, coloring: true })
+   assert.equal(meta.hasAudio, true)
+   assert.equal(meta.creator, 'rnzdzy')
+   assert.equal(meta.slots[1].startMs, 10900)
+   const bad = normalizePresetMetadata({
+      ...inspectJson, xmlFileName: 'jahat.exe', cc: { has: 'ya' }, hasAudio: 'ada',
+      slots: [{ type: 'image', startMs: -5 }, { type: 'video', startMs: 'x' }]
+   }, PRESET)
+   assert.equal(bad.xmlFileName, null)
+   assert.equal(bad.cc, null)
+   assert.equal(bad.hasAudio, null)
+   assert.deepEqual(bad.slots, [{ type: 'image' }, { type: 'video' }])
+})
+
+test('estimateRenderSeconds: fps 60 lebih lama dari 30', () => {
+   assert.ok(estimateRenderSeconds(26400, 1080, 60) > estimateRenderSeconds(26400, 1080, 30))
 })

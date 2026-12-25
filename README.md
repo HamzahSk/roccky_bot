@@ -285,24 +285,36 @@ Downloader dan pencarian terpisah, anonim tanpa akun (1 limit):
 ## Render preset Alight Motion (WhatsApp)
 
 `.amrender <url preset>` / `.jjam <url preset>` (kategori `maker`, 1 limit)
-me-render preset Alight Motion di GitHub Actions, bukan di panel. Tambahkan
-`--res 1080` untuk tinggi output lebih besar (default 720, maks sesuai
-config). Alurnya: bot mengecek metadata preset (judul, durasi, jumlah slot
-foto/video; hasil cek di-cache, preset yang sama berikutnya langsung),
-lalu kamu mengirim foto/video sejumlah slot di chat yang sama dalam batas
-waktu sesi (default 5 menit) sambil bot membalas progres `3/6`. Boleh
-kirim lebih sedikit — slot sisa memakai media terakhir. Konfirmasi dengan
-`.amrender render` (atau tombol), batal dengan `.amrender batal`, cek sesi
-dengan `.amrender status`. Estimasi render preset ±26 detik: 720p ±3
-menit, 1080p ±7 menit (tergantung durasi preset); hasil MP4 dikirim ke
-chat. Selama inspect/render, satu pesan progres di chat diperbarui di
-tempat (edit pesan, di-throttle) mengikuti tahap workflow GitHub —
-antre, install mesin, unduh media, render, upload — lengkap dengan waktu
-berjalan dan estimasi sisa; workflow render berjalan headless di bawah
-xvfb. Limit dikembalikan bila sesi batal/kedaluwarsa atau render gagal.
-Foto/video yang kamu kirim di-upload sementara ke uploader publik
-(uguu/quax/catbox) agar mesin render bisa mengunduhnya — jangan kirim media
-privat.
+me-render preset Alight Motion di GitHub Actions, bukan di panel. Bot
+mengecek metadata preset (judul, file XML, resolusi/rasio, durasi, slot
+foto/video + urutan tampil, CC/audio/creator bila terbaca dari XML
+preset; hasil cek di-cache), lalu menampilkan kartu sesi. Kirim foto/video
+sejumlah slot di chat yang sama dalam batas waktu sesi (default 5 menit),
+atau quote media lama lalu ketik `add` (juga `.amrender add`). Kirim
+audio/VN/MP3 untuk mengganti audio preset (diganti dengan ffmpeg di
+runner; gagal ganti audio = video tetap dikirim dengan audio preset +
+catatan). Boleh kirim media lebih sedikit — slot sisa memakai media
+terakhir. Konfirmasi dengan `gas` / `.amrender render` (atau tombol):
+pengguna free terkunci di 480p dan langsung render, premium memilih
+resolusi sampai maks config (list interaktif + balas nomor), owner ada
+opsi ekstra fps 60. `--res` di awal hanya preselect sesuai tier (free
+yang melebihi diturunkan ke 480 + pemberitahuan). Render berjalan maks
+`maxConcurrentRenders` bersamaan secara global (semua chat/user berbagi
+slot yang sama); bila penuh, render masuk antrean dan posisinya
+ditampilkan serta diperbarui di pesan progres — pengguna premium/partner
+diprioritaskan mendahului antrean free (sesama tier urut waktu masuk),
+owner bebas tanpa antre dan tidak memakan slot. Batal dengan
+`.amrender batal` (termasuk saat antre, limit kembali), cek sesi dengan
+`.amrender status`. Estimasi render
+preset ±26 detik: 720p ±3 menit, 1080p ±7 menit (tergantung durasi
+preset); hasil MP4 dikirim ke chat. Selama inspect/render, satu pesan
+progres di chat diperbarui di tempat (edit pesan, di-throttle) mengikuti
+tahap workflow GitHub — antre, install mesin, unduh media, render,
+upload — lengkap dengan waktu berjalan dan estimasi sisa; workflow
+render berjalan headless di bawah xvfb. Limit dikembalikan bila sesi
+batal/kedaluwarsa atau render gagal. Foto/video/audio yang kamu kirim
+di-upload sementara ke uploader publik (catbox/uguu/quax) agar mesin
+render bisa mengunduhnya — jangan kirim media privat.
 
 Setup owner:
 
