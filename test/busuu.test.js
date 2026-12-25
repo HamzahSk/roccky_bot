@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
    busuuMe, busuuNextLesson, busuuSubmitExercise, busuuSubmitFinished,
-   normalizeBusuuExercise, normalizeBusuuAnswer, BusuuError
+   normalizeBusuuExercise, normalizeBusuuAnswer, busuuHtmlToWhatsApp, BusuuError
 } from '../lib/scrapers/busuu.js'
 import {
    setBusuuSession, getBusuuSession, clearBusuuSession, validateBusuuCookie
@@ -209,4 +209,113 @@ test('alur learn plugin: login, jawab tombol + ketik, submit, selesai', async ()
    assert.equal(user.busuuLearn, undefined)
    assert.ok(replies.some(text => text.includes('Lesson selesai')))
    assert.ok(replies.some(text => text.includes('750/750')))
+})
+
+
+test('HTML materi Busuu jadi format WhatsApp', () => {
+   assert.equal(
+      busuuHtmlToWhatsApp('follow carefully!<br><br>To express <b>necessity</b>, use "<b>have to</b>" &amp; <i>must</i>.'),
+      'follow carefully!\n\nTo express *necessity*, use "*have to*" & _must_.'
+   )
+   const tip = normalizeBusuuExercise(
+      { id: 'ex_tip', type: 'tip', content: { text: 'str_html' } },
+      { translation_map: { str_html: { id: { value: 'Satu<br><b>dua</b>' } } }, entity_map: {} },
+      'id'
+   )
+   assert.equal(tip.prompt, 'Satu\n*dua*')
+   assert.ok(!tip.prompt.includes('<'))
+})
+
+test('susun kata menampilkan token teracak, pilihan dari distractors, media entity', () => {
+   const body = {
+      translation_map: {
+         str_sentence: { id: { value: 'Mix the ingredients carefully' }, en: { audio: 'https://cdn.busuu.com/audio/x.mp3' } },
+         str_wrong: { id: { value: 'Mix the cake' } }
+      },
+      entity_map: {
+         entity_sentence: {
+            phrase: 'str_sentence',
+            image_urls: { M: 'https://cdn.busuu.com/img/x.jpg' },
+            video_urls: { mp4: { M: 'https://cdn.busuu.com/video/x.mp4' } }
+         },
+         entity_wrong: { phrase: 'str_wrong' }
+      }
+   }
+   const arrange = normalizeBusuuExercise(
+      { id: 'ex_24', type: '24', content: { sentence: 'entity_sentence' } }, body, 'id')
+   assert.equal(arrange.kind, 'typing')
+   assert.deepEqual([...arrange.tokens].sort(), ['Mix', 'carefully', 'ingredients', 'the'])
+   assert.notEqual(arrange.tokens.join(' '), arrange.correctText)
+   assert.ok(arrange.prompt.includes(arrange.tokens.join(' • ')))
+   assert.deepEqual(arrange.media.map(item => item.type), ['video', 'audio'])
+
+   const choice = normalizeBusuuExercise(
+      { id: 'ex_26', type: '26a_img', content: { sentence: 'entity_sentence', distractors: ['entity_wrong'] } },
+      body, 'id')
+   assert.equal(choice.kind, 'choice')
+   assert.equal(choice.options.length, 2)
+   assert.equal(choice.options[choice.correctIndex].text, 'Mix the ingredients carefully')
+
+   const incomplete = normalizeBusuuExercise(
+      { id: 'ex_bad', type: '24', content: {} }, body, 'id')
+   assert.equal(incomplete.kind, 'unsupported')
+})
+
+test('learn: penomoran tanpa lompat, audio jadi VN, video terkirim, media gagal tidak menggagalkan soal', async () => {
+   globalThis.sessionSecret = 's'.repeat(40)
+   const lesson = {
+      language: 'en', courseId: 'course_pack_en_complete', level: 'a2',
+      packLevelId: 'level_a2', objectiveId: 'objective_1', objectiveTitle: 'Baking a cake',
+      unitId: 'unit_1', unitType: 'grammar', points: 5, exerciseCount: 4,
+      activities: [{
+         id: 'activity_1', type: 'mixed',
+         exercises: [
+            { id: 'ex_1', type: 'tip', kind: 'info', prompt: 'Materi', media: [{ type: 'audio', url: 'https://cdn.busuu.com/a.mp3' }] },
+            { id: 'ex_2', type: 'matchUpEntity', kind: 'unsupported', prompt: '' },
+            { id: 'ex_3', type: 'comprehension_video', kind: 'info', prompt: 'Tonton', media: [{ type: 'video', url: 'https://cdn.busuu.com/v.mp4' }, { type: 'image', url: 'https://cdn.busuu.com/i.jpg' }] },
+            { id: 'ex_4', type: '24', kind: 'typing', prompt: 'Susun: the • Mix', correctText: 'Mix the' }
+         ]
+      }]
+   }
+   const plugin = createBusuuPlugin({
+      busuuMe: async () => ({ uid: 1, interfaceLanguage: 'id', learningDefault: 'en' }),
+      busuuUserUuid: async () => 'uuid-36',
+      busuuNextLesson: async () => lesson,
+      busuuSubmitExercise: async () => ({ submitted: true }),
+      busuuSubmitFinished: async () => ({ submitted: true }),
+      busuuProgress: async () => ({ completed: 1, entries: 2, completedLessons: null }),
+      busuuSessionId: () => 'session-uuid',
+      fetchMedia: async url => {
+         if (url.endsWith('.jpg')) throw new Error('media down')
+         return Buffer.from('media')
+      }
+   })
+   const user = {}
+   const replies = []
+   const sentMedia = []
+   const makeMessage = () => ({
+      chat: '6281@s.whatsapp.net', sender: '6281@s.whatsapp.net', isGroup: false,
+      reply: async text => { replies.push(text) },
+      react: async () => {}
+   })
+   const sock = {
+      sendButton: async (chat, payload) => { replies.push(payload.text) },
+      sendMedia: async (chat, buffer, caption, quoted, content) => { sentMedia.push(content) }
+   }
+   const ctx = text => ({ sock, db: { requestWrite() {} }, user, isPrefix: '.', text })
+
+   await plugin.commandHandler.run(makeMessage(), ctx('login a=1; b=2'))
+   await plugin.commandHandler.run(makeMessage(), ctx('learn'))
+   assert.ok(replies.some(text => text.includes('(1/3)')))
+   assert.deepEqual(sentMedia, [{ ptt: true }])
+   await plugin.commandHandler.run(makeMessage(), ctx('jawab lanjut'))
+   // unsupported dilewati: nomor berikutnya 2/3, bukan 3/4; video terkirim,
+   // gambar gagal tapi soal tetap tampil.
+   assert.ok(replies.some(text => text.includes('(2/3)')))
+   assert.ok(sentMedia.some(content => content.type === 'video'))
+   await plugin.commandHandler.run(makeMessage(), ctx('jawab lanjut'))
+   assert.ok(replies.some(text => text.includes('(3/3)')))
+   await plugin.passiveHandler.run(makeMessage(), { ...ctx(''), body: 'Mix the' })
+   assert.ok(replies.some(text => text.includes('Lesson selesai')))
+   assert.ok(replies.some(text => text.includes('dilewati 1')))
 })

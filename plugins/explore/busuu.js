@@ -16,6 +16,7 @@ import {
    busuuSessionStatus, BusuuSessionError
 } from '../../lib/busuu-session.js'
 import { reportError } from '../../lib/runtime.js'
+import { fetchBuffer } from '../../lib/http.js'
 
 const LEARN_TTL_MS = 30 * 60 * 1000
 const LANGUAGE_NAMES = {
@@ -46,7 +47,9 @@ export const parseBusuuCookieInput = input => {
 export const createBusuuPlugin = (deps = {}) => {
    const api = {
       busuuMe, busuuUserUuid, busuuCourses, busuuProgress, busuuNextLesson,
-      busuuSubmitExercise, busuuSubmitFinished, busuuSessionId, ...deps
+      busuuSubmitExercise, busuuSubmitFinished, busuuSessionId,
+      fetchMedia: async url => (await fetchBuffer(url, { maxBytes: 16 * 1024 * 1024, timeoutMs: 30000 })).buffer,
+      ...deps
    }
 
    const run = async (m, { sock, db, user, isPrefix, text }) => {
@@ -138,6 +141,24 @@ export const createBusuuPlugin = (deps = {}) => {
       const flatExercises = state => state.lesson.activities.flatMap(activity =>
          activity.exercises.map(exercise => ({ activity, exercise })))
 
+      // Audio soal -> voice note, video -> pesan video, gambar -> pesan
+      // gambar. Kegagalan media tidak menggagalkan soal teksnya.
+      const sendExerciseMedia = async exercise => {
+         for (const media of exercise.media ?? []) {
+            try {
+               const buffer = await api.fetchMedia(media.url)
+               if (media.type === 'audio')
+                  await sock.sendMedia(m.chat, buffer, '', m, { ptt: true })
+               else if (media.type === 'video')
+                  await sock.sendMedia(m.chat, buffer, '🎬 Perhatikan videonya:', m, { type: 'video', mimetype: 'video/mp4' })
+               else if (media.type === 'image')
+                  await sock.sendMedia(m.chat, buffer, '', m, { type: 'image' })
+            } catch (error) {
+               reportError('busuu-media', error)
+            }
+         }
+      }
+
       const sendExercise = async state => {
          const items = flatExercises(state)
          while (state.index < items.length && items[state.index].exercise.kind === 'unsupported') {
@@ -147,7 +168,13 @@ export const createBusuuPlugin = (deps = {}) => {
          if (state.index >= items.length) return finishLesson(state)
          saveLearn(state)
          const { exercise } = items[state.index]
-         const heading = `📚 *${state.lesson.objectiveTitle || 'Lesson Busuu'}* (${state.index + 1}/${items.length})`
+         // Penomoran hanya menghitung exercise yang benar-benar dikerjakan,
+         // supaya tidak melompat saat tipe tak didukung dilewati.
+         const supported = items.filter(item => item.exercise.kind !== 'unsupported')
+         const shownIndex = items.slice(0, state.index + 1)
+            .filter(item => item.exercise.kind !== 'unsupported').length
+         const heading = `📚 *${state.lesson.objectiveTitle || 'Lesson Busuu'}* (${shownIndex}/${supported.length})`
+         await sendExerciseMedia(exercise)
          if (exercise.kind === 'info') {
             const view = `${heading}\n\n${exercise.prompt}\n\nKetuk Lanjut kalau sudah dibaca.`
             return sendButtons(view, [
