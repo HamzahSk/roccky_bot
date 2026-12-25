@@ -39,6 +39,7 @@ import { completeJob, createJob, registerJobHandler, releaseJob, updateJob } fro
 import {
    PHOTO_FIT_LABELS, PHOTO_FIT_MODES, fitPhoto, normalizePhotoFitMode, parsePhotoFitRatio
 } from '../../lib/photo-fit.js'
+import { albumCache, isAlbumQuoted } from '../../lib/album-cache.js'
 import { reportError } from '../../lib/runtime.js'
 import { catbox, quax, uguu } from '../../lib/scrapers/uploader.js'
 
@@ -187,7 +188,7 @@ export const formatCapcutSessionCard = session => {
    lines.push('⌞─────────────────⌟', '', '*Langkah selanjutnya:*')
    const remaining = needed - session.photos.length
    if (remaining > 0) {
-      lines.push(`• Kirim *${remaining}* foto lagi (JPEG/PNG, maks 2 MB per foto) ke chat ini, atau quote foto lama lalu ketik *add*.`)
+      lines.push(`• Kirim *${remaining}* foto lagi (JPEG/PNG, maks 2 MB per foto) ke chat ini, atau quote foto/album lama lalu ketik *add*.`)
       lines.push('• Boleh lebih sedikit: slot sisa memakai foto terakhir.')
    } else lines.push('• Foto lengkap.')
    lines.push(`• Mode foto: ketik *mode crop* / *mode fit* / *mode blur* / *mode normal* (atau ${prefix}capcut mode).`)
@@ -270,6 +271,7 @@ export const createCapcutPlugin = (deps = {}) => {
    const progressEditIntervalMs = deps.progressEditIntervalMs ?? 8000
    const recoveryQueueDelayMs = deps.recoveryQueueDelayMs ?? 2000
    const secretOverride = deps.sessionSecret
+   const albums = deps.albumCache || albumCache
 
    const sessions = new Map() // sender -> sesi kumpul/render (satu per user)
    const renderQueue = []
@@ -768,31 +770,34 @@ export const createCapcutPlugin = (deps = {}) => {
       return null
    }
 
-   const acceptPhoto = async (session, m, source) => {
+   // batch: jalur album — tanpa balasan per foto, hasil dikembalikan
+   // sebagai { ok } agar pemanggil merangkum sekali di akhir.
+   const acceptPhoto = async (session, m, source, { batch = false } = {}) => {
       const needed = capcutPhotoSlots(session.detail)
+      const reject = text => batch ? { ok: false } : m.reply(text)
       if (!imageKind(source))
-         return m.reply('❌ Render CapCut hanya menerima foto JPEG/PNG. Kirim foto, atau quote foto lama lalu ketik *add*.')
+         return reject('❌ Render CapCut hanya menerima foto JPEG/PNG. Kirim foto, atau quote foto/album lama lalu ketik *add*.')
       if (session.photos.length >= needed)
-         return m.reply(`Slot foto sudah penuh (${needed}/${needed}). Ketik *gas* untuk mulai render.`)
+         return reject(`Slot foto sudah penuh (${needed}/${needed}). Ketik *gas* untuk mulai render.`)
       let buffer
       try { buffer = await source.download() }
       catch (error) {
          reportError('Plugin maker/capcut photo download', error)
-         return m.reply('❌ Foto gagal diunduh bot (mungkin sudah kedaluwarsa di WhatsApp), kirim ulang ya.')
+         return reject('❌ Foto gagal diunduh bot (mungkin sudah kedaluwarsa di WhatsApp), kirim ulang ya.')
       }
       if (!Buffer.isBuffer(buffer) || !buffer.length)
-         return m.reply('❌ Foto kosong/tidak terbaca, kirim ulang ya.')
+         return reject('❌ Foto kosong/tidak terbaca, kirim ulang ya.')
       let ext = sniffImage(buffer)
       if (!ext)
-         return m.reply('❌ File itu bukan JPEG/PNG yang valid. Kirim foto JPEG/PNG ya.')
+         return reject('❌ File itu bukan JPEG/PNG yang valid. Kirim foto JPEG/PNG ya.')
       if (buffer.length > CAPCUT_MAX_PHOTO_BYTES) {
          if (buffer.length > 8 * 1024 * 1024)
-            return m.reply('❌ Foto terlalu besar (maks 2 MB; kompres otomatis hanya sanggup sampai 8 MB / 4 juta piksel). Kecilkan dulu ya.')
+            return reject('❌ Foto terlalu besar (maks 2 MB; kompres otomatis hanya sanggup sampai 8 MB / 4 juta piksel). Kecilkan dulu ya.')
          let compressed = null
          try { compressed = await compressPhoto(buffer) }
          catch (error) { reportError('Plugin maker/capcut photo compress', error) }
          if (!Buffer.isBuffer(compressed) || !compressed.length || compressed.length > CAPCUT_MAX_PHOTO_BYTES)
-            return m.reply('❌ Foto di atas 2 MB dan gagal dikompres otomatis (helper kompres maks 8 MB / 4 juta piksel / 2048px). Kirim versi lebih kecil ya.')
+            return reject('❌ Foto di atas 2 MB dan gagal dikompres otomatis (helper kompres maks 8 MB / 4 juta piksel / 2048px). Kirim versi lebih kecil ya.')
          buffer = compressed
          ext = sniffImage(buffer) || 'jpg'
       }
@@ -807,11 +812,51 @@ export const createCapcutPlugin = (deps = {}) => {
       session.photos.push(entry)
       armExpiry(session)
       await syncJob(session)
+      if (batch) return { ok: true }
       if (session.photos.length >= needed) {
          await m.reply('✅ Foto lengkap.')
          return promptPhotos(session)
       }
       return m.reply(formatCapcutSessionCard(session))
+   }
+
+   // Quote album + add: terima semua foto anak berurutan sampai slot
+   // penuh; video anak album dilewati (CapCut foto saja).
+   const acceptAlbum = async (session, m, children) => {
+      const needed = capcutPhotoSlots(session.detail)
+      let added = 0, skippedVideo = 0, skippedFull = 0, failed = 0
+      for (const child of children) {
+         const type = child?.type || ''
+         const mimetype = child?.mimetype || child?.msg?.mimetype || ''
+         if (type === 'videoMessage' || mimetype.startsWith('video/')) { skippedVideo++; continue }
+         if (session.photos.length >= needed) { skippedFull++; continue }
+         const result = await acceptPhoto(session, m, child, { batch: true })
+         if (result?.ok) added++
+         else failed++
+      }
+      const notes = [
+         skippedVideo && `${skippedVideo} video dilewati (render CapCut hanya foto)`,
+         skippedFull && `${skippedFull} foto dilewati karena slot sudah penuh`,
+         failed && `${failed} foto gagal diambil`
+      ].filter(Boolean)
+      await m.reply(`📸 Album: *${added} foto masuk*` +
+         (notes.length ? `, ${notes.join(', ')}` : '') +
+         `. Slot sekarang ${session.photos.length}/${needed}.`)
+      if (session.photos.length >= needed) return promptPhotos(session)
+      return m.reply(formatCapcutSessionCard(session))
+   }
+
+   // add (pasif maupun .capcut add): quote foto tunggal seperti lama,
+   // quote album mengambil anak-anaknya dari cache album masuk.
+   const handleAdd = async (session, m, prefix) => {
+      const quoted = m.quoted
+      if (quoted?.download) return acceptPhoto(session, m, quoted)
+      const children = quoted?.id ? albums.get(quoted.chat || m.chat, quoted.id) : null
+      if (children?.length) return acceptAlbum(session, m, children)
+      if (isAlbumQuoted(quoted))
+         return m.reply('❌ Album itu tidak ada di ingatan bot — album yang dikirim sebelum bot online/restart (atau sudah lebih dari 1 jam) tidak bisa diambil isinya. Kirim ulang fotonya ke chat ini, atau quote satu foto lalu ketik *add*.')
+      return m.reply('Quote foto/album lama, lalu ketik *add*' +
+         (prefix ? ` (atau ${prefix}capcut add).` : '.'))
    }
 
    const startRenderSession = async (m, ctx, input) => {
@@ -1261,9 +1306,7 @@ export const createCapcutPlugin = (deps = {}) => {
          if (sub === 'add') {
             if (!existing || existing.state !== 'collecting' || existing.chat !== m.chat)
                return m.reply('Tidak ada sesi render CapCut yang menunggu foto di chat ini.')
-            if (!m.quoted?.download)
-               return m.reply('Quote foto lama, lalu ketik *add* (atau ' + prefix + 'capcut add).')
-            return acceptPhoto(existing, m, m.quoted)
+            return handleAdd(existing, m, prefix)
          }
          if (sub === 'batal' || sub === 'cancel') {
             if (!existing) return m.reply('Tidak ada sesi render CapCut aktif.')
@@ -1302,11 +1345,7 @@ export const createCapcutPlugin = (deps = {}) => {
             return setPhotoMode(session, m, modeMatch[1])
          if (session.state !== 'collecting') return
          if (body === 'gas') return confirmRender(session)
-         if (body === 'add') {
-            if (!m.quoted?.download)
-               return m.reply('Quote foto lama, lalu ketik *add*.')
-            return acceptPhoto(session, m, m.quoted)
-         }
+         if (body === 'add') return handleAdd(session, m)
          if (body === 'batal') {
             closeSession(session, { refundLimit: true })
             return m.reply('❌ Sesi render CapCut dibatalkan. Limit dikembalikan.')

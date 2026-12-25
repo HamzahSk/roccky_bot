@@ -7,6 +7,7 @@ import {
 import {
    setCapcutSession, getCapcutSession, maskEmail, CapcutSessionError
 } from '../lib/capcut-session.js'
+import { createAlbumCache } from '../lib/album-cache.js'
 
 // Offline DI tests for .capcut/.ccrender: no CapCut/GPTMail network, no WA.
 // API mocks are injected via createCapcutPlugin({ api }); the session secret
@@ -111,6 +112,7 @@ const harness = (overrides = {}) => {
       progressEditIntervalMs: 0,
       recoveryQueueDelayMs: 0,
       sessionSecret: SECRET,
+      albumCache: overrides.albumCache || createAlbumCache(),
       config: { maxConcurrentRenders: 1, sessionTimeoutMs: 5 * 60 * 1000, ...(overrides.config || {}) }
    })
    const [command, passive] = plugin.handlers
@@ -651,4 +653,51 @@ test('mode foto dipulihkan dari payload job setelah restart', async () => {
    const session = h.plugin.sessions.get('62811@s.whatsapp.net')
    assert.equal(session.photoMode, 'fit')
    assert.match(h.allText(), /ᴍᴏᴅᴇ ғᴏᴛᴏ : \*fit/, 'kartu pemulihan menampilkan mode')
+})
+
+test('quote album + add: foto anak masuk sampai slot, video dilewati; album tak dikenal jujur', async () => {
+   const albums = createAlbumCache()
+   const chat = '62811@s.whatsapp.net'
+   const child = (id, type, buffer) => albums.record({
+      chat, parentId: 'ALBUM-CC', childId: id,
+      source: {
+         type, mimetype: type === 'videoMessage' ? 'video/mp4' : 'image/jpeg',
+         msg: { mimetype: type === 'videoMessage' ? 'video/mp4' : 'image/jpeg' },
+         download: async () => buffer
+      }
+   })
+   child('c1', 'imageMessage', JPEG)
+   child('c2', 'videoMessage', MP4)
+   child('c3', 'imageMessage', PNG)
+   child('c4', 'imageMessage', JPEG) // melebihi 2 slot
+   const h = harness({ albumCache: albums })
+   h.login()
+   await h.run(`render ${TID}`)
+   const addMsg = h.message({
+      body: 'add',
+      quoted: {
+         type: 'albumMessage', id: 'ALBUM-CC', chat,
+         expectedImageCount: 3, expectedVideoCount: 1, download: null
+      }
+   })
+   await h.passive.run(addMsg, { sock: h.sock })
+   const replies = addMsg.replies.join('\n')
+   assert.match(replies, /Album: \*2 foto masuk\*/)
+   assert.match(replies, /1 video dilewati/)
+   assert.match(replies, /1 foto dilewati karena slot sudah penuh/)
+   assert.match(replies, /Slot sekarang 2\/2/)
+   const session = h.plugin.sessions.get(chat)
+   assert.equal(session.photos.length, 2)
+   assert.ok(session.photos[0].buffer.equals(JPEG))
+   assert.ok(session.photos[1].buffer.equals(PNG), 'urutan anak album dipertahankan')
+
+   // Album yang tidak ada di cache (sebelum bot online): pesan jujur,
+   // bukan generik "Quote foto lama".
+   const unknown = h.message({
+      quoted: { type: 'albumMessage', id: 'ALBUM-LAMA', chat, expectedImageCount: 2, download: null }
+   })
+   await h.run('add', { m: unknown })
+   assert.match(unknown.replies.join('\n'), /tidak ada di ingatan bot/)
+   assert.match(unknown.replies.join('\n'), /sebelum bot online\/restart/)
+   assert.equal(session.photos.length, 2, 'album tak dikenal tidak mengubah sesi')
 })

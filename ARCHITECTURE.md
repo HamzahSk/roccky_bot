@@ -255,7 +255,11 @@ record (`lib/capcut-session.js`, AES-256-GCM/HKDF from
 method + masked email + cooldown metadata in plaintext), and render
 needs an SG-stack session (US-stack sessions get ret 1015 on the
 upload/save/render plane). Photo sessions mirror amrender (metadata
-card, direct photos or quote + `add`, `gas`/`batal`/`status`, JPEG/PNG
+card, direct photos or quote + `add` (quoting an album container
+resolves its children from `lib/album-cache.js`, the bounded
+in-memory metadata cache serialize fills from MEDIA_ALBUM-associated
+child messages; pre-online albums honestly cannot be read),
+`gas`/`batal`/`status`, JPEG/PNG
 ≤2 MiB with bounded auto-compress, fewer photos than slots reuse the
 last), reserve 3 limit manually (partner/owner free, refund on
 cancel/expiry/failure), and queue globally

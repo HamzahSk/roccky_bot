@@ -2,6 +2,7 @@ import test, { beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { createAmrenderPlugin, formatSessionCard, parseAmrenderArgs, parseResolutionChoice, resolutionOptions } from '../plugins/maker/amrender.js'
 import { amrenderConfig } from '../lib/amrender.js'
+import { createAlbumCache } from '../lib/album-cache.js'
 
 const PRESET = 'https://alight.link/abc123'
 const savedConfig = globalThis.amrender
@@ -21,7 +22,7 @@ const metadata = {
    cc: { has: true, layers: 3, coloring: true }, hasAudio: true, creator: 'rnzdzy'
 }
 
-const harness = ({ inspectError, renderError, cached = false, cachedMetadata, fitPhoto, fetchMedia, progressEvents = [], editFails = false, progressEditIntervalMs, renderGate, recoveryQueueDelayMs } = {}) => {
+const harness = ({ inspectError, renderError, cached = false, cachedMetadata, fitPhoto, fetchMedia, progressEvents = [], editFails = false, progressEditIntervalMs, renderGate, recoveryQueueDelayMs, albumCache } = {}) => {
    let clock = 1_000_000
    const calls = { inspect: 0, render: [], upload: [], fit: [], fetch: [] }
    const timers = []
@@ -59,7 +60,8 @@ const harness = ({ inspectError, renderError, cached = false, cachedMetadata, fi
       progressEditIntervalMs,
       recoveryQueueDelayMs,
       setTimer: (fn, ms) => { const timer = { fn, ms }; timers.push(timer); return timer },
-      clearTimer: () => {}
+      clearTimer: () => {},
+      albumCache: albumCache || createAlbumCache()
    })
    const [command, passive] = plugin.handlers
    const sent = []
@@ -658,4 +660,47 @@ test('mode foto ikut payload job dan dipulihkan setelah restart', async () => {
    assert.equal(session.photoMode, 'blur')
    assert.equal(session.media[0].kind, 'image')
    assert.match(h.allText(), /ᴍᴏᴅᴇ ғᴏᴛᴏ : \*blur/, 'kartu pemulihan menampilkan mode')
+})
+
+test('quote album + add: anak foto/video masuk sampai slot; album tak dikenal jujur', async () => {
+   const albums = createAlbumCache()
+   const chat = '62811@s.whatsapp.net'
+   const child = (id, type) => albums.record({
+      chat, parentId: 'ALBUM-AM', childId: id,
+      source: {
+         type, mimetype: type === 'videoMessage' ? 'video/mp4' : 'image/jpeg',
+         msg: { mimetype: type === 'videoMessage' ? 'video/mp4' : 'image/jpeg' },
+         download: async () => Buffer.from([0xff, 0xd8, 0xff])
+      }
+   })
+   child('a1', 'imageMessage')
+   child('a2', 'videoMessage')
+   child('a3', 'imageMessage')
+   child('a4', 'imageMessage') // melebihi 3 slot
+   const h = harness({ cached: true, albumCache: albums })
+   await h.run(PRESET)
+   const addMsg = h.message({
+      body: 'add', text: 'add',
+      quoted: {
+         type: 'albumMessage', id: 'ALBUM-AM', chat,
+         expectedImageCount: 3, expectedVideoCount: 1, download: null
+      }
+   })
+   await h.passive.run(addMsg, { sock: h.sock })
+   const replies = addMsg.replies.join('\n')
+   assert.match(replies, /Album: \*3 media masuk\*/)
+   assert.match(replies, /1 media dilewati karena slot sudah penuh/)
+   assert.match(replies, /Slot sekarang 3\/3/)
+   const session = h.plugin.sessions.get(chat)
+   assert.deepEqual(session.media.map(entry => entry.kind), ['image', 'video', 'image'])
+   assert.equal(h.calls.upload.length, 3)
+
+   // Album tak dikenal lewat subcommand berprefix: pesan jujur.
+   const unknown = h.message({
+      quoted: { type: 'albumMessage', id: 'ALBUM-LAMA', chat, expectedImageCount: 2, download: null }
+   })
+   await h.run('add', unknown)
+   assert.match(unknown.replies.join('\n'), /tidak ada di ingatan bot/)
+   assert.match(unknown.replies.join('\n'), /sebelum bot online\/restart/)
+   assert.equal(session.media.length, 3)
 })

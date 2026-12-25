@@ -42,6 +42,7 @@ lib/
   capcut-session.js         per-user CapCut account session, AES-256-GCM at rest (sessionSecret)
   amrender.js               Alight Motion render client: GitHub Actions dispatch/poll/artifact (config amrender)
   photo-fit.js              photo fit modes for renders (normal/crop/fit/blur via sharp, ratio parsing, maxBytes)
+  album-cache.js            bounded in-memory album-child metadata cache (quote album + add for renders)
   job-recovery.js           persistent long-running task jobs + restart recovery registry (db.jobs)
   premium.js                premium packages/status/grant/revoke, buyprem pending + prices (setting.premiumStore)
   mcp-server.js             optional in-process MCP endpoint for AI agents (config mcp, bearer token)
@@ -320,7 +321,11 @@ all optional, never fabricate; old cache entries stay valid); sessions
 carry a manually reserved/refunded limit and are recorded as persistent
 jobs (payload includes tier, res/fps, uploaded audio URL, photo mode);
 media is collected directly or by quoting older media + `add` (passive,
-active session only; `.add` is admin-tools), audio/VN/MP3 replaces the preset
+active session only; `.add` is admin-tools; quoting an album container
+takes its children from the bounded in-memory `lib/album-cache.js`
+that serialize fills from MEDIA_ALBUM-associated child messages —
+albums sent before the bot was online honestly cannot be read),
+audio/VN/MP3 replaces the preset
 track via the workflow `audio_url` ffmpeg swap with honest fallback;
 confirmation is tiered (free locked 480p immediate, premium picks up to
 maxRes, owner gets fps-60 options, `--res` is a within-tier preselect);

@@ -24,6 +24,7 @@ import { completeJob, createJob, registerJobHandler, releaseJob, updateJob } fro
 import {
    PHOTO_FIT_LABELS, PHOTO_FIT_MODES, fitPhoto, normalizePhotoFitMode, parsePhotoFitRatio
 } from '../../lib/photo-fit.js'
+import { albumCache, isAlbumQuoted } from '../../lib/album-cache.js'
 import { reportError } from '../../lib/runtime.js'
 import { catbox, quax, uguu } from '../../lib/scrapers/uploader.js'
 
@@ -127,7 +128,7 @@ export const formatSessionCard = session => {
    const remaining = metadata.slotCount - session.media.length
    lines.push('*Langkah selanjutnya:*')
    if (remaining > 0) {
-      lines.push(`• Kirim *${remaining}* foto/video lagi ke chat ini, atau quote media lama lalu ketik *add*.`)
+      lines.push(`• Kirim *${remaining}* foto/video lagi ke chat ini, atau quote media/album lama lalu ketik *add*.`)
       lines.push('• Boleh lebih sedikit: slot sisa memakai media terakhir.')
    } else lines.push('• Media lengkap.')
    lines.push('• Kirim audio/VN/MP3 (atau quote audio lama + *add*) jika ingin ganti audio.')
@@ -192,6 +193,7 @@ export const createAmrenderPlugin = (deps = {}) => {
    // job antre yang dipulihkan paralel sempat terdaftar dan terurut
    // prioritas+waktu masuk sebelum slot pertama diambil.
    const recoveryQueueDelayMs = deps.recoveryQueueDelayMs ?? 2000
+   const albums = deps.albumCache || albumCache
 
    const sessions = new Map() // sender -> session (satu sesi aktif per user)
    // Antrean render GLOBAL: semua chat/user berbagi slot yang sama
@@ -828,21 +830,24 @@ export const createAmrenderPlugin = (deps = {}) => {
    // Terima satu media (langsung atau quoted lama) ke sesi collecting:
    // foto/video masuk slot berikutnya, audio jadi audio pengganti.
    // Upload langsung agar URL tercatat di job pemulihan.
-   const acceptMedia = async (session, m, source) => {
+   // batch: jalur album — tanpa balasan per media, hasil { ok, kind }
+   // agar pemanggil merangkum sekali di akhir.
+   const acceptMedia = async (session, m, source, { batch = false } = {}) => {
       const kind = mediaKind(source)
-      if (!kind) return m.reply('❌ Media tidak dikenal. Quote foto/video/audio lalu ketik *add*.')
+      const reject = text => batch ? { ok: false, kind } : m.reply(text)
+      if (!kind) return reject('❌ Media tidak dikenal. Quote foto/video/audio/album lalu ketik *add*.')
       if (kind !== 'audio' && session.media.length >= session.metadata.slotCount)
-         return m.reply(`Slot sudah penuh (${session.metadata.slotCount}/${session.metadata.slotCount}). Ketik *gas* untuk mulai.`)
+         return reject(`Slot sudah penuh (${session.metadata.slotCount}/${session.metadata.slotCount}). Ketik *gas* untuk mulai.`)
       let buffer
       try { buffer = await source.download() }
       catch (error) {
          reportError('Plugin maker/amrender media download', error)
-         return m.reply('❌ Media gagal diunduh bot (mungkin sudah kedaluwarsa di WhatsApp), kirim ulang ya.')
+         return reject('❌ Media gagal diunduh bot (mungkin sudah kedaluwarsa di WhatsApp), kirim ulang ya.')
       }
       if (!Buffer.isBuffer(buffer) || !buffer.length)
-         return m.reply('❌ Media kosong/tidak terbaca, kirim ulang ya.')
+         return reject('❌ Media kosong/tidak terbaca, kirim ulang ya.')
       if (buffer.length > downloadLimit())
-         return m.reply(`❌ Media terlalu besar (maks ${Math.round(downloadLimit() / 1024 / 1024)} MB per file).`)
+         return reject(`❌ Media terlalu besar (maks ${Math.round(downloadLimit() / 1024 / 1024)} MB per file).`)
       const entry = {
          buffer, url: null, kind,
          mimetype: source.mimetype || source.msg?.mimetype ||
@@ -858,11 +863,48 @@ export const createAmrenderPlugin = (deps = {}) => {
       else session.media.push(entry)
       armExpiry(session)
       await syncJob(session)
+      if (batch) return { ok: true, kind }
       if (kind === 'audio')
          return m.reply(`🔊 Audio pengganti terpasang.\n\n${formatSessionCard(session)}`)
       if (session.media.length >= session.metadata.slotCount)
          return sendActions(session, `✅ Media lengkap.\n\n${formatSessionCard(session)}`)
       return m.reply(formatSessionCard(session))
+   }
+
+   // Quote album + add: terima semua anak foto/video berurutan sampai
+   // slot penuh, sisanya dilewati dengan catatan.
+   const acceptAlbum = async (session, m, children) => {
+      const slotCount = session.metadata.slotCount
+      let added = 0, skippedFull = 0, failed = 0
+      for (const child of children) {
+         if (session.media.length >= slotCount) { skippedFull++; continue }
+         const result = await acceptMedia(session, m, child, { batch: true })
+         if (result?.ok) added++
+         else failed++
+      }
+      const notes = [
+         skippedFull && `${skippedFull} media dilewati karena slot sudah penuh`,
+         failed && `${failed} media gagal diambil`
+      ].filter(Boolean)
+      await m.reply(`📸 Album: *${added} media masuk*` +
+         (notes.length ? `, ${notes.join(', ')}` : '') +
+         `. Slot sekarang ${session.media.length}/${slotCount}.`)
+      if (session.media.length >= slotCount)
+         return sendActions(session, `✅ Media lengkap.\n\n${formatSessionCard(session)}`)
+      return m.reply(formatSessionCard(session))
+   }
+
+   // add (pasif maupun .amrender add): quote media tunggal seperti
+   // lama, quote album mengambil anak-anaknya dari cache album masuk.
+   const handleAdd = async (session, m, prefix) => {
+      const quoted = m.quoted
+      if (quoted?.download) return acceptMedia(session, m, quoted)
+      const children = quoted?.id ? albums.get(quoted.chat || m.chat, quoted.id) : null
+      if (children?.length) return acceptAlbum(session, m, children)
+      if (isAlbumQuoted(quoted))
+         return m.reply('❌ Album itu tidak ada di ingatan bot — album yang dikirim sebelum bot online/restart (atau sudah lebih dari 1 jam) tidak bisa diambil isinya. Kirim ulang medianya ke chat ini, atau quote satu foto/video lalu ketik *add*.')
+      return m.reply('Quote pesan foto/video/audio/album lama, lalu ketik *add*' +
+         (prefix ? ` (atau ${prefix}amrender add).` : '.'))
    }
 
    const commandHandler = {
@@ -905,9 +947,7 @@ export const createAmrenderPlugin = (deps = {}) => {
          if (sub === 'add') {
             if (!existing || existing.state !== 'collecting' || existing.chat !== m.chat)
                return m.reply('Tidak ada sesi render yang menunggu media di chat ini.')
-            if (!m.quoted?.download)
-               return m.reply('Quote pesan foto/video/audio lama, lalu ketik *add* (atau ' + prefix + 'amrender add).')
-            return acceptMedia(existing, m, m.quoted)
+            return handleAdd(existing, m, prefix)
          }
          if (['render', 'konfirmasi', 'go', 'gas'].includes(sub)) {
             if (!existing) return m.reply(`Tidak ada sesi render aktif. Mulai dengan ${prefix}amrender <url preset>.`)
@@ -1013,11 +1053,7 @@ export const createAmrenderPlugin = (deps = {}) => {
                return m.reply('Kirim minimal 1 foto/video dulu, baru ketik *gas*.')
             return confirmRender(session)
          }
-         if (body === 'add') {
-            if (!m.quoted?.download)
-               return m.reply('Quote pesan foto/video/audio lama, lalu ketik *add*.')
-            return acceptMedia(session, m, m.quoted)
-         }
+         if (body === 'add') return handleAdd(session, m)
          if (mediaKind(m)) return acceptMedia(session, m, m)
       },
       onDisconnect() {

@@ -344,7 +344,8 @@ mengecek metadata preset (judul, file XML, resolusi/rasio, durasi, slot
 foto/video + urutan tampil, CC/audio/creator bila terbaca dari XML
 preset; hasil cek di-cache), lalu menampilkan kartu sesi. Kirim foto/video
 sejumlah slot di chat yang sama dalam batas waktu sesi (default 5 menit),
-atau quote media lama lalu ketik `add` (juga `.amrender add`). Kirim
+atau quote media/album lama lalu ketik `add` (juga `.amrender add`;
+album yang dikirim sebelum bot online tidak bisa dibaca isinya). Kirim
 audio/VN/MP3 untuk mengganti audio preset (diganti dengan ffmpeg di
 runner; gagal ganti audio = video tetap dikirim dengan audio preset +
 catatan). Boleh kirim media lebih sedikit — slot sisa memakai media
@@ -404,7 +405,8 @@ menampilkan, mengunduh, dan me-render template CapCut:
   membuka sesi kumpul foto (kartu slot, batas sesi default 5 menit),
   kirim foto JPEG/PNG maks 2 MiB per foto (yang lebih besar dicoba
   kompres otomatis sampai batas helper 8 MB/4 juta piksel) langsung atau
-  quote foto lama + `add`, lalu ketik `gas`. Boleh lebih sedikit dari
+  quote foto/album lama + `add` (video di album dilewati; album sebelum
+  bot online tidak bisa dibaca), lalu ketik `gas`. Boleh lebih sedikit dari
   slot — slot sisa memakai foto terakhir. Mode foto bisa diganti kapan
   pun sebelum render berjalan (berlaku juga untuk foto yang sudah
   terkirim): ketik `mode crop` (memenuhi frame, potong tengah),
