@@ -217,7 +217,24 @@ message). The workflow checks out the pinned amrender-skill, installs
 EGL/GLES libraries + xvfb and runs inspect/render headless under
 `xvfb-run` (proven Mesa software-GL path otherwise unchanged),
 and validates all inputs (preset host allowlist, HTTPS media, res/fps
-ranges) with values passed via env vars only. CapCut templates/render (`.capcut`/`.ccrender`, alias `.cc`,
+ranges) with values passed via env vars only. Both render features
+share photo fit modes via `lib/photo-fit.js` (sharp): in an active
+session `mode crop|fit|blur|normal` (passive, or `.amrender mode …` /
+`.capcut mode …`, session-card button + interactive list with text
+fallback; default `normal` leaves photos untouched) adjusts photos to
+the template ratio — crop fills the frame (centre cut), fit keeps the
+whole photo with black bars, blur keeps it centred over a blurred,
+darkened enlargement of itself. The mode is applied at render start
+from the original photo (already-sent photos included; amrender video
+is never processed, CapCut output is capped at 2 MiB by stepped
+quality/dimension reduction, longest side ≤1920, EXIF orientation
+honoured), so it can change any time before rendering starts; an
+unknown template ratio rejects crop/fit/blur honestly instead of
+guessing, a per-photo processing failure falls back to the original
+with a caption note, and only the mode string rides the job payload —
+recovery reprocesses from the original URLs, never double-processes,
+and an already-found GitHub run / created CapCut task is resumed
+as-is. CapCut templates/render (`.capcut`/`.ccrender`, alias `.cc`,
 `plugins/maker/capcut.js`, category `maker`, `limit: false` with manual
 costs) splits by tier: search/detail/download/stalk and the legacy URL
 preview are for everyone (search/download/stalk/legacy reserve 1 limit

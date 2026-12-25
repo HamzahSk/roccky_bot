@@ -21,9 +21,9 @@ const metadata = {
    cc: { has: true, layers: 3, coloring: true }, hasAudio: true, creator: 'rnzdzy'
 }
 
-const harness = ({ inspectError, renderError, cached = false, progressEvents = [], editFails = false, progressEditIntervalMs, renderGate, recoveryQueueDelayMs } = {}) => {
+const harness = ({ inspectError, renderError, cached = false, cachedMetadata, fitPhoto, fetchMedia, progressEvents = [], editFails = false, progressEditIntervalMs, renderGate, recoveryQueueDelayMs } = {}) => {
    let clock = 1_000_000
-   const calls = { inspect: 0, render: [], upload: [] }
+   const calls = { inspect: 0, render: [], upload: [], fit: [], fetch: [] }
    const timers = []
    const plugin = createAmrenderPlugin({
       makeClient: () => ({
@@ -47,6 +47,14 @@ const harness = ({ inspectError, renderError, cached = false, progressEvents = [
          calls.upload.push(buffer)
          return `https://uguu.example/media-${calls.upload.length}.${kind === 'audio' ? 'mp3' : 'jpg'}`
       },
+      fitPhoto: fitPhoto || (async (buffer, options) => {
+         calls.fit.push({ buffer, options })
+         return Buffer.from(`processed-${options.mode}`)
+      }),
+      fetchMedia: fetchMedia || (async url => {
+         calls.fetch.push(url)
+         return Buffer.from([0xff, 0xd8, 0xff, 0xe0])
+      }),
       now: () => clock,
       progressEditIntervalMs,
       recoveryQueueDelayMs,
@@ -71,7 +79,7 @@ const harness = ({ inspectError, renderError, cached = false, progressEvents = [
       sendMedia: async (chat, source, caption) => { sent.push({ kind: 'media', chat, source, caption }) }
    }
    const user = { limit: 5, limitResetDate: '2026-12-25' }
-   const setting = cached ? { amrenderPresets: { [PRESET]: { ...metadata, cachedAt: 1 } } } : {}
+   const setting = cached ? { amrenderPresets: { [PRESET]: { ...(cachedMetadata || metadata), cachedAt: 1 } } } : {}
    const db = { requestWrite: () => {} }
    const message = (overrides = {}) => {
       const replies = []
@@ -544,4 +552,110 @@ test('pemulihan antrean setelah restart: urut prioritas + waktu masuk, posisi ta
    await h.plugin.whenIdle()
    assert.deepEqual(h.calls.render.map(call => call.presetUrl),
       ['https://alight.link/dddd', 'https://alight.link/cccc', 'https://alight.link/bbbb'])
+})
+
+// --- Mode foto (crop/fit/blur/normal) ---
+test('mode foto: default normal di kartu, passive mode blur mengubah sesi + list interaktif', async () => {
+   const h = harness({ cached: true })
+   // Tanpa sesi: passive mode diam saja, tidak mengganggu chat biasa.
+   const stray = h.message({ body: 'mode blur', text: 'mode blur' })
+   await h.passive.run(stray, { sock: h.sock })
+   assert.equal(stray.replies.length, 0)
+
+   await h.run(PRESET)
+   assert.match(h.allText(), /ᴍᴏᴅᴇ ғᴏᴛᴏ : \*normal \(apa adanya\)\*/, 'default normal tampil di kartu')
+   const session = h.plugin.sessions.get('62811@s.whatsapp.net')
+   assert.equal(session.photoMode, 'normal')
+
+   const modeMsg = h.message({ body: 'mode blur', text: 'mode blur' })
+   await h.passive.run(modeMsg, { sock: h.sock })
+   assert.equal(session.photoMode, 'blur')
+   assert.match(h.allText(), /Mode foto: \*blur \(utuh \+ latar blur\)\*/)
+   assert.match(h.allText(), /ᴍᴏᴅᴇ ғᴏᴛᴏ : \*blur/, 'mode aktif tampil di kartu sesi')
+
+   await h.run('mode')
+   const list = h.sent.find(item => item.kind === 'list' && /Mode foto/.test(JSON.stringify(item.options)))
+   assert.ok(list, 'list interaktif mode foto')
+   assert.match(JSON.stringify(list.options), /amrender mode crop/)
+
+   const bad = await h.run('mode acak')
+   assert.match(bad.replies.join('\n'), /tidak dikenal/)
+   assert.equal(session.photoMode, 'blur', 'mode tidak dikenal tidak mengubah sesi')
+
+   const status = await h.run('status')
+   assert.match(status.replies.join('\n'), /Mode foto: \*blur/)
+})
+
+test('mode foto diterapkan saat render ke foto saja; video apa adanya', async () => {
+   const h = harness({ cached: true })
+   await h.run(`${PRESET} --res 720`)
+   await h.sendMedia() // foto slot 1
+   await h.sendMedia(h.message({
+      type: 'videoMessage', msg: { mimetype: 'video/mp4' },
+      download: async () => Buffer.from([0, 0, 0, 24])
+   }))
+   // Mode diganti SETELAH media terkirim: tetap berlaku.
+   await h.run('mode crop')
+   await h.run('render')
+   await h.plugin.whenIdle()
+   assert.equal(h.calls.fit.length, 1, 'hanya foto yang diproses')
+   assert.equal(h.calls.fit[0].options.mode, 'crop')
+   assert.equal(h.calls.fit[0].options.ratio.width, 1080)
+   assert.equal(h.calls.fetch.length, 1, 'foto asli diunduh dari URL uploader untuk diproses')
+   assert.equal(h.calls.render.length, 1)
+   // URL render: hasil proses untuk foto, URL asli untuk video.
+   assert.equal(h.calls.render[0].mediaUrls[0], 'https://uguu.example/media-3.jpg')
+   assert.equal(h.calls.render[0].mediaUrls[1], 'https://uguu.example/media-2.jpg')
+   assert.ok(h.calls.upload.some(buffer => buffer.toString() === 'processed-crop'))
+})
+
+test('mode foto gagal diproses: foto asli dipakai, render tetap jalan + catatan', async () => {
+   const h = harness({
+      cached: true,
+      fitPhoto: async () => { throw new Error('sharp gagal') }
+   })
+   await h.run(`${PRESET} --res 720`)
+   await h.sendMedia()
+   await h.passive.run(h.message({ body: 'mode fit', text: 'mode fit' }), { sock: h.sock })
+   await h.run('render')
+   await h.plugin.whenIdle()
+   assert.equal(h.calls.render.length, 1, 'render tidak digagalkan')
+   assert.equal(h.calls.render[0].mediaUrls[0], 'https://uguu.example/media-1.jpg', 'URL foto asli')
+   assert.match(h.allText(), /gagal disesuaikan modenya; foto asli dipakai/)
+})
+
+test('rasio preset tidak terbaca: mode crop/fit/blur ditolak jujur', async () => {
+   const noRatio = { ...metadata, width: null, height: null, ratios: [] }
+   const h = harness({ cached: true, cachedMetadata: noRatio })
+   await h.run(PRESET)
+   const session = h.plugin.sessions.get('62811@s.whatsapp.net')
+   const msg = h.message({ body: 'mode blur', text: 'mode blur' })
+   await h.passive.run(msg, { sock: h.sock })
+   assert.match(msg.replies.join('\n'), /Rasio preset ini tidak terbaca/)
+   assert.equal(session.photoMode, 'normal', 'mode lama dipertahankan')
+})
+
+test('mode foto ikut payload job dan dipulihkan setelah restart', async () => {
+   const h = harness({ cached: true })
+   const db = {
+      jobs: new Map(),
+      requestWrite: () => {},
+      getUser: () => ({ limit: 5, limitResetDate: '2026-12-25' }),
+      getSetting: () => ({})
+   }
+   const result = await h.plugin.resumeJob({
+      id: 'job-mode', type: 'amrender', chatJid: '62811@s.whatsapp.net',
+      sender: '62811@s.whatsapp.net', limitReserved: 1,
+      limitResetDate: '2026-12-25', createdAt: 1000,
+      payload: {
+         phase: 'collecting', presetUrl: PRESET, res: 720, fps: 30,
+         tier: 'premium', prefix: '.', photoMode: 'blur', metadata,
+         mediaUrls: ['https://files.catbox.moe/a.jpg'], mediaKinds: ['image'], mediaLocal: 0
+      }
+   }, { db, sock: h.sock })
+   assert.deepEqual(result, { keepJob: true })
+   const session = h.plugin.sessions.get('62811@s.whatsapp.net')
+   assert.equal(session.photoMode, 'blur')
+   assert.equal(session.media[0].kind, 'image')
+   assert.match(h.allText(), /ᴍᴏᴅᴇ ғᴏᴛᴏ : \*blur/, 'kartu pemulihan menampilkan mode')
 })

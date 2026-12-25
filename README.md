@@ -348,7 +348,13 @@ atau quote media lama lalu ketik `add` (juga `.amrender add`). Kirim
 audio/VN/MP3 untuk mengganti audio preset (diganti dengan ffmpeg di
 runner; gagal ganti audio = video tetap dikirim dengan audio preset +
 catatan). Boleh kirim media lebih sedikit — slot sisa memakai media
-terakhir. Konfirmasi dengan `gas` / `.amrender render` (atau tombol):
+terakhir. Mode foto bisa diganti kapan pun sebelum render berjalan
+(berlaku juga untuk foto yang sudah terkirim; video tidak diubah):
+ketik `mode crop` (foto memenuhi frame preset, kelebihan dipotong
+tengah), `mode fit` (foto utuh + bar hitam), `mode blur` (foto utuh di
+tengah, latarnya foto yang sama diblur), atau `mode normal` (apa
+adanya, default) — juga lewat tombol Mode foto / `.amrender mode
+<mode>`. Konfirmasi dengan `gas` / `.amrender render` (atau tombol):
 pengguna free terkunci di 480p dan langsung render, premium memilih
 resolusi sampai maks config (list interaktif + balas nomor), owner ada
 opsi ekstra fps 60. `--res` di awal hanya preselect sesuai tier (free
@@ -399,9 +405,14 @@ menampilkan, mengunduh, dan me-render template CapCut:
   kirim foto JPEG/PNG maks 2 MiB per foto (yang lebih besar dicoba
   kompres otomatis sampai batas helper 8 MB/4 juta piksel) langsung atau
   quote foto lama + `add`, lalu ketik `gas`. Boleh lebih sedikit dari
-  slot — slot sisa memakai foto terakhir. Limit render 3 manual, refund
-  bila batal/kedaluwarsa/gagal; partner/owner bebas. `.capcut batal` /
-  `.capcut status` mengelola sesi.
+  slot — slot sisa memakai foto terakhir. Mode foto bisa diganti kapan
+  pun sebelum render berjalan (berlaku juga untuk foto yang sudah
+  terkirim): ketik `mode crop` (memenuhi frame, potong tengah),
+  `mode fit` (utuh + bar hitam), `mode blur` (utuh + latar blur), atau
+  `mode normal` (apa adanya, default) — juga lewat tombol Mode foto /
+  `.capcut mode <mode>`; hasil proses dibatasi 2 MiB. Limit render 3
+  manual, refund bila batal/kedaluwarsa/gagal; partner/owner bebas.
+  `.capcut batal` / `.capcut status` mengelola sesi.
 - Login akun CapCut per pengguna: `.capcut login` membuat akun temp-mail
   otomatis lewat GPTMail (kode OTP tidak pernah ditampilkan; email hanya
   tersamar; buat akun maks 1x/jam per user termasuk `.capcut recreate`),

@@ -5,6 +5,9 @@
 // (di-cache per URL di database) -> user mengirim foto/video sejumlah slot
 // dalam batas waktu sesi (passive handler) -> konfirmasi -> media di-upload
 // ke uploader publik sementara -> workflow mode=render -> MP4 dikirim balik.
+// Mode foto (mode crop/fit/blur/normal, lib/photo-fit.js) bisa diganti
+// sebelum render berjalan dan diterapkan ke foto saja saat render mulai;
+// URL foto asli tetap tercatat di job untuk pemulihan.
 //
 // Inspect/render berjalan di background (handler tidak menunggu) supaya
 // tidak kena pluginTimeoutMs listener. Biaya 1 limit dipotong manual saat
@@ -16,8 +19,11 @@ import {
    estimateRenderSeconds, validatePresetUrl
 } from '../../lib/amrender.js'
 import { randomUUID } from 'node:crypto'
-import { downloadLimit, fetchResource, publicUrl } from '../../lib/http.js'
+import { downloadLimit, fetchBuffer, fetchResource, publicUrl } from '../../lib/http.js'
 import { completeJob, createJob, registerJobHandler, releaseJob, updateJob } from '../../lib/job-recovery.js'
+import {
+   PHOTO_FIT_LABELS, PHOTO_FIT_MODES, fitPhoto, normalizePhotoFitMode, parsePhotoFitRatio
+} from '../../lib/photo-fit.js'
 import { reportError } from '../../lib/runtime.js'
 import { catbox, quax, uguu } from '../../lib/scrapers/uploader.js'
 
@@ -116,6 +122,7 @@ export const formatSessionCard = session => {
       ccAudio.push(`ᴀᴜᴅɪᴏ : ${session.audio ? 'Diganti punyamu' : metadata.hasAudio ? 'Ada' : 'Tidak ada'}`)
    else if (session.audio) ccAudio.push('ᴀᴜᴅɪᴏ : Diganti punyamu')
    if (ccAudio.length) lines.push(`> ◦  ${ccAudio.join(' | ')}`)
+   lines.push(`> ◦  ᴍᴏᴅᴇ ғᴏᴛᴏ : *${PHOTO_FIT_LABELS[normalizePhotoFitMode(session.photoMode) || 'normal']}*`)
    lines.push('⌞─────────────────⌟', '')
    const remaining = metadata.slotCount - session.media.length
    lines.push('*Langkah selanjutnya:*')
@@ -124,6 +131,7 @@ export const formatSessionCard = session => {
       lines.push('• Boleh lebih sedikit: slot sisa memakai media terakhir.')
    } else lines.push('• Media lengkap.')
    lines.push('• Kirim audio/VN/MP3 (atau quote audio lama + *add*) jika ingin ganti audio.')
+   lines.push(`• Mode foto: ketik *mode crop* / *mode fit* / *mode blur* / *mode normal* (atau ${prefix}amrender mode) — video tidak diubah.`)
    lines.push(session.tier === 'free'
       ? `• Jika sudah semua, ketik *gas* — pengguna free terkunci di 480p, langsung render. Premium bisa memilih sampai ${session.config.maxRes}p.`
       : '• Jika sudah semua, ketik *gas* untuk memilih resolusi sebelum ekspor.')
@@ -166,6 +174,16 @@ const defaultUpload = async (buffer, kind = 'media') => {
 export const createAmrenderPlugin = (deps = {}) => {
    const makeClient = deps.makeClient || (config => createAmrenderClient(config))
    const uploadMedia = deps.uploadMedia || defaultUpload
+   const fitPhotoDep = deps.fitPhoto || fitPhoto
+   // Foto asli yang sudah ter-upload (buffer dilepas) diunduh lagi hanya
+   // saat render bila mode foto bukan normal; URL asli tetap tercatat di
+   // job agar pemulihan memproses dari foto asli, bukan hasil proses.
+   const fetchMedia = deps.fetchMedia || (async url => {
+      const { buffer } = await fetchBuffer(publicUrl(url, { maxLength: 2048 }).href, {
+         timeoutMs: 30000, maxBytes: downloadLimit()
+      })
+      return buffer
+   })
    const now = deps.now || Date.now
    const setTimer = deps.setTimer || ((fn, ms) => { const timer = setTimeout(fn, ms); timer.unref?.(); return timer })
    const clearTimer = deps.clearTimer || clearTimeout
@@ -199,11 +217,12 @@ export const createAmrenderPlugin = (deps = {}) => {
       'Contoh: ' + `${prefix + command} https://alight.link/xxxx`,
       '',
       'Bot mengecek preset, lalu kamu kirim foto/video sejumlah slotnya (atau quote media lama + ketik add). Kirim audio/VN/MP3 untuk mengganti audio preset.',
+      `Mode foto (sebelum render): ketik mode crop (penuhi frame, potong tengah) / mode fit (utuh + bar hitam) / mode blur (utuh + latar blur) / mode normal (apa adanya, default), atau ${prefix}amrender mode <mode>. Video tidak diubah.`,
       'Resolusi dipilih saat konfirmasi: free terkunci 480p, premium sampai ' + config.maxRes + 'p, owner ada opsi fps 60. --res hanya preselect sesuai tier.',
       `Render berjalan maks ${config.maxConcurrentRenders} bersamaan secara global; bila penuh kamu masuk antrean (posisi ditampilkan dan diperbarui, premium diprioritaskan, owner tanpa antre).`,
       'Foto/video/audio yang kamu kirim di-upload sementara ke uploader publik agar bisa diambil mesin render.',
       '',
-      `Subcommand: gas / ${prefix}amrender render (konfirmasi), ${prefix}amrender add (quote media), ${prefix}amrender batal, ${prefix}amrender status`
+      `Subcommand: gas / ${prefix}amrender render (konfirmasi), ${prefix}amrender add (quote media), ${prefix}amrender mode <crop|fit|blur|normal>, ${prefix}amrender batal, ${prefix}amrender status`
    ].join('\n')
 
    const sendActions = async (session, text) => {
@@ -216,6 +235,7 @@ export const createAmrenderPlugin = (deps = {}) => {
                footer: 'Render preset Alight Motion',
                buttons: [
                   { type: 'reply', displayText: '▶️ Render sekarang', id: `${prefix}amrender render` },
+                  { type: 'reply', displayText: '🖼️ Mode foto', id: `${prefix}amrender mode` },
                   { type: 'reply', displayText: '❌ Batal', id: `${prefix}amrender batal` }
                ],
                fallbackText: text,
@@ -224,6 +244,63 @@ export const createAmrenderPlugin = (deps = {}) => {
          } catch { /* jatuh ke teks biasa di bawah */ }
       }
       return sock.sendText(m.chat, text, m)
+   }
+
+   // Mode penyesuaian foto (lib/photo-fit.js): bisa diganti kapan pun
+   // sebelum render berjalan (inspect/collecting/choosing/queued).
+   // Rasio preset yang sudah diketahui tapi tidak terbaca -> pilihan
+   // crop/fit/blur ditolak jujur, mode lama dipertahankan.
+   const photoModeText = session => [
+      `🖼️ *Mode foto sesi ini: ${PHOTO_FIT_LABELS[session.photoMode || 'normal']}*`,
+      '',
+      '• *mode crop* — foto memenuhi frame preset, kelebihan dipotong tengah',
+      '• *mode fit* — foto utuh, sisa ruang bar hitam',
+      '• *mode blur* — foto utuh di tengah, latarnya foto yang sama diblur',
+      '• *mode normal* — foto apa adanya (default)',
+      '',
+      'Video tidak diubah. Mode berlaku untuk semua foto sesi ini, termasuk yang sudah terkirim.'
+   ].join('\n')
+
+   const askPhotoMode = async session => {
+      const text = photoModeText(session)
+      if (typeof session.sock?.sendList === 'function') {
+         try {
+            return await session.sock.sendList(session.m.chat, {
+               title: '🖼️ Mode foto',
+               text,
+               buttonText: 'Pilih mode foto',
+               footer: session.metadata?.title || 'Render Alight Motion',
+               sections: [{
+                  title: 'Mode penyesuaian foto',
+                  rows: PHOTO_FIT_MODES.map(mode => ({
+                     title: PHOTO_FIT_LABELS[mode],
+                     description: mode === (session.photoMode || 'normal') ? 'Mode aktif sekarang' : `Ketik mode ${mode}`,
+                     id: `${session.prefix}amrender mode ${mode}`
+                  }))
+               }],
+               fallbackText: text,
+               quoted: session.m
+            })
+         } catch { /* jatuh ke teks biasa */ }
+      }
+      return session.sock.sendText(session.m.chat, text, session.m)
+   }
+
+   const setPhotoMode = async (session, m, rawMode) => {
+      if (!rawMode) return askPhotoMode(session)
+      const mode = normalizePhotoFitMode(rawMode)
+      if (!mode)
+         return m.reply(`Mode foto tidak dikenal. Pilihan: ${PHOTO_FIT_MODES.join(', ')} — mis. ketik *mode blur*.`)
+      if (session.state === 'rendering')
+         return m.reply('Render sudah berjalan, mode foto tidak bisa diganti lagi untuk sesi ini.')
+      if (mode !== 'normal' && session.metadata && !parsePhotoFitRatio(session.metadata))
+         return m.reply('⚠️ Rasio preset ini tidak terbaca dari metadata, jadi mode crop/fit/blur tidak bisa diterapkan. Foto tetap dikirim apa adanya (mode normal).')
+      session.photoMode = mode
+      if (session.state === 'collecting' || session.state === 'choosing') armExpiry(session)
+      await syncJob(session)
+      if (session.state === 'collecting' && session.metadata)
+         return sendActions(session, `🖼️ Mode foto: *${PHOTO_FIT_LABELS[mode]}*\n\n${formatSessionCard(session)}`)
+      return m.reply(`🖼️ Mode foto sesi ini: *${PHOTO_FIT_LABELS[mode]}*`)
    }
 
    const stageLabel = progress => {
@@ -253,7 +330,9 @@ export const createAmrenderPlugin = (deps = {}) => {
       const remaining = Math.max(0, estimateSeconds - elapsedSeconds)
       return [
          `🎬 *${session.metadata?.title || 'Render Alight Motion'}*`,
-         `Tahap: ${stageLabel(progress)}`,
+         `Tahap: ${stageLabel(progress)}` +
+            (session.photoMode && session.photoMode !== 'normal'
+               ? ` • mode foto ${session.photoMode}` : ''),
          `${bar}${stepText}`,
          `Berjalan ${formatDuration(progress.elapsedMs || 0)}` +
             (remaining > 0 ? ` • estimasi sisa ${formatEstimate(remaining)}` : ' • hampir selesai')
@@ -343,8 +422,10 @@ export const createAmrenderPlugin = (deps = {}) => {
                audioUrl: session.audio?.url || null,
                audioLocal: Boolean(session.audio && !session.audio.url),
                prefix: session.prefix,
+               photoMode: session.photoMode || 'normal',
                metadata: session.metadata || null,
                mediaUrls: session.media.map(media => media.url || null),
+               mediaKinds: session.media.map(media => media.kind || null),
                mediaLocal: session.media.filter(media => !media.url).length,
                inspectRequestId: session.inspectRequestId || null,
                inspectRunId: session.inspectRunId || null,
@@ -523,14 +604,39 @@ export const createAmrenderPlugin = (deps = {}) => {
          await progress.start(
             `🚀 Render *${metadata.title}* dimulai (tinggi ${session.res}px ${session.fps || 30}fps, ${session.media.length}/${metadata.slotCount} media${session.audio ? ', audio diganti' : ''}).\n` +
             `Tahap: Upload media\nEstimasi ${formatEstimate(estimateSeconds)}; progres diperbarui di pesan ini, hasil dikirim ke chat ini.`)
+         // Mode foto diterapkan di titik render (bukan saat foto diterima)
+         // agar user bisa mengganti mode kapan pun sebelum render jalan,
+         // termasuk untuk foto yang sudah terkirim. Yang di-upload untuk
+         // runner adalah hasil proses; media.url tetap foto ASLI agar
+         // pemulihan lintas restart memproses ulang dari aslinya (tidak
+         // dobel proses). Run yang sudah ditemukan di GitHub tidak
+         // diproses ulang — inputnya sudah terkunci di run itu.
+         const photoMode = normalizePhotoFitMode(session.photoMode) || 'normal'
+         const ratioKnown = photoMode === 'normal' || Boolean(parsePhotoFitRatio(metadata))
+         session.photoFitNote = ''
+         if (photoMode !== 'normal' && !ratioKnown)
+            session.photoFitNote = '⚠️ Rasio preset tidak terbaca, jadi mode foto tidak diterapkan; foto dikirim apa adanya.'
          const mediaUrls = []
          for (const [index, media] of session.media.entries()) {
             if (!media.url) {
                media.url = await uploadMedia(media.buffer)
-               media.buffer = null
                await syncJob(session)
             }
-            mediaUrls.push(media.url)
+            let renderUrl = media.url
+            const isPhoto = media.kind === 'image' ||
+               (!media.kind && metadata.slots[index]?.type !== 'video')
+            if (photoMode !== 'normal' && ratioKnown && isPhoto && !session.renderRunId) {
+               try {
+                  const source = media.buffer || await fetchMedia(media.url)
+                  const processed = await fitPhotoDep(source, { mode: photoMode, ratio: metadata })
+                  renderUrl = await uploadMedia(processed)
+               } catch (error) {
+                  reportError('Plugin maker/amrender photo fit', error)
+                  session.photoFitNote = '⚠️ Sebagian foto gagal disesuaikan modenya; foto asli dipakai untuk slot itu.'
+               }
+               media.buffer = null
+            }
+            mediaUrls.push(renderUrl)
             await progress.update(
                `🎬 *${metadata.title}*\nTahap: Upload media ${index + 1}/${session.media.length}\n` +
                `Berjalan ${formatDuration(now() - startedAt)} • estimasi sisa ${formatEstimate(Math.max(0, estimateSeconds - (now() - startedAt) / 1000))}`)
@@ -564,7 +670,8 @@ export const createAmrenderPlugin = (deps = {}) => {
             (result.render?.durationSec ? ` • ${result.render.durationSec} detik` : '') +
             (session.audio && result.render?.audioReplaced ? '\n🔊 Audio diganti punyamu.' : '') +
             (session.audio && !result.render?.audioReplaced
-               ? `\n⚠️ Audio pengganti gagal dipasang${result.render?.audioNote ? ` (${result.render.audioNote})` : ''}; video dikirim dengan audio preset.` : '')
+               ? `\n⚠️ Audio pengganti gagal dipasang${result.render?.audioNote ? ` (${result.render.audioNote})` : ''}; video dikirim dengan audio preset.` : '') +
+            (session.photoFitNote ? `\n${session.photoFitNote}` : '')
          await progress.finish(`✅ Render *${metadata.title}* selesai dalam ${formatDuration(now() - startedAt)}. Video dikirim di bawah ini.`)
          await sock.sendMedia(m.chat, result.mp4, caption, m, { type: 'video', mimetype: 'video/mp4', fileName: 'amrender.mp4' })
          closeSession(session)
@@ -737,12 +844,14 @@ export const createAmrenderPlugin = (deps = {}) => {
       if (buffer.length > downloadLimit())
          return m.reply(`❌ Media terlalu besar (maks ${Math.round(downloadLimit() / 1024 / 1024)} MB per file).`)
       const entry = {
-         buffer, url: null,
+         buffer, url: null, kind,
          mimetype: source.mimetype || source.msg?.mimetype ||
             (kind === 'video' ? 'video/mp4' : kind === 'audio' ? 'audio/mpeg' : 'image/jpeg')
       }
       try {
          entry.url = await uploadMedia(buffer, kind === 'audio' ? 'audio' : 'media')
+         // Buffer dilepas (panel kecil); mode foto diterapkan saat render
+         // dari URL foto asli ini, sama seperti jalur pemulihan.
          entry.buffer = null
       } catch (error) { reportError('Plugin maker/amrender media upload', error) }
       if (kind === 'audio') session.audio = entry
@@ -785,8 +894,13 @@ export const createAmrenderPlugin = (deps = {}) => {
                queued: `antre render global ke-${renderQueue.indexOf(existing) + 1} dari ${renderQueue.length}`,
                rendering: 'sedang render di GitHub'
             }[existing.state] || existing.state
-            return m.reply(`🎬 Sesi render *${existing.metadata?.title || existing.presetUrl}*: ${stateText}.` +
+            return m.reply(`🎬 Sesi render *${existing.metadata?.title || existing.presetUrl}*: ${stateText}. Mode foto: *${PHOTO_FIT_LABELS[existing.photoMode || 'normal']}*.` +
                (existing.lastProgress ? `\n\n${existing.lastProgress}` : ''))
+         }
+         if (sub === 'mode') {
+            if (!existing || existing.chat !== m.chat)
+               return m.reply(`Tidak ada sesi render aktif di chat ini. Mulai dengan ${prefix}amrender <url preset>, lalu ketik *mode crop/fit/blur/normal*.`)
+            return setPhotoMode(existing, m, String(text || '').trim().split(/\s+/)[1])
          }
          if (sub === 'add') {
             if (!existing || existing.state !== 'collecting' || existing.chat !== m.chat)
@@ -846,14 +960,14 @@ export const createAmrenderPlugin = (deps = {}) => {
          const session = {
             sender: m.sender, chat: m.chat, sock, m, db, user, setting,
             config, presetUrl, res: parsed.res, fps: 30, resExplicit: parsed.resExplicit, tier, prefix,
-            state: 'inspecting', media: [], audio: null, metadata: null,
+            state: 'inspecting', media: [], audio: null, metadata: null, photoMode: 'normal',
             charged, limitResetDate: user?.limitResetDate, timer: null, choiceTimer: null, expiresAt: 0
          }
          sessions.set(m.sender, session)
          try {
             const job = await createJob(db, {
                type: 'amrender',
-               payload: { phase: session.state, presetUrl, res: session.res, fps: 30, resExplicit: session.resExplicit, tier, prefix },
+               payload: { phase: session.state, presetUrl, res: session.res, fps: 30, resExplicit: session.resExplicit, tier, prefix, photoMode: session.photoMode },
                chatJid: m.chat, sender: m.sender,
                limitReserved: charged ? LIMIT_COST : 0,
                limitResetDate: user?.limitResetDate || null
@@ -885,6 +999,9 @@ export const createAmrenderPlugin = (deps = {}) => {
          const session = sessions.get(m.sender)
          if (!session || session.chat !== m.chat || m.fromMe) return
          const body = String(m.body || m.text || '').trim().toLowerCase()
+         const modeMatch = body.match(/^mode(?:\s+(\S+))?$/)
+         if (modeMatch && ['inspecting', 'collecting', 'choosing', 'queued'].includes(session.state))
+            return setPhotoMode(session, m, modeMatch[1])
          if (session.state === 'choosing') {
             const chosen = parseResolutionChoice(body, resolutionOptions(session.tier, session.config))
             if (chosen) return confirmRender(session, chosen)
@@ -946,7 +1063,12 @@ export const createAmrenderPlugin = (deps = {}) => {
          tier: ['owner', 'premium', 'free'].includes(payload.tier) ? payload.tier : 'free',
          prefix: payload.prefix || '.',
          state: payload.phase || 'inspecting',
-         media: mediaUrls.filter(Boolean).map(url => ({ buffer: null, url, mimetype: 'image/jpeg' })),
+         photoMode: normalizePhotoFitMode(payload.photoMode) || 'normal',
+         media: mediaUrls.filter(Boolean).map((url, index) => ({
+            buffer: null, url,
+            kind: Array.isArray(payload.mediaKinds) ? payload.mediaKinds[index] || null : null,
+            mimetype: 'image/jpeg'
+         })),
          audio: payload.audioUrl ? { buffer: null, url: payload.audioUrl, mimetype: 'audio/mpeg' } : null,
          metadata: payload.metadata || null,
          charged: (job.limitReserved || 0) > 0,

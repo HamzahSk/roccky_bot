@@ -30,7 +30,7 @@ const harness = (overrides = {}) => {
    const calls = {
       search: [], detail: [], download: [], stalk: [], legacy: [],
       inbox: 0, waitCode: [], sendCode: [], verify: [], parseCookies: [],
-      account: [], workspace: [], render: [], upload: [], fetchPhoto: []
+      account: [], workspace: [], render: [], upload: [], fetchPhoto: [], fit: []
    }
    const api = {
       capcutSearch: async query => {
@@ -100,6 +100,10 @@ const harness = (overrides = {}) => {
          return `https://uguu.example/foto-${calls.upload.length}.jpg`
       },
       fetchPhoto: async url => { calls.fetchPhoto.push(url); return JPEG },
+      fitPhoto: overrides.fitPhoto || (async (buffer, options) => {
+         calls.fit.push({ buffer, options })
+         return Buffer.from(`processed-${options.mode}`)
+      }),
       compressPhoto: overrides.compressPhoto || (async () => JPEG),
       now: () => clock,
       setTimer: (fn, ms) => { const timer = { fn, ms, cleared: false }; timers.push(timer); return timer },
@@ -542,4 +546,109 @@ test('enkripsi sesi: roundtrip, sender lain ditolak, secret hilang fail-closed',
    assert.equal(untouched.capcutSession, undefined, 'tidak ada fallback plaintext')
    assert.equal(maskEmail('ab@x.co'), 'a***@x.co')
    assert.equal(maskEmail('bukan-email'), null)
+})
+
+// --- Mode foto (crop/fit/blur/normal) ---
+test('mode foto: default normal di kartu, .capcut mode blur + passive, list interaktif', async () => {
+   const h = harness()
+   h.login()
+   // Tanpa sesi: passive mode diam saja.
+   const stray = h.message({ body: 'mode blur' })
+   await h.passive.run(stray, { sock: h.sock })
+   assert.equal(stray.replies.length, 0)
+   const noSession = await h.run('mode blur')
+   assert.match(noSession.replies.join('\n'), /Tidak ada sesi render CapCut aktif/)
+
+   await h.run(`render ${TID}`)
+   assert.match(h.allText(), /ᴍᴏᴅᴇ ғᴏᴛᴏ : \*normal \(apa adanya\)\*/, 'default normal di kartu')
+   const session = h.plugin.sessions.get('62811@s.whatsapp.net')
+   assert.equal(session.photoMode, 'normal')
+   assert.equal([...h.db.jobs.values()][0].payload.photoMode, 'normal')
+
+   const set = await h.run('mode blur')
+   assert.match(set.replies.join('\n'), /Mode foto: \*blur/)
+   assert.equal(session.photoMode, 'blur')
+   assert.equal([...h.db.jobs.values()][0].payload.photoMode, 'blur', 'mode ikut payload job')
+   assert.match(h.allText(), /ᴍᴏᴅᴇ ғᴏᴛᴏ : \*blur/, 'kartu sesi menampilkan mode aktif')
+
+   await h.run('mode')
+   const list = h.sent.find(item => item.kind === 'list')
+   assert.ok(list, 'list interaktif mode foto')
+   assert.match(JSON.stringify(list.options), /capcut mode crop/)
+
+   const bad = h.message({ body: 'mode acak' })
+   await h.passive.run(bad, { sock: h.sock })
+   assert.match(bad.replies.join('\n'), /tidak dikenal/)
+   assert.equal(session.photoMode, 'blur')
+
+   const status = await h.run('status')
+   assert.match(status.replies.join('\n'), /Mode foto: \*blur/)
+   assert.deepEqual(parseCapcutCommand('mode blur'), { sub: 'mode', rest: 'blur' })
+   assert.deepEqual(parseCapcutCommand('mode fit', 'ccrender'), { sub: 'mode', rest: 'fit' })
+})
+
+test('mode foto diterapkan saat render (maks 2 MiB), foto asli tidak ditimpa', async () => {
+   const h = harness()
+   h.login()
+   await h.run(`render ${TID}`)
+   await h.passive.run(h.photo(), { sock: h.sock })
+   await h.passive.run(h.photo(), { sock: h.sock })
+   // Mode diganti setelah foto terkirim: tetap berlaku.
+   await h.passive.run(h.message({ body: 'mode crop' }), { sock: h.sock })
+   await h.passive.run(h.message({ body: 'gas' }), { sock: h.sock })
+   await h.plugin.whenIdle()
+   assert.equal(h.calls.fit.length, 2)
+   assert.equal(h.calls.fit[0].options.mode, 'crop')
+   assert.equal(h.calls.fit[0].options.maxBytes, 2 * 1024 * 1024)
+   assert.equal(h.calls.fit[0].options.ratio.width, 1080)
+   assert.equal(h.calls.render.length, 1)
+   assert.ok(h.calls.render[0].images.every(image => image.buffer.toString() === 'processed-crop'))
+   assert.ok(h.calls.render[0].images.every(image => image.filename.endsWith('.jpg')))
+})
+
+test('mode foto gagal diproses: foto asli dipakai, render tetap jalan + catatan', async () => {
+   const h = harness({ fitPhoto: async () => { throw new Error('sharp gagal') } })
+   h.login()
+   await h.run(`render ${TID}`)
+   await h.passive.run(h.photo(), { sock: h.sock })
+   await h.run('mode fit')
+   await h.passive.run(h.message({ body: 'gas' }), { sock: h.sock })
+   await h.plugin.whenIdle()
+   assert.equal(h.calls.render.length, 1, 'render tidak digagalkan')
+   assert.ok(h.calls.render[0].images[0].buffer.equals(JPEG), 'buffer foto asli')
+   assert.match(h.allText(), /gagal disesuaikan modenya; foto asli dipakai/)
+})
+
+test('rasio template tidak terbaca: mode blur ditolak jujur, normal tetap', async () => {
+   const h = harness({ detail: id => freeDetail(id, { width: null, height: null, ratio: null }) })
+   h.login()
+   await h.run(`render ${TID}`)
+   const session = h.plugin.sessions.get('62811@s.whatsapp.net')
+   const msg = await h.run('mode blur')
+   assert.match(msg.replies.join('\n'), /Rasio template ini tidak terbaca/)
+   assert.equal(session.photoMode, 'normal')
+})
+
+test('mode foto dipulihkan dari payload job setelah restart', async () => {
+   const h = harness()
+   h.login()
+   const result = await h.plugin.resumeJob({
+      id: 'job-mode', type: 'capcut-render', chatJid: '62811@s.whatsapp.net',
+      sender: '62811@s.whatsapp.net', limitReserved: 3,
+      limitResetDate: '2026-12-25', createdAt: 1000,
+      payload: {
+         phase: 'collecting', templateId: TID, photoMode: 'fit',
+         detail: {
+            id: TID, title: 'Template JJ', creator: 'Kreator', creatorId: '99887766',
+            cover: null, durationMs: 15000, width: 1080, height: 1920,
+            ratio: '9:16', photoSlots: 2, free: true, premium: false
+         },
+         photoUrls: ['https://uguu.example/foto-1.jpg'], photoLocal: 0,
+         taskId: null, tier: 'premium', prefix: '.'
+      }
+   }, { sock: h.sock, db: h.db })
+   assert.deepEqual(result, { keepJob: true })
+   const session = h.plugin.sessions.get('62811@s.whatsapp.net')
+   assert.equal(session.photoMode, 'fit')
+   assert.match(h.allText(), /ᴍᴏᴅᴇ ғᴏᴛᴏ : \*fit/, 'kartu pemulihan menampilkan mode')
 })

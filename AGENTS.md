@@ -41,6 +41,7 @@ lib/
   chatgpt-session.js        per-user ChatGPT cookie jar + state, AES-256-GCM at rest (sessionSecret)
   capcut-session.js         per-user CapCut account session, AES-256-GCM at rest (sessionSecret)
   amrender.js               Alight Motion render client: GitHub Actions dispatch/poll/artifact (config amrender)
+  photo-fit.js              photo fit modes for renders (normal/crop/fit/blur via sharp, ratio parsing, maxBytes)
   job-recovery.js           persistent long-running task jobs + restart recovery registry (db.jobs)
   premium.js                premium packages/status/grant/revoke, buyprem pending + prices (setting.premiumStore)
   mcp-server.js             optional in-process MCP endpoint for AI agents (config mcp, bearer token)
@@ -317,9 +318,9 @@ setting (workflow enriches it from the preset XML when locatable: XML
 name, ratios, CC heuristic, audio presence, creator, slot start times —
 all optional, never fabricate; old cache entries stay valid); sessions
 carry a manually reserved/refunded limit and are recorded as persistent
-jobs (payload includes tier, res/fps, uploaded audio URL); media is
-collected directly or by quoting older media + `add` (passive, active
-session only; `.add` is admin-tools), audio/VN/MP3 replaces the preset
+jobs (payload includes tier, res/fps, uploaded audio URL, photo mode);
+media is collected directly or by quoting older media + `add` (passive,
+active session only; `.add` is admin-tools), audio/VN/MP3 replaces the preset
 track via the workflow `audio_url` ffmpeg swap with honest fallback;
 confirmation is tiered (free locked 480p immediate, premium picks up to
 maxRes, owner gets fps-60 options, `--res` is a within-tier preselect);
@@ -332,7 +333,16 @@ user media goes to a public temporary uploader for the runner, which the
 command help must keep stating. Inspect/render progress is reported by
 editing one WhatsApp message in place (throttled, change-only, edit
 failure falls back to a final new message) from the client's onProgress
-jobs/steps polling; the workflow runs headless under xvfb-run. CapCut (`.capcut`/`.ccrender`, alias `.cc`,
+jobs/steps polling; the workflow runs headless under xvfb-run. Both
+render features share photo fit modes (`lib/photo-fit.js`, sharp):
+`mode crop|fit|blur|normal` (passive in an active session, or
+`.amrender mode …` / `.capcut mode …`, button + interactive list,
+default normal = untouched) adjusts photos to the template ratio at
+render start from the original photo (amrender video untouched; CapCut
+output ≤2 MiB); unknown template ratio rejects crop/fit/blur honestly,
+per-photo failure falls back to the original with a note, and the mode
+string rides the job payload so recovery keeps it without
+double-processing. CapCut (`.capcut`/`.ccrender`, alias `.cc`,
 `plugins/maker/capcut.js`, category `maker`, `limit: false` manual costs):
 search/detail/download/stalk/legacy-URL for everyone (1 limit manual
 refund-on-failure, detail free), render + login premium-only (free sent
@@ -350,8 +360,8 @@ or quote + `add`, bounded auto-compress), reserve 3 limit manually
 (partner/owner free, refund cancel/expiry/failure), queue globally
 (`global.capcut.maxConcurrentRenders`, partner ahead of premium, owner
 bypass without a slot, positions in the edited progress message), and
-record `capcut-render` jobs whose payload holds photo URLs/tier/taskId
-only — recovery resumes the same taskId polling. Session photos go to a
+record `capcut-render` jobs whose payload holds photo URLs/tier/taskId/
+photo mode only — recovery resumes the same taskId polling. Session photos go to a
 public temporary uploader for restart recovery; help text must keep
 stating that. The legacy `capcut()` export keeps the old `DOWNLOADER_*`
 error codes for auto-download. The optional MCP server

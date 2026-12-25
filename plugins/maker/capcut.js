@@ -11,7 +11,9 @@
 // email temp-mail hanya ditampilkan tersamar.
 //
 // Render mirip .jjam: kartu metadata -> kumpul foto (langsung / quote +
-// add) -> gas/batal/status -> antrean global berprioritas premium (owner
+// add) -> mode foto crop/fit/blur/normal (lib/photo-fit.js, diterapkan
+// saat render dari foto asli, hasil maks 2 MiB) -> gas/batal/status ->
+// antrean global berprioritas premium (owner
 // bypass tanpa memakan slot) -> satu pesan progres di-edit per fase
 // (antre/upload/draft/render/download) -> MP4. Limit render 3 manual,
 // refund penuh bila batal/kedaluwarsa/gagal; partner/owner bebas.
@@ -34,6 +36,9 @@ import {
 import { processImageTool } from '../../lib/functions/image-tools.js'
 import { fetchBuffer, fetchResource, publicUrl } from '../../lib/http.js'
 import { completeJob, createJob, registerJobHandler, releaseJob, updateJob } from '../../lib/job-recovery.js'
+import {
+   PHOTO_FIT_LABELS, PHOTO_FIT_MODES, fitPhoto, normalizePhotoFitMode, parsePhotoFitRatio
+} from '../../lib/photo-fit.js'
 import { reportError } from '../../lib/runtime.js'
 import { catbox, quax, uguu } from '../../lib/scrapers/uploader.js'
 
@@ -63,7 +68,7 @@ export const canUseCapcutRender = tier => ['owner', 'partner', 'premium'].includ
 const SUBCOMMANDS = [
    'cari', 'search', 'detail', 'download', 'unduh', 'stalk', 'login',
    'akun', 'status-akun', 'logout', 'recreate', 'buat-ulang', 'render',
-   'gas', 'batal', 'cancel', 'status', 'add', 'help', 'bantuan', 'menu'
+   'gas', 'batal', 'cancel', 'status', 'add', 'mode', 'help', 'bantuan', 'menu'
 ]
 
 // Parse murni untuk test: command ccrender/cc selalu render; .capcut
@@ -75,7 +80,7 @@ export const parseCapcutCommand = (text, command = 'capcut') => {
    // 'cc' adalah alias lama .capcut (legacy download tetap jalan);
    // hanya ccrender yang selalu berarti render.
    if (command === 'ccrender') {
-      if (['gas', 'batal', 'cancel', 'status', 'add'].includes(sub))
+      if (['gas', 'batal', 'cancel', 'status', 'add', 'mode'].includes(sub))
          return { sub, rest: restWords.join(' ') }
       return { sub: 'render', rest: input }
    }
@@ -178,12 +183,14 @@ export const formatCapcutSessionCard = session => {
       lines.push(`> ◦  ᴅᴜʀᴀsɪ / ʀᴀsɪᴏ : ${[duration, ratio].filter(Boolean).join(' | ')}`)
    lines.push(`> ◦  sᴛᴀᴛᴜs : ${capcutStatusLabel(detail)}`)
    lines.push(`> ◦  sʟᴏᴛ ғᴏᴛᴏ : *${session.photos.length}/${needed} terpasang*`)
+   lines.push(`> ◦  ᴍᴏᴅᴇ ғᴏᴛᴏ : *${PHOTO_FIT_LABELS[normalizePhotoFitMode(session.photoMode) || 'normal']}*`)
    lines.push('⌞─────────────────⌟', '', '*Langkah selanjutnya:*')
    const remaining = needed - session.photos.length
    if (remaining > 0) {
       lines.push(`• Kirim *${remaining}* foto lagi (JPEG/PNG, maks 2 MB per foto) ke chat ini, atau quote foto lama lalu ketik *add*.`)
       lines.push('• Boleh lebih sedikit: slot sisa memakai foto terakhir.')
    } else lines.push('• Foto lengkap.')
+   lines.push(`• Mode foto: ketik *mode crop* / *mode fit* / *mode blur* / *mode normal* (atau ${prefix}capcut mode).`)
    lines.push('• Jika sudah semua, ketik *gas* untuk mulai render.')
    lines.push('', '*Urutan tampil di video* (foto pertama tampil pertama):')
    for (let index = 0; index < needed; index++)
@@ -256,6 +263,7 @@ export const createCapcutPlugin = (deps = {}) => {
    const uploadMedia = deps.uploadMedia || defaultUpload
    const compressPhoto = deps.compressPhoto || defaultCompress
    const fetchPhoto = deps.fetchPhoto || defaultFetchPhoto
+   const fitPhotoDep = deps.fitPhoto || fitPhoto
    const now = deps.now || Date.now
    const setTimer = deps.setTimer || ((fn, ms) => { const timer = setTimeout(fn, ms); timer.unref?.(); return timer })
    const clearTimer = deps.clearTimer || clearTimeout
@@ -288,6 +296,7 @@ export const createCapcutPlugin = (deps = {}) => {
       '',
       '*Render foto ke template (khusus premium):*',
       `▶️ ${prefix}capcut render <id/url> atau ${prefix}ccrender <id/url> — mulai sesi, kirim foto, ketik *gas*`,
+      `🖼️ Mode foto sebelum render: ketik mode crop (penuhi frame, potong tengah) / mode fit (utuh + bar hitam) / mode blur (utuh + latar blur) / mode normal (apa adanya, default), atau ${prefix}capcut mode <mode>`,
       `🔐 ${prefix}capcut login — buat akun CapCut otomatis (temp mail) untuk render`,
       `🍪 ${prefix}capcut login cookie <cookie> — pakai akun sendiri (chat pribadi saja)`,
       `👤 ${prefix}capcut akun • ${prefix}capcut logout • ${prefix}capcut recreate (buat ulang akun bila bermasalah)`,
@@ -415,7 +424,9 @@ export const createCapcutPlugin = (deps = {}) => {
    }
    const phaseText = (session, phase, extra = '') => [
       `🎬 *${session.detail?.title || 'Render CapCut'}*`,
-      `Tahap: ${PHASE_LABELS[phase] || phase || 'Berjalan'}`,
+      `Tahap: ${PHASE_LABELS[phase] || phase || 'Berjalan'}` +
+         (session.photoMode && session.photoMode !== 'normal'
+            ? ` • mode foto ${session.photoMode}` : ''),
       extra
    ].filter(Boolean).join('\n')
 
@@ -436,6 +447,7 @@ export const createCapcutPlugin = (deps = {}) => {
       } : null,
       photoUrls: session.photos.map(photo => photo.url || null),
       photoLocal: session.photos.filter(photo => !photo.url).length,
+      photoMode: session.photoMode || 'normal',
       taskId: session.taskId || null,
       chat: session.chat,
       sender: session.sender,
@@ -485,9 +497,69 @@ export const createCapcutPlugin = (deps = {}) => {
          image: session.detail.cover,
          buttons: [
             { type: 'reply', displayText: '▶️ Gas render', id: `${session.prefix}capcut gas` },
+            { type: 'reply', displayText: '🖼️ Mode foto', id: `${session.prefix}capcut mode` },
             { type: 'reply', displayText: '❌ Batal', id: `${session.prefix}capcut batal` }
          ]
       })
+   }
+
+   // Mode penyesuaian foto (lib/photo-fit.js): bisa diganti sebelum
+   // render berjalan (collecting/queued), diterapkan saat render mulai
+   // dari foto asli. Rasio template tidak terbaca -> crop/fit/blur
+   // ditolak jujur, mode lama dipertahankan.
+   const photoModeText = session => [
+      `🖼️ *Mode foto sesi ini: ${PHOTO_FIT_LABELS[session.photoMode || 'normal']}*`,
+      '',
+      '• *mode crop* — foto memenuhi frame template, kelebihan dipotong tengah',
+      '• *mode fit* — foto utuh, sisa ruang bar hitam',
+      '• *mode blur* — foto utuh di tengah, latarnya foto yang sama diblur',
+      '• *mode normal* — foto apa adanya (default)',
+      '',
+      'Mode berlaku untuk semua foto sesi ini, termasuk yang sudah terkirim.'
+   ].join('\n')
+
+   const askPhotoMode = async session => {
+      const text = photoModeText(session)
+      if (typeof session.sock?.sendList === 'function') {
+         try {
+            return await session.sock.sendList(session.m.chat, {
+               title: '🖼️ Mode foto',
+               text,
+               buttonText: 'Pilih mode foto',
+               footer: session.detail?.title || 'Render CapCut',
+               sections: [{
+                  title: 'Mode penyesuaian foto',
+                  rows: PHOTO_FIT_MODES.map(mode => ({
+                     title: PHOTO_FIT_LABELS[mode],
+                     description: mode === (session.photoMode || 'normal') ? 'Mode aktif sekarang' : `Ketik mode ${mode}`,
+                     id: `${session.prefix}capcut mode ${mode}`
+                  }))
+               }],
+               fallbackText: text,
+               quoted: session.m
+            })
+         } catch { /* jatuh ke teks biasa */ }
+      }
+      return session.sock.sendText(session.m.chat, text, session.m)
+   }
+
+   const setPhotoMode = async (session, m, rawMode) => {
+      if (!rawMode) return askPhotoMode(session)
+      const mode = normalizePhotoFitMode(rawMode)
+      if (!mode)
+         return m.reply(`Mode foto tidak dikenal. Pilihan: ${PHOTO_FIT_MODES.join(', ')} — mis. ketik *mode blur*.`)
+      if (session.state === 'rendering')
+         return m.reply('Render sudah berjalan, mode foto tidak bisa diganti lagi untuk sesi ini.')
+      if (mode !== 'normal' && !parsePhotoFitRatio(session.detail))
+         return m.reply('⚠️ Rasio template ini tidak terbaca dari metadata, jadi mode crop/fit/blur tidak bisa diterapkan. Foto tetap dikirim apa adanya (mode normal).')
+      session.photoMode = mode
+      if (session.state === 'collecting') armExpiry(session)
+      await syncJob(session)
+      if (session.state === 'collecting') {
+         await m.reply(`🖼️ Mode foto: *${PHOTO_FIT_LABELS[mode]}*`)
+         return promptPhotos(session)
+      }
+      return m.reply(`🖼️ Mode foto sesi ini: *${PHOTO_FIT_LABELS[mode]}*`)
    }
 
    // --- Antrean render global (pola amrender) ---
@@ -605,13 +677,37 @@ export const createCapcutPlugin = (deps = {}) => {
          // uploader. Resume task tidak perlu foto (task sudah di CapCut),
          // tapi tetap disiapkan bila scraper membutuhkannya.
          const images = []
+         session.photoFitNote = ''
          if (!session.taskId) {
+            // Mode foto diterapkan di titik render dari foto ASLI (buffer
+            // lokal/URL uploader tidak ditimpa hasil proses), jadi
+            // pemulihan lintas restart tidak memproses dobel dan mode
+            // bisa diganti sampai render mulai. Hasil proses dibatasi
+            // 2 MiB; foto yang gagal diproses memakai aslinya.
+            const photoMode = normalizePhotoFitMode(session.photoMode) || 'normal'
+            const ratioKnown = photoMode === 'normal' || Boolean(parsePhotoFitRatio(session.detail))
+            if (photoMode !== 'normal' && !ratioKnown)
+               session.photoFitNote = '⚠️ Rasio template tidak terbaca, jadi mode foto tidak diterapkan; foto dikirim apa adanya.'
             for (const [index, photo] of session.photos.entries()) {
                if (!photo.buffer) {
                   if (!photo.url) throw new Error('Foto sesi render hilang sebelum ter-upload; kirim ulang fotonya.')
                   photo.buffer = await fetchPhoto(photo.url)
                }
-               images.push({ buffer: photo.buffer, filename: photo.filename || `foto-${index + 1}.jpg` })
+               let buffer = photo.buffer
+               let filename = photo.filename || `foto-${index + 1}.jpg`
+               if (photoMode !== 'normal' && ratioKnown) {
+                  try {
+                     buffer = await fitPhotoDep(photo.buffer, {
+                        mode: photoMode, ratio: session.detail, maxBytes: CAPCUT_MAX_PHOTO_BYTES
+                     })
+                     filename = `foto-${index + 1}.jpg`
+                  } catch (error) {
+                     reportError('Plugin maker/capcut photo fit', error)
+                     buffer = photo.buffer
+                     session.photoFitNote = '⚠️ Sebagian foto gagal disesuaikan modenya; foto asli dipakai untuk slot itu.'
+                  }
+               }
+               images.push({ buffer, filename })
             }
          }
          const result = await api.capcutRender(account.cookies, {
@@ -637,7 +733,8 @@ export const createCapcutPlugin = (deps = {}) => {
             throw new Error('Render selesai tapi video hasil kosong/tidak terbaca.')
          if (result?.taskId) session.taskId = result.taskId
          const caption = `🎬 *${session.detail.title || 'Template CapCut'}* selesai di-render` +
-            (session.detail.id ? `\nTemplate: ${session.detail.id}` : '')
+            (session.detail.id ? `\nTemplate: ${session.detail.id}` : '') +
+            (session.photoFitNote ? `\n${session.photoFitNote}` : '')
          await progress.finish(`✅ Render *${session.detail.title || 'CapCut'}* selesai. Video dikirim di bawah ini.`)
          await sock.sendMedia(m.chat, videoBuffer, caption, m,
             { type: 'video', mimetype: 'video/mp4', fileName: 'capcut-render.mp4' })
@@ -777,7 +874,7 @@ export const createCapcutPlugin = (deps = {}) => {
          sender: m.sender, chat: m.chat, sock, m, db, user, prefix, tier,
          config: capcutConfig(deps.config),
          state: 'collecting', templateId: String(detail.id), detail,
-         photos: [], taskId: null, queuedAt: null,
+         photos: [], taskId: null, queuedAt: null, photoMode: 'normal',
          reservation, charged: reservation.charged,
          timer: null, expiresAt: 0, jobId: null, progress: null, lastProgress: ''
       }
@@ -1156,6 +1253,11 @@ export const createCapcutPlugin = (deps = {}) => {
             if (existing.state !== 'collecting') return m.reply('Render sesi ini sudah antre/berjalan.')
             return confirmRender(existing)
          }
+         if (sub === 'mode') {
+            if (!existing || existing.chat !== m.chat)
+               return m.reply(`Tidak ada sesi render CapCut aktif di chat ini. Mulai dengan ${prefix}capcut render <id/url>, lalu ketik *mode crop/fit/blur/normal*.`)
+            return setPhotoMode(existing, m, rest.split(/\s+/).filter(Boolean)[0])
+         }
          if (sub === 'add') {
             if (!existing || existing.state !== 'collecting' || existing.chat !== m.chat)
                return m.reply('Tidak ada sesi render CapCut yang menunggu foto di chat ini.')
@@ -1180,7 +1282,7 @@ export const createCapcutPlugin = (deps = {}) => {
                queued: `antre render ke-${renderQueue.indexOf(existing) + 1} dari ${renderQueue.length}`,
                rendering: 'sedang render di CapCut'
             }[existing.state] || existing.state
-            return m.reply(`🎬 Sesi render *${existing.detail?.title || existing.templateId}*: ${stateText}.` +
+            return m.reply(`🎬 Sesi render *${existing.detail?.title || existing.templateId}*: ${stateText}. Mode foto: *${PHOTO_FIT_LABELS[existing.photoMode || 'normal']}*.` +
                (existing.lastProgress ? `\n\n${existing.lastProgress}` : ''))
          }
          // Legacy: .capcut <url>
@@ -1194,8 +1296,11 @@ export const createCapcutPlugin = (deps = {}) => {
       async run(m) {
          const session = sessions.get(m.sender)
          if (!session || session.chat !== m.chat || m.fromMe) return
-         if (session.state !== 'collecting') return
          const body = String(m.body || m.text || '').trim().toLowerCase()
+         const modeMatch = body.match(/^mode(?:\s+(\S+))?$/)
+         if (modeMatch && ['collecting', 'queued'].includes(session.state))
+            return setPhotoMode(session, m, modeMatch[1])
+         if (session.state !== 'collecting') return
          if (body === 'gas') return confirmRender(session)
          if (body === 'add') {
             if (!m.quoted?.download)
@@ -1256,6 +1361,7 @@ export const createCapcutPlugin = (deps = {}) => {
             buffer: null, url, filename: `foto-${index + 1}.jpg`, mimetype: 'image/jpeg'
          })),
          taskId: payload.taskId || null,
+         photoMode: normalizePhotoFitMode(payload.photoMode) || 'normal',
          queuedAt: Number.isFinite(payload.queuedAt) ? payload.queuedAt : (job.createdAt || null),
          charged,
          reservation: {
