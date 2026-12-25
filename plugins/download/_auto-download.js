@@ -10,6 +10,7 @@ import { ytDownloaderHub } from '../../lib/scrapers/ytdownloaderhub.js'
 import { sendDownloaderFile, sendDownloaderMedia } from '../../lib/functions/downloader.js'
 import { isURL } from '../../lib/functions/common.js'
 import { reportError } from '../../lib/runtime.js'
+import { completeJob, createJob, registerJobHandler } from '../../lib/job-recovery.js'
 
 // Platform detection is by parsed hostname only (exact or subdomain), so a
 // supported host name appearing in another URL's path/query cannot trigger
@@ -31,9 +32,62 @@ export const detectAutoDownloadPlatform = value => {
    return null
 }
 
+// Satu jalur eksekusi untuk auto-download langsung maupun pemulihan
+// setelah restart (payload job hanya platform + URL).
+export const executeAutoDownload = async (m, { sock, Func, Scrap }, platform, url) => {
+   if (platform === 'capcut') {
+      const data = await capcut(url)
+      await sock.sendMedia(m.chat, data.downloadUrl, data.title || '', m)
+   }
+   else if (platform === 'douyin') {
+      await sendDownloaderMedia(m, sock, Func, await douyin(url), { all: true })
+   }
+   else if (platform === 'social') {
+      const data = await (Scrap?.resolveSocialDownload || resolveSocialDownload)(url)
+      await (Func?.sendDownloaderMedia || sendDownloaderMedia)(m, sock, Func, data, { all: true })
+   }
+   else if (platform === 'google-drive') {
+      await sendDownloaderFile(m, sock, await googleDrive(url))
+   }
+   else if (platform === 'mediafire') {
+      await sendDownloaderFile(m, sock, await mediafire(url), { document: true })
+   }
+   else if (platform === 'spotify') {
+      const data = await spotisaver(url)
+      await sock.sendMedia(m.chat, data.buffer, '', m, {
+         audio: true,
+         fileName: data.filename
+      })
+   }
+   else if (platform === 'videy') {
+      const data = await videy(url)
+      await sock.sendMedia(m.chat, data.downloadUrl, '', m)
+   }
+   else if (platform === 'youtube') {
+      const data = await (Scrap?.resolveYouTubeDownload || resolveYouTubeDownload)(url, { type: 'video', format: 'mp4', quality: '720p' })
+      if (data.duration > 1440)
+         throw Object.assign(new Error('Video is too long. Maximum duration is 24 minutes.'), { code: 'AUTO_DOWNLOAD_TOO_LONG' })
+      await sock.sendMedia(m.chat, data.downloadUrl, data.title, m)
+   }
+   else throw new Error(`Platform auto-download tidak dikenal: ${platform}`)
+}
+
+registerJobHandler('download-auto', async (job, ctx) => {
+   const { platform, url } = job.payload || {}
+   if (!platform || !url) throw new Error('data download tidak tercatat')
+   const m = {
+      chat: job.chatJid, sender: job.sender,
+      reply: text => ctx.sock.sendText(job.chatJid, text),
+      react: async () => {}
+   }
+   await ctx.sock.sendText(job.chatJid, '🔄 Bot sempat restart; download dilanjutkan…')
+   await executeAutoDownload(m, ctx, platform, url)
+}, { label: 'auto-download', ttlMs: 6 * 60 * 60 * 1000 })
+
 export default {
    async run(m, {
       sock,
+      db,
       user,
       setting,
       isPartner,
@@ -63,49 +117,27 @@ export default {
          } else
             return m.reply(`⚠️ Your limit is not enough to use auto download, try \`${setting.prefixes[0]}claim\` command to claim limit.`)
       }
+      let job = null
+      try {
+         job = await createJob(db, {
+            type: 'download-auto', payload: { platform, url },
+            chatJid: m.chat, sender: m.sender,
+            limitReserved: charged ? 1 : 0,
+            limitResetDate: user?.limitResetDate || null
+         })
+      } catch (error) { reportError('Auto-download job', error) }
       try {
          await m.react('🕒')
-         if (platform === 'capcut') {
-            const data = await capcut(url)
-            await sock.sendMedia(m.chat, data.downloadUrl, data.title || '', m)
-         }
-         else if (platform === 'douyin') {
-            await sendDownloaderMedia(m, sock, Func, await douyin(url), { all: true })
-         }
-         else if (platform === 'social') {
-            const data = await (Scrap?.resolveSocialDownload || resolveSocialDownload)(url)
-            await (Func?.sendDownloaderMedia || sendDownloaderMedia)(m, sock, Func, data, { all: true })
-         }
-         else if (platform === 'google-drive') {
-            await sendDownloaderFile(m, sock, await googleDrive(url))
-         }
-         else if (platform === 'mediafire') {
-            await sendDownloaderFile(m, sock, await mediafire(url), { document: true })
-         }
-         else if (platform === 'spotify') {
-            const data = await spotisaver(url)
-            await sock.sendMedia(m.chat, data.buffer, '', m, {
-               audio: true,
-               fileName: data.filename
-            })
-         }
-         else if (platform === 'videy') {
-            const data = await videy(url)
-            await sock.sendMedia(m.chat, data.downloadUrl, '', m)
-         }
-         else if (platform === 'youtube') {
-            const data = await (Scrap?.resolveYouTubeDownload || resolveYouTubeDownload)(url, { type: 'video', format: 'mp4', quality: '720p' })
-            if (data.duration > 1440) {
-               if (charged) { user.limit += 1; charged = false }
-               return m.reply('❌ Video is too long. Maximum duration is 24 minutes.')
-            }
-            await sock.sendMedia(m.chat, data.downloadUrl, data.title, m)
-         }
+         await executeAutoDownload(m, { sock, Func, Scrap }, platform, url)
       }
       catch (error) {
          if (charged) user.limit += 1
-         reportError('Plugin download/_auto-download', error)
+         if (error?.code !== 'AUTO_DOWNLOAD_TOO_LONG')
+            reportError('Plugin download/_auto-download', error)
          await m.reply('❌ ' + error.message)
+      }
+      finally {
+         if (job) await completeJob(db, job.id).catch(() => {})
       }
    }
 }

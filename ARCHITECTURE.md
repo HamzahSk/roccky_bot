@@ -141,13 +141,14 @@ callback failures never fail the render), and extracts the MP4
 from the artifact zip in memory with entry-path/size validation (fflate).
 Preset metadata comes from a `mode=inspect` run and is cached per preset
 URL in the database setting (`amrenderPresets`, capped at 200 entries), so
-repeat presets skip the inspect run. Sessions are in-memory only (one per
-user; media collected by a passive handler in the same chat within
+repeat presets skip the inspect run. Sessions are one per user (media
+collected by a passive handler in the same chat within
 `sessionTimeoutMs`, default 5 minutes; expiry/cancel/failure refunds the
 manually reserved 1 limit, partner/owner free; subcommands are free).
 Confirmed renders queue globally (`maxConcurrentRenders`, default 2);
 inspect/render run in the background so the listener's plugin timeout does
-not kill them, and a worker restart/reconnect drops sessions with a refund.
+not kill them. Sessions are recorded as persistent jobs (below), so a
+worker restart/reconnect resumes them instead of dropping them.
 User media is uploaded to a public temporary uploader (uguu, then quax,
 then catbox) so the runner can fetch it — stated in the command help.
 Measured on a GPU-less runner: a 26.4s/6-slot preset at height 1080 took
@@ -158,7 +159,26 @@ message). The workflow checks out the pinned amrender-skill, installs
 EGL/GLES libraries + xvfb and runs inspect/render headless under
 `xvfb-run` (proven Mesa software-GL path otherwise unchanged),
 and validates all inputs (preset host allowlist, HTTPS media, res/fps
-ranges) with values passed via env vars only. An optional in-process MCP
+ranges) with values passed via env vars only. Long-running work survives restarts through `lib/job-recovery.js`:
+features record a persistent job in the database `jobs` collection
+(serializable payload only — secret keys, buffers, and oversized payloads
+are rejected; chat/sender, reserved limit, TTL, attempts, progress
+message key) before external work starts, and flush it immediately.
+`recoverJobs` runs when the WhatsApp connection opens (jobs claimed by
+the current process are skipped, so a plain reconnect never re-recovers
+running work; amrender releases its claim on disconnect). Registered
+handlers resume the same provider task where possible — amrender polls
+the existing GitHub run by request/run id and restores collecting
+sessions from uploaded media URLs, Mindgrasp re-polls its provider task
+id without burning guest quota — or repeat idempotent work (social/
+auto-download resolve from the URL, ChatGPT re-runs the prompt once
+against the encrypted per-user session; attachments lost in a restart
+are reported honestly). Expired jobs, exhausted attempts (max 3), and
+unknown types notify the origin chat and refund the reserved limit;
+handler failures do the same. Owner `.jobs` lists/cancels pending jobs.
+Short synchronous commands (seconds, inside `pluginTimeoutMs`) do not
+need jobs; new long-running features must register a handler here.
+An optional in-process MCP
 server (`lib/mcp-server.js`, `global.mcp` config) exposes a stateless
 streamable-HTTP JSON-RPC endpoint inside the worker for AI agents — no
 second process or WhatsApp session, no SDK dependency (manual

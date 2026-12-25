@@ -15,6 +15,7 @@ import {
 } from '../../lib/chatgpt-session.js'
 import { downloadLimit } from '../../lib/http.js'
 import { reportError } from '../../lib/runtime.js'
+import { completeJob, createJob, registerJobHandler } from '../../lib/job-recovery.js'
 
 const LIMIT_COST = 1
 const COOLDOWN_MS = 5000
@@ -180,7 +181,9 @@ export const createChatgptPlugin = (deps = {}) => {
    }
 
    // Shared chat execution for command + passive chatbot mode.
-   const executeChat = async (m, context, { prompt, mode = 'chat', prefix = '.' }) => {
+   // prepaidJobId: pemulihan setelah restart — limit sudah direservasi job
+   // persisten, jadi tidak dipotong lagi dan refund menjadi urusan framework.
+   const executeChat = async (m, context, { prompt, mode = 'chat', prefix = '.', prepaidJobId = null }) => {
       const { user, db } = context
       const login = await requireLogin(m, user, prefix)
       if (!login) return false
@@ -189,12 +192,31 @@ export const createChatgptPlugin = (deps = {}) => {
          await m.reply('Tunggu sebentar, permintaan ChatGPT sebelumnya masih diproses.')
          return false
       }
-      const reservation = reserveLimit(m, context)
+      const reservation = prepaidJobId
+         ? { ok: true, refund: () => {} }
+         : reserveLimit(m, context)
       if (!reservation.ok) {
          await m.reply(`⚠️ Limit tidak cukup (perlu ${LIMIT_COST}) untuk memakai ChatGPT. Reset pukul 00.00 (${global.localTimezone || 'Asia/Jakarta'}), atau gunakan \`${prefix}claim\`.`)
          return false
       }
       inFlight.add(flightKey)
+      // Catat job persisten sebelum menghubungi ChatGPT: restart di tengah
+      // stream tidak menghilangkan permintaan. Payload hanya prompt+mode;
+      // cookie tetap terenkripsi di record user, tidak masuk job. Lampiran
+      // media tidak bisa disimpan, jadi job berlampiran ditandai jujur.
+      let jobId = prepaidJobId
+      if (!jobId) {
+         try {
+            const job = await createJob(context.db, {
+               type: 'chatgpt',
+               payload: { prompt: String(prompt).slice(0, MAX_PROMPT_CHARS), mode, prefix, hasAttachment: Boolean(mediaSource(m)) },
+               chatJid: m.chat, sender: m.sender,
+               limitReserved: context.isPartner ? 0 : LIMIT_COST,
+               limitResetDate: user?.limitResetDate || null
+            })
+            jobId = job.id
+         } catch (error) { reportError('ai chatgpt job', error) }
+      }
       let autoReset = false
       try {
          await m.react('🕒').catch(() => {})
@@ -239,9 +261,11 @@ export const createChatgptPlugin = (deps = {}) => {
             captionPrefix: mode === 'gambar' ? '🎨 Hasil gambar ChatGPT' : mode === 'edit' ? '🎨 Hasil edit ChatGPT' : ''
          })
          await m.react('✅').catch(() => {})
+         if (jobId && !prepaidJobId) await completeJob(context.db, jobId).catch(() => {})
          return true
       } catch (error) {
          reservation.refund()
+         if (jobId && !prepaidJobId) await completeJob(context.db, jobId).catch(() => {})
          await m.react('❌').catch(() => {})
          if (error instanceof ChatgptError && error.code === 'CHATGPT_UNAUTHORIZED') {
             await handleAuthFailure(m, user, prefix)
@@ -459,8 +483,33 @@ export const createChatgptPlugin = (deps = {}) => {
       }
    }
 
-   return { commandHandler, passiveHandler, whenIdle }
+   // Pemulihan setelah restart: jalankan ulang permintaan sekali memakai
+   // sesi terenkripsi user. Konteks percakapan bisa maju satu langkah bila
+   // request lama sebenarnya sempat terkirim sebelum bot mati — hasil
+   // tetap dikirim dan tidak ada limit ganda.
+   const resumeJob = async (job, ctx) => {
+      const { prompt, mode = 'chat', prefix = '.', hasAttachment } = job.payload || {}
+      if (!prompt) throw new Error('prompt ChatGPT tidak tercatat')
+      if (hasAttachment)
+         throw new Error('lampiran media permintaan ChatGPT hilang saat bot restart, kirim ulang medianya')
+      const user = ctx.db?.getUser?.(job.sender)
+      if (!user) throw new Error('data pengguna tidak ditemukan')
+      const m = {
+         chat: job.chatJid, sender: job.sender, isGroup: job.chatJid.endsWith('@g.us'),
+         reply: text => ctx.sock.sendText(job.chatJid, text),
+         react: async () => {}
+      }
+      await ctx.sock.sendText(job.chatJid, '🔄 Bot sempat restart; permintaan ChatGPT dilanjutkan…')
+      const ok = await executeChat(m, {
+         sock: ctx.sock, db: ctx.db, user,
+         isPartner: (job.limitReserved || 0) === 0
+      }, { prompt, mode, prefix, prepaidJobId: job.id })
+      if (!ok) throw Object.assign(new Error('permintaan ChatGPT gagal dilanjutkan'), { silent: true })
+   }
+
+   return { commandHandler, passiveHandler, whenIdle, resumeJob }
 }
 
 const instance = createChatgptPlugin()
+registerJobHandler('chatgpt', instance.resumeJob, { label: 'ChatGPT', ttlMs: 6 * 60 * 60 * 1000 })
 export default [instance.commandHandler, instance.passiveHandler]

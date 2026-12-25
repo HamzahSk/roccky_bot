@@ -15,7 +15,9 @@ import {
    AmrenderError, amrenderConfig, createAmrenderClient,
    estimateRenderSeconds, validatePresetUrl
 } from '../../lib/amrender.js'
+import { randomUUID } from 'node:crypto'
 import { downloadLimit, fetchResource, publicUrl } from '../../lib/http.js'
+import { completeJob, createJob, registerJobHandler, releaseJob, updateJob } from '../../lib/job-recovery.js'
 import { reportError } from '../../lib/runtime.js'
 import { catbox, quax, uguu } from '../../lib/scrapers/uploader.js'
 
@@ -170,6 +172,7 @@ export const createAmrenderPlugin = (deps = {}) => {
          try {
             const sent = await session.sock.sendText(session.m.chat, text, session.m)
             key = sent?.key || null
+            if (key) void syncJob(session, {}, { progressMessageKey: key })
             lastText = text
             lastEditAt = now()
          } catch (error) { reportError('Plugin maker/amrender progress', error) }
@@ -200,6 +203,33 @@ export const createAmrenderPlugin = (deps = {}) => {
       }
    }
 
+   // Catatan job persisten sesi ini (lib/job-recovery.js): restart bot di
+   // tengah inspect/kumpul media/render tidak lagi menghilangkan sesi.
+   const syncJob = async (session, payloadPatch = {}, jobPatch = {}) => {
+      if (!session.jobId || !session.db) return
+      try {
+         await updateJob(session.db, session.jobId, {
+            payload: {
+               phase: session.state,
+               presetUrl: session.presetUrl,
+               res: session.res,
+               prefix: session.prefix,
+               metadata: session.metadata || null,
+               mediaUrls: session.media.map(media => media.url || null),
+               mediaLocal: session.media.filter(media => !media.url).length,
+               inspectRequestId: session.inspectRequestId || null,
+               inspectRunId: session.inspectRunId || null,
+               inspectDispatchedAt: session.inspectDispatchedAt || null,
+               renderRequestId: session.renderRequestId || null,
+               renderRunId: session.renderRunId || null,
+               renderDispatchedAt: session.renderDispatchedAt || null,
+               ...payloadPatch
+            },
+            ...jobPatch
+         })
+      } catch (error) { reportError('Plugin maker/amrender job sync', error) }
+   }
+
    const refund = session => {
       if (!session.charged) return
       session.charged = false
@@ -211,11 +241,16 @@ export const createAmrenderPlugin = (deps = {}) => {
       }
    }
 
-   const closeSession = (session, { refundLimit = false } = {}) => {
+   const closeSession = (session, { refundLimit = false, keepJob = false } = {}) => {
       if (session.timer) clearTimer(session.timer)
       session.timer = null
       if (sessions.get(session.sender) === session) sessions.delete(session.sender)
       if (refundLimit) refund(session)
+      if (session.jobId && !keepJob) {
+         const jobId = session.jobId
+         session.jobId = null
+         void completeJob(session.db, jobId).catch(error => reportError('Plugin maker/amrender job complete', error))
+      }
    }
 
    const expireSession = session => track((async () => {
@@ -279,15 +314,31 @@ export const createAmrenderPlugin = (deps = {}) => {
 
    const inspectInBackground = (session, progress) => track((async () => {
       try {
+         session.inspectRequestId ||= randomUUID()
+         await syncJob(session)
          const metadata = await makeClient(session.config).inspectPreset(session.presetUrl, {
-            onProgress: update => progress.update(progressText(session, update, 60))
+            onProgress: update => progress.update(progressText(session, update, 60)),
+            requestId: session.inspectRequestId,
+            runId: session.inspectRunId || undefined,
+            dispatchedAt: session.inspectDispatchedAt || undefined,
+            onDispatch: async ({ dispatchedAt }) => {
+               session.inspectDispatchedAt = dispatchedAt
+               await syncJob(session)
+            },
+            onRunFound: async runId => {
+               session.inspectRunId = runId
+               await syncJob(session)
+            }
          })
+         if (session.detached) return // socket lama mati; pemulihan yang melanjutkan
          if (sessions.get(session.sender) !== session) return // dibatalkan saat inspect
          writeCache(session, metadata)
          session.metadata = metadata
          await progress.finish(`✅ Preset terbaca: *${metadata.title}* (${metadata.slotCount} slot).`)
          await startCollecting(session)
+         await syncJob(session)
       } catch (error) {
+         if (session.detached) return
          if (sessions.get(session.sender) !== session) return
          closeSession(session, { refundLimit: true })
          reportError('Plugin maker/amrender inspect', error)
@@ -302,22 +353,42 @@ export const createAmrenderPlugin = (deps = {}) => {
       const startedAt = now()
       try {
          session.state = 'rendering'
+         session.renderRequestId ||= randomUUID()
+         await syncJob(session)
          await progress.start(
             `🚀 Render *${metadata.title}* dimulai (tinggi ${session.res}px, ${session.media.length}/${metadata.slotCount} media).\n` +
             `Tahap: Upload media\nEstimasi ${formatEstimate(estimateSeconds)}; progres diperbarui di pesan ini, hasil dikirim ke chat ini.`)
          const mediaUrls = []
          for (const [index, media] of session.media.entries()) {
-            mediaUrls.push(await uploadMedia(media.buffer))
+            if (!media.url) {
+               media.url = await uploadMedia(media.buffer)
+               media.buffer = null
+               await syncJob(session)
+            }
+            mediaUrls.push(media.url)
             await progress.update(
                `🎬 *${metadata.title}*\nTahap: Upload media ${index + 1}/${session.media.length}\n` +
                `Berjalan ${formatDuration(now() - startedAt)} • estimasi sisa ${formatEstimate(Math.max(0, estimateSeconds - (now() - startedAt) / 1000))}`)
          }
+         await syncJob(session)
          const result = await makeClient(session.config).renderPreset({
             presetUrl: session.presetUrl, mediaUrls, res: session.res,
+            requestId: session.renderRequestId,
+            runId: session.renderRunId || undefined,
+            dispatchedAt: session.renderDispatchedAt || undefined,
+            onDispatch: async ({ dispatchedAt }) => {
+               session.renderDispatchedAt = dispatchedAt
+               await syncJob(session)
+            },
+            onRunFound: async runId => {
+               session.renderRunId = runId
+               await syncJob(session)
+            },
             onProgress: update => progress.update(progressText(session, {
                ...update, elapsedMs: (now() - startedAt)
             }, estimateSeconds))
          })
+         if (session.detached) return // hasil dikirim jalur pemulihan, bukan socket lama
          const caption = `🎬 *${metadata.title}* selesai` +
             (result.render?.width ? `\n${result.render.width}×${result.render.height}` : '') +
             (result.render?.durationSec ? ` • ${result.render.durationSec} detik` : '')
@@ -325,6 +396,7 @@ export const createAmrenderPlugin = (deps = {}) => {
          await sock.sendMedia(m.chat, result.mp4, caption, m, { type: 'video', mimetype: 'video/mp4', fileName: 'amrender.mp4' })
          closeSession(session)
       } catch (error) {
+         if (session.detached) return
          closeSession(session, { refundLimit: true })
          reportError('Plugin maker/amrender render', error)
          await progress.finish(`❌ Render gagal: ${error.message} Limit dikembalikan.`)
@@ -343,6 +415,7 @@ export const createAmrenderPlugin = (deps = {}) => {
       session.timer = null
       if (activeRenders >= session.config.maxConcurrentRenders) {
          session.state = 'queued'
+         await syncJob(session)
          renderQueue.push(session)
          return session.sock.sendText(session.m.chat,
             `⏳ Render kamu antre di posisi ${renderQueue.length} (maks ${session.config.maxConcurrentRenders} render bersamaan). Bot memberi tahu saat mulai dan saat selesai.`,
@@ -425,10 +498,21 @@ export const createAmrenderPlugin = (deps = {}) => {
             charged, limitResetDate: user?.limitResetDate, timer: null, expiresAt: 0
          }
          sessions.set(m.sender, session)
+         try {
+            const job = await createJob(db, {
+               type: 'amrender',
+               payload: { phase: session.state, presetUrl, res: session.res, prefix },
+               chatJid: m.chat, sender: m.sender,
+               limitReserved: charged ? LIMIT_COST : 0,
+               limitResetDate: user?.limitResetDate || null
+            })
+            session.jobId = job.id
+         } catch (error) { reportError('Plugin maker/amrender job create', error) }
          const cached = readCache(setting, presetUrl)
          if (cached) {
             session.metadata = cached
             await startCollecting(session)
+            await syncJob(session)
             return
          }
          const progress = createProgress(session)
@@ -459,8 +543,18 @@ export const createAmrenderPlugin = (deps = {}) => {
             return m.reply('❌ Media kosong/tidak terbaca, kirim ulang ya.')
          if (buffer.length > downloadLimit())
             return m.reply(`❌ Media terlalu besar (maks ${Math.round(downloadLimit() / 1024 / 1024)} MB per file).`)
-         session.media.push({ buffer, mimetype: mimetype || (isVideo ? 'video/mp4' : 'image/jpeg') })
+         // Upload langsung saat media diterima: URL-nya tercatat di job
+         // persisten, jadi sesi kumpul media selamat dari restart bot.
+         // Upload gagal = buffer lokal dipertahankan dan dicoba lagi saat
+         // render (sesi seperti itu tidak bisa dipulihkan setelah restart).
+         const entry = { buffer, url: null, mimetype: mimetype || (isVideo ? 'video/mp4' : 'image/jpeg') }
+         try {
+            entry.url = await uploadMedia(buffer)
+            entry.buffer = null
+         } catch (error) { reportError('Plugin maker/amrender media upload', error) }
+         session.media.push(entry)
          armExpiry(session) // aktivitas memperpanjang batas waktu sesi
+         await syncJob(session)
          const count = session.media.length, total = session.metadata.slotCount
          if (count >= total)
             return sendActions(session,
@@ -468,18 +562,94 @@ export const createAmrenderPlugin = (deps = {}) => {
          return m.reply(`📥 Media diterima ${count}/${total}. Kirim lagi, atau ketik ${session.prefix}amrender render bila cukup (slot sisa memakai media terakhir).`)
       },
       onDisconnect() {
-         // Sesi hanya di memori; reconnect tidak bisa melanjutkannya.
-         for (const session of [...sessions.values()]) closeSession(session, { refundLimit: true })
+         // Socket lama mati: sesi in-memory dibuang TANPA refund/hapus job.
+         // Job persistennya dilepas agar koneksi berikutnya memulihkan sesi
+         // (inspect/render dilanjutkan, media ter-upload tetap ada).
+         for (const session of [...sessions.values()]) {
+            session.detached = true
+            if (session.timer) clearTimer(session.timer)
+            if (session.jobId) releaseJob(session.jobId)
+            if (sessions.get(session.sender) === session) sessions.delete(session.sender)
+         }
          renderQueue.length = 0
       }
+   }
+
+   // Pemulihan setelah restart/reconnect: bangun ulang sesi dari job.
+   // Mengembalikan { keepJob: true } — sesi hidup yang menghapus job-nya
+   // saat selesai/batal/kedaluwarsa.
+   const resumeJob = async (job, ctx) => {
+      const payload = job.payload || {}
+      const config = amrenderConfig()
+      if (!config.configured)
+         throw new Error('fitur render belum diatur owner (config amrender)')
+      if (sessions.has(job.sender))
+         throw new Error('sesi render lain sedang aktif untuk pengguna ini')
+      const mediaUrls = Array.isArray(payload.mediaUrls) ? payload.mediaUrls : []
+      if ((payload.mediaLocal || 0) > 0)
+         throw new Error('media sesi render belum sempat ter-upload sebelum bot restart, jadi sesi dibatalkan')
+      const sock = ctx.sock
+      const m = {
+         chat: job.chatJid, sender: job.sender,
+         reply: text => sock.sendText(job.chatJid, text),
+         react: async () => {}
+      }
+      const session = {
+         sender: job.sender, chat: job.chatJid, sock, m,
+         db: ctx.db, user: ctx.db?.getUser?.(job.sender) || null,
+         setting: ctx.db?.getSetting?.() || {},
+         config, presetUrl: payload.presetUrl, res: payload.res || config.defaultRes,
+         prefix: payload.prefix || '.',
+         state: payload.phase || 'inspecting',
+         media: mediaUrls.filter(Boolean).map(url => ({ buffer: null, url, mimetype: 'image/jpeg' })),
+         metadata: payload.metadata || null,
+         charged: (job.limitReserved || 0) > 0,
+         limitResetDate: job.limitResetDate,
+         timer: null, expiresAt: 0, jobId: job.id,
+         inspectRequestId: payload.inspectRequestId || null,
+         inspectRunId: payload.inspectRunId || null,
+         inspectDispatchedAt: payload.inspectDispatchedAt || null,
+         renderRequestId: payload.renderRequestId || null,
+         renderRunId: payload.renderRunId || null,
+         renderDispatchedAt: payload.renderDispatchedAt || null
+      }
+      if (!session.presetUrl) throw new Error('data sesi render tidak lengkap')
+      sessions.set(session.sender, session)
+      try {
+         if (session.state === 'inspecting' || !session.metadata) {
+            session.state = 'inspecting'
+            const progress = createProgress(session)
+            await progress.start('🔄 Bot sempat restart; pengecekan preset dilanjutkan dari titik terakhir…')
+            inspectInBackground(session, progress)
+         } else if (session.state === 'collecting') {
+            await sock.sendText(session.chat,
+               `🔄 Bot sempat restart; sesi render *${session.metadata.title}* dilanjutkan. Media ter-upload: ${session.media.length}/${session.metadata.slotCount}. Kirim media lagi atau ketik ${session.prefix}amrender render.`)
+            await startCollecting(session)
+         } else if (session.state === 'queued' || session.state === 'rendering') {
+            if (!session.media.length) throw new Error('media render tidak ditemukan di catatan pemulihan')
+            await sock.sendText(session.chat,
+               `🔄 Bot sempat restart; render *${session.metadata.title}* dilanjutkan dari run GitHub yang sama, hasil tetap dikirim ke chat ini.`)
+            session.state = 'collecting' // confirmRender yang menentukan antre/jalan
+            await confirmRender(session)
+         } else {
+            throw new Error(`fase sesi render tidak dikenal (${session.state})`)
+         }
+      } catch (error) {
+         if (sessions.get(session.sender) === session) sessions.delete(session.sender)
+         session.jobId = null // framework yang refund + notifikasi
+         throw error
+      }
+      return { keepJob: true }
    }
 
    return {
       handlers: [commandHandler, mediaHandler],
       sessions,
+      resumeJob,
       whenIdle: async () => { while (background.size) await Promise.allSettled([...background]) }
    }
 }
 
 const plugin = createAmrenderPlugin()
+registerJobHandler('amrender', plugin.resumeJob, { label: 'render Alight Motion', ttlMs: 24 * 60 * 60 * 1000 })
 export default plugin.handlers

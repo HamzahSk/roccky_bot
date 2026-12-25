@@ -2,6 +2,7 @@ import { reportError } from '../../lib/runtime.js'
 import { DownloaderError, downloaderUrls, getSocialDownloadInfo, resolveSocialDownload } from '../../lib/scrapers/downloader.js'
 import { ytDownloaderHub } from '../../lib/scrapers/ytdownloaderhub.js'
 import { sendDownloaderMedia } from '../../lib/functions/downloader.js'
+import { completeJob, createJob, registerJobHandler } from '../../lib/job-recovery.js'
 
 const api = (Scrap, name, fallback) => Scrap?.[name] || fallback
 const send = (Func, ...args) => (Func?.sendDownloaderMedia || sendDownloaderMedia)(...args)
@@ -35,9 +36,29 @@ const replyError = async (m, error) => {
 }
 const help = prefix => `📥 *Social downloader*\n${prefix}socialdl <url> [--info] [--audio] [--format mp3|m4a|mp4] [--quality 720p]\nPlatform: Facebook, Instagram, X/Twitter, Pinterest, Reddit, YouTube. TikTok memakai TikWM Rocky, bukan YTDownloaderHub.`
 
+// Job persisten: restart di tengah resolve/unduh tidak menghilangkan
+// permintaan; pemulihan mengulang resolve+kirim dari URL yang sama.
+const withDownloadJob = async (m, context, payload, work) => {
+   let job = null
+   try {
+      job = await createJob(context.db, {
+         type: 'download-social', payload,
+         chatJid: m.chat, sender: m.sender,
+         limitReserved: context.isPartner ? 0 : 1,
+         limitResetDate: context.user?.limitResetDate || null
+      })
+   } catch (error) { reportError('Social downloader job', error) }
+   try {
+      return await work()
+   } finally {
+      if (job) await completeJob(context.db, job.id).catch(() => {})
+   }
+}
+
 const socialPlugin = {
    command: 'socialdl', hidden: ['alldl', 'socialdownload'], category: 'download', limit: 1,
-   async run(m, { sock, Func, Scrap, isPrefix = '.', text = '' }) {
+   async run(m, context) {
+      const { sock, Func, Scrap, isPrefix = '.', text = '' } = context
       try {
          const options = parse(text); options.url ||= input('', m)
          if (!options.url) return m.reply(help(isPrefix))
@@ -47,25 +68,45 @@ const socialPlugin = {
             return m.reply(lines.filter(value => value !== null).join('\n'))
          }
          await m.react?.('🕒')
-         const data = await api(Scrap, 'resolveSocialDownload', resolveSocialDownload)(options.url, options)
-         return send(Func, m, sock, Func, data, { audio: options.type === 'audio', all: true })
+         return await withDownloadJob(m, context, { url: options.url, options }, async () => {
+            const data = await api(Scrap, 'resolveSocialDownload', resolveSocialDownload)(options.url, options)
+            return send(Func, m, sock, Func, data, { audio: options.type === 'audio', all: true })
+         })
       } catch (error) { return replyError(m, error) }
    }
 }
 
 const redditPlugin = {
    command: 'reddit', hidden: ['redditdl', 'reddl'], category: 'download', limit: 1,
-   async run(m, { sock, Func, Scrap, isPrefix = '.', command = 'reddit', text = '' }) {
+   async run(m, context) {
+      const { sock, Func, Scrap, isPrefix = '.', command = 'reddit', text = '' } = context
       try {
          const url = input(text, m)
          if (!url) return m.reply(`Contoh: ${isPrefix}${command} https://www.reddit.com/r/.../comments/...`)
          if (ytDownloaderHub.detect(url) !== 'reddit') return m.reply('❌ Gunakan URL Reddit yang valid.')
          await m.react?.('🕒')
-         const data = await api(Scrap, 'resolveSocialDownload', resolveSocialDownload)(url, { type: 'video', format: 'mp4' })
-         return send(Func, m, sock, Func, data, { all: true })
+         const options = { type: 'video', format: 'mp4' }
+         return await withDownloadJob(m, context, { url, options }, async () => {
+            const data = await api(Scrap, 'resolveSocialDownload', resolveSocialDownload)(url, options)
+            return send(Func, m, sock, Func, data, { all: true })
+         })
       } catch (error) { return replyError(m, error) }
    }
 }
+
+export const resumeSocialDownloadJob = async (job, ctx) => {
+   const { url, options = {} } = job.payload || {}
+   if (!url) throw new Error('URL download tidak tercatat')
+   const m = {
+      chat: job.chatJid, sender: job.sender,
+      reply: text => ctx.sock.sendText(job.chatJid, text),
+      react: async () => {}
+   }
+   await ctx.sock.sendText(job.chatJid, '🔄 Bot sempat restart; download dilanjutkan…')
+   const data = await api(ctx.Scrap, 'resolveSocialDownload', resolveSocialDownload)(url, options)
+   await send(ctx.Func, m, ctx.sock, ctx.Func, data, { audio: options.type === 'audio', all: true })
+}
+registerJobHandler('download-social', resumeSocialDownloadJob, { label: 'download sosial', ttlMs: 6 * 60 * 60 * 1000 })
 
 export { parse as parseSocialDownloadArguments }
 export default [socialPlugin, redditPlugin]

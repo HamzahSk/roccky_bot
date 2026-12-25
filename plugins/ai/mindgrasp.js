@@ -6,6 +6,7 @@ import {
 } from '../../lib/scrapers/mindgrasp.js'
 import { downloadLimit } from '../../lib/http.js'
 import { reportError } from '../../lib/runtime.js'
+import { completeJob, createJob, registerJobHandler, updateJob } from '../../lib/job-recovery.js'
 
 // Mindgrasp study tools (lib/scrapers/mindgrasp.js). Input text/URLs/files are
 // sent to Mindgrasp's guest API; the guest quota (2 uses per tool per 24h) is
@@ -262,7 +263,7 @@ export default {
    hidden: MINDGRASP_HIDDEN_COMMANDS,
    category: 'ai',
    limit: 1,
-   async run(m, { sock, text = '', command = '', isPrefix = '.' } = {}) {
+   async run(m, { sock, db, user, isPartner, text = '', command = '', isPrefix = '.' } = {}) {
       const prefix = isPrefix || '.'
       const cmd = String(command || '').toLowerCase()
       const tool = MINDGRASP_COMMAND_TOOLS[cmd] || 'menu'
@@ -334,6 +335,25 @@ export default {
       }
 
       await safeReact(m, '🕒')
+      // Job persisten sebelum task dibuat: task_id provider dicatat lewat
+      // onTaskCreated, jadi restart cukup melanjutkan polling task yang
+      // sama. Input teks sangat panjang tidak muat payload job; fitur
+      // tetap jalan tanpa pemulihan untuk kasus itu.
+      let job = null
+      if (db && String(input || '').length <= 60000) {
+         try {
+            job = await createJob(db, {
+               type: 'mindgrasp',
+               payload: {
+                  tool, input: file ? '' : input, language: parsed.language,
+                  quantity: parsed.quantity ?? null, hasFile: Boolean(file), taskId: null
+               },
+               chatJid: m.chat, sender: m.sender,
+               limitReserved: isPartner ? 0 : 1,
+               limitResetDate: user?.limitResetDate || null
+            })
+         } catch (error) { reportError('Mindgrasp job', error) }
+      }
       try {
          let payload = input
          if (file) {
@@ -350,7 +370,12 @@ export default {
                throw inputError(`File terlalu besar (${(data.length / 1024 / 1024).toFixed(1)} MB). Maksimal ${(maxBytes / 1024 / 1024).toFixed(0)} MB untuk Mindgrasp.`)
             payload = { name: file.name, data, ...(file.contentType ? { contentType: file.contentType } : {}) }
          }
-         const options = { language: parsed.language }
+         const options = {
+            language: parsed.language,
+            onTaskCreated: async taskId => {
+               if (job) await updateJob(db, job.id, { payload: { taskId } }, { flush: true })
+            }
+         }
          if (parsed.quantity !== undefined && MINDGRASP_TOOLS[tool].quantity) {
             options.quantity = parsed.quantity
             options.questionCount = parsed.quantity
@@ -359,12 +384,15 @@ export default {
          const formatted = formatMindgraspResult(tool, result)
          if (!formatted) {
             await safeReact(m, '❌')
+            if (job) await completeJob(db, job.id).catch(() => {})
             return m.reply('❌ Mindgrasp tidak mengembalikan hasil untuk input ini. Coba input lain atau ulangi nanti.')
          }
          for (const chunk of splitMindgraspMessage(formatted)) await m.reply(chunk)
          await safeReact(m, '✅')
+         if (job) await completeJob(db, job.id).catch(() => {})
          return undefined
       } catch (error) {
+         if (job) await completeJob(db, job.id).catch(() => {})
          await safeReact(m, '❌')
          if (error?.code === 'MINDGRASP_PLUGIN_INPUT') return m.reply(`❌ ${error.message}`)
          if (error instanceof MindgraspError) {
@@ -397,3 +425,24 @@ export default {
       }
    }
 }
+
+
+registerJobHandler('mindgrasp', async (job, ctx) => {
+   const { tool, input = '', language = 'id', quantity, hasFile, taskId } = job.payload || {}
+   if (!TOOL_FUNCTIONS[tool]) throw new Error('tool Mindgrasp tidak dikenal')
+   if (hasFile && !taskId)
+      throw new Error('file Mindgrasp hilang saat bot restart sebelum task dibuat, kirim ulang filenya')
+   await ctx.sock.sendText(job.chatJid, taskId
+      ? '🔄 Bot sempat restart; task Mindgrasp dilanjutkan dari task yang sama…'
+      : '🔄 Bot sempat restart; permintaan Mindgrasp diulang (kuota guest bisa terpakai lagi)…')
+   const options = { language, resumeTaskId: taskId || undefined }
+   if (quantity !== null && quantity !== undefined && MINDGRASP_TOOLS[tool].quantity) {
+      options.quantity = quantity
+      options.questionCount = quantity
+   }
+   const result = await TOOL_FUNCTIONS[tool](input, options)
+   const formatted = formatMindgraspResult(tool, result)
+   if (!formatted) throw new Error('Mindgrasp tidak mengembalikan hasil untuk task ini')
+   for (const chunk of splitMindgraspMessage(formatted))
+      await ctx.sock.sendText(job.chatJid, chunk)
+}, { label: 'Mindgrasp', ttlMs: 6 * 60 * 60 * 1000 })

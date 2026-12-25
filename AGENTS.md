@@ -39,6 +39,7 @@ lib/
   pintarnya-session.js      per-user Pintarnya cookie sessions, AES-256-GCM at rest (sessionSecret)
   chatgpt-session.js        per-user ChatGPT cookie jar + state, AES-256-GCM at rest (sessionSecret)
   amrender.js               Alight Motion render client: GitHub Actions dispatch/poll/artifact (config amrender)
+  job-recovery.js           persistent long-running task jobs + restart recovery registry (db.jobs)
   mcp-server.js             optional in-process MCP endpoint for AI agents (config mcp, bearer token)
   config-validation.js      start-time ownerNumber validation (socket.js only)
   runtime.js               safe error reporting, timeouts, and keyed task queue
@@ -305,7 +306,7 @@ workflow into the render repo); `global.amrender.githubToken` is a
 fine-grained PAT (Actions read/write + Contents read on the render repo)
 that lives only in local `config.js`, is never chat-settable or logged, and
 is sent only to `api.github.com`. Preset metadata is cached in the database
-setting; sessions are in-memory with a manually reserved/refunded limit;
+setting; sessions carry a manually reserved/refunded limit and are recorded as persistent jobs;
 user media goes to a public temporary uploader for the runner, which the
 command help must keep stating. Inspect/render progress is reported by
 editing one WhatsApp message in place (throttled, change-only, edit
@@ -319,7 +320,15 @@ through the real listener and shared per-chat queue as the owner; plugin
 read/write, backup/restore/update, and restart commands stay blocked over
 MCP, and `set_setting` reuses the owner-settings whitelist so secrets
 stay locked. Do not add eval/arbitrary-call tools or a second WhatsApp
-session for MCP. Do not reintroduce a plaintext proxy or automatic media upload
+session for MCP. Long-running features (background work, provider polling, anything that
+can outlive a restart) must record a persistent job via
+`lib/job-recovery.js` before external work starts and register a resume
+handler: payload is serializable and secret-free (no cookies/tokens/
+buffers), reserved limit is refunded on expiry/failed recovery, and
+recovery resumes the same provider task when an id exists instead of
+repeating side effects. Integrated: amrender sessions, social/auto
+download, ChatGPT chat/image, Mindgrasp tasks. Short synchronous
+commands inside `pluginTimeoutMs` do not need jobs. Do not reintroduce a plaintext proxy or automatic media upload
 in the chatbot path. FFmpeg/ffprobe must be on PATH for media
 integration tests. Chromium belongs only to GitHub Actions: its package and
 lockfile live under `.github/chromium/`, separate from the bot manifest and

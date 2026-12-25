@@ -315,6 +315,32 @@ Setup owner:
    chat dan tidak pernah ditampilkan/di-log. Bila belum diisi, command
    menjawab fitur belum diatur owner.
 
+## Pemulihan task setelah restart
+
+Task berdurasi panjang dicatat sebagai job persisten di database sebelum
+kerja eksternal dimulai, jadi restart bot/panel di tengah jalan tidak lagi
+menghilangkan permintaanmu. Saat bot terhubung lagi, task yang terputus
+dilanjutkan otomatis dan hasilnya tetap dikirim ke chat asal:
+
+- **Render Alight Motion** (`.amrender`/`.jjam`): sesi inspect, kumpul
+  media (media di-upload saat diterima agar URL-nya tercatat), antre, dan
+  render dilanjutkan; render yang sudah jalan di GitHub di-polling dari
+  run yang sama, bukan di-dispatch ulang.
+- **Download sosial & auto-download**: resolve + unduh diulang dari URL
+  yang sama.
+- **ChatGPT** (`.chatgpt` chat/gambar/edit): permintaan dijalankan ulang
+  sekali memakai sesi terenkripsimu (cookie tidak pernah masuk catatan
+  job). Lampiran media yang belum terkirim hilang saat restart dan akan
+  diberitahukan jujur.
+- **Mindgrasp**: task provider yang sudah dibuat cukup di-polling ulang
+  tanpa membakar kuota guest lagi.
+
+Job yang kedaluwarsa (6–24 jam tergantung fitur), gagal dipulihkan
+setelah beberapa kali restart, atau tidak bisa dilanjutkan akan
+diberitahukan ke chat asal dan limit-nya dikembalikan. Owner bisa melihat
+dan membatalkan job yang menunggu pemulihan dengan `.jobs` /
+`.jobs batal <id>`.
+
 ## MCP server (kendali bot oleh AI agent)
 
 Bot punya endpoint MCP (Model Context Protocol) streamable HTTP yang nempel
