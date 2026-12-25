@@ -381,6 +381,54 @@ Setup owner:
    chat dan tidak pernah ditampilkan/di-log. Bila belum diisi, command
    menjawab fitur belum diatur owner.
 
+## Template & render CapCut (WhatsApp)
+
+`.capcut` / `.ccrender` (alias lama `.cc`, kategori `maker`) mencari,
+menampilkan, mengunduh, dan me-render template CapCut:
+
+- Semua user: `.capcut cari <kata>` (daftar interaktif, ketuk untuk
+  detail), `.capcut detail <id/url>` (kartu metadata + tombol
+  Render/Download/Stalk, gratis), `.capcut download <id/url>` (template
+  gratis tanpa watermark), `.capcut stalk <creatorId>`, dan legacy
+  `.capcut <url>` (preview dari URL, juga dipakai auto-download).
+  Cari/download/stalk/legacy kena 1 limit manual, refund penuh bila
+  gagal — termasuk penolakan template Pro.
+- Render + login **khusus premium** (owner/partner bisa; free diarahkan
+  ke `.buyprem`): `.capcut render <id/url>` atau `.ccrender <id/url>`
+  membuka sesi kumpul foto (kartu slot, batas sesi default 5 menit),
+  kirim foto JPEG/PNG maks 2 MiB per foto (yang lebih besar dicoba
+  kompres otomatis sampai batas helper 8 MB/4 juta piksel) langsung atau
+  quote foto lama + `add`, lalu ketik `gas`. Boleh lebih sedikit dari
+  slot — slot sisa memakai foto terakhir. Limit render 3 manual, refund
+  bila batal/kedaluwarsa/gagal; partner/owner bebas. `.capcut batal` /
+  `.capcut status` mengelola sesi.
+- Login akun CapCut per pengguna: `.capcut login` membuat akun temp-mail
+  otomatis lewat GPTMail (kode OTP tidak pernah ditampilkan; email hanya
+  tersamar; buat akun maks 1x/jam per user termasuk `.capcut recreate`),
+  atau `.capcut login cookie <cookie>` memakai akun sendiri — hanya di
+  chat pribadi, jangan pernah kirim cookie di grup, hapus pesan cookie
+  setelah login. `.capcut akun` / `.capcut logout` melihat/menghapus
+  sesi. Cookie/password tersimpan terenkripsi AES-256-GCM memakai
+  `sessionSecret` di `config.js` (wajib diatur owner, string acak
+  minimal 32 karakter; tanpa itu login ditolak, tidak ada fallback
+  plaintext).
+- Batasan jujur: hanya template **gratis** yang bisa di-download tanpa
+  watermark/di-render; template Pro — atau status gratis yang tidak bisa
+  dipastikan API — ditolak sebelum upload (akun render bukan Pro).
+  Render butuh sesi stack SG CapCut; sesi region lain bisa ditolak
+  CapCut (ret 1015) dan diarahkan buat ulang akun. Captcha dari CapCut
+  tidak di-bypass (fail-closed): pembuatan akun/render gagal jujur dan
+  limit dikembalikan. Foto sesi di-upload sementara ke uploader publik
+  (catbox/uguu/quax) agar sesi pulih setelah restart — jangan kirim foto
+  privat; render sendiri mengirim foto langsung ke CapCut.
+- Antrean render global `capcut.maxConcurrentRenders` (default 2, semua
+  chat/user berbagi slot): partner mendahului antrean premium (sesama
+  tier FIFO), posisi ditampilkan/diperbarui di pesan progres, owner
+  bebas tanpa antre dan tidak memakan slot. Satu pesan progres di-edit
+  per fase (antre/upload/draft/render/download), hasil MP4 dikirim ke
+  chat. Config di blok `capcut` pada `config.js`
+  (`maxConcurrentRenders`, `sessionTimeoutMs`).
+
 ## Pemulihan task setelah restart
 
 Task berdurasi panjang dicatat sebagai job persisten di database sebelum
@@ -400,6 +448,11 @@ dilanjutkan otomatis dan hasilnya tetap dikirim ke chat asal:
   diberitahukan jujur.
 - **Mindgrasp**: task provider yang sudah dibuat cukup di-polling ulang
   tanpa membakar kuota guest lagi.
+- **Render CapCut** (`.capcut`/`.ccrender`): sesi kumpul foto (foto yang
+  sudah ter-upload), antrean (prioritas + waktu masuk awal), dan render
+  dilanjutkan; task render yang sudah dibuat di CapCut di-polling dari
+  task yang sama, bukan dibuat ulang. Catatan job tidak berisi
+  cookie/password/email — sesi terenkripsi tetap di record pengguna.
 
 Job yang kedaluwarsa (6–24 jam tergantung fitur), gagal dipulihkan
 setelah beberapa kali restart, atau tidak bisa dilanjutkan akan

@@ -39,6 +39,7 @@ lib/
   pintarnya-session.js      per-user Pintarnya cookie sessions, AES-256-GCM at rest (sessionSecret)
   busuu-session.js          per-user Busuu cookie sessions, AES-256-GCM at rest (sessionSecret)
   chatgpt-session.js        per-user ChatGPT cookie jar + state, AES-256-GCM at rest (sessionSecret)
+  capcut-session.js         per-user CapCut account session, AES-256-GCM at rest (sessionSecret)
   amrender.js               Alight Motion render client: GitHub Actions dispatch/poll/artifact (config amrender)
   job-recovery.js           persistent long-running task jobs + restart recovery registry (db.jobs)
   premium.js                premium packages/status/grant/revoke, buyprem pending + prices (setting.premiumStore)
@@ -58,8 +59,10 @@ lib/
     downloader.js          YouTube/social provider orchestration and fallbacks
     facebook.js, instagram.js, twitter.js, pinterest.js, reddit.js, tiktok.js
                            primary social sources, one self-contained file each
-    capcut.js, douyin.js, google-drive.js, mediafire.js, videy.js
+    douyin.js, google-drive.js, mediafire.js, videy.js
                            single-command sources, one self-contained file each
+    capcut.js              CapCut template search/detail/stalk, free-template download, account + cloud render (legacy capcut() keeps DOWNLOADER_* codes)
+    gptmail.js             GPTMail temp-mail inbox + OTP code polling for CapCut account creation
     real-y2mate.js, vidsave.js, y2mate.js
                            YouTube providers, in fallback order
     ytdownloaderhub.js     YouTube/social job API, last fallback (no TikTok)
@@ -329,7 +332,29 @@ user media goes to a public temporary uploader for the runner, which the
 command help must keep stating. Inspect/render progress is reported by
 editing one WhatsApp message in place (throttled, change-only, edit
 failure falls back to a final new message) from the client's onProgress
-jobs/steps polling; the workflow runs headless under xvfb-run. The optional MCP server
+jobs/steps polling; the workflow runs headless under xvfb-run. CapCut (`.capcut`/`.ccrender`, alias `.cc`,
+`plugins/maker/capcut.js`, category `maker`, `limit: false` manual costs):
+search/detail/download/stalk/legacy-URL for everyone (1 limit manual
+refund-on-failure, detail free), render + login premium-only (free sent
+to `.buyprem`). Only `biz_vip_pay` exactly `0`/`'0'` templates download
+without watermark or render; Pro/unknown (`free`/`premium` null shown
+honestly) fails closed before origin/upload, captcha is never bypassed,
+and render needs an SG-stack session (US ret 1015). Login per user via
+GPTMail temp-mail register OTP (`lib/scrapers/gptmail.js`, 1
+create/hour/user incl. recreate, cooldown survives logout, OTP/password/
+full email never echoed) or own cookie in private chat only; sessions
+encrypted in `lib/capcut-session.js` under `sessionSecret` (preflight
+before external account work, no plaintext fallback, masked-email
+metadata only). Render sessions collect JPEG/PNG ≤2 MiB photos (direct
+or quote + `add`, bounded auto-compress), reserve 3 limit manually
+(partner/owner free, refund cancel/expiry/failure), queue globally
+(`global.capcut.maxConcurrentRenders`, partner ahead of premium, owner
+bypass without a slot, positions in the edited progress message), and
+record `capcut-render` jobs whose payload holds photo URLs/tier/taskId
+only — recovery resumes the same taskId polling. Session photos go to a
+public temporary uploader for restart recovery; help text must keep
+stating that. The legacy `capcut()` export keeps the old `DOWNLOADER_*`
+error codes for auto-download. The optional MCP server
 (`lib/mcp-server.js`, `global.mcp`) is an in-process stateless
 streamable-HTTP JSON-RPC endpoint for AI agents, disabled unless enabled
 with a ≥24-char token in local `config.js` (never chat-settable, never
@@ -362,7 +387,7 @@ handler: payload is serializable and secret-free (no cookies/tokens/
 buffers), reserved limit is refunded on expiry/failed recovery, and
 recovery resumes the same provider task when an id exists instead of
 repeating side effects. Integrated: amrender sessions, social/auto
-download, ChatGPT chat/image, Mindgrasp tasks. Short synchronous
+download, ChatGPT chat/image, Mindgrasp tasks, CapCut render. Short synchronous
 commands inside `pluginTimeoutMs` do not need jobs. Do not reintroduce a plaintext proxy or automatic media upload
 in the chatbot path. FFmpeg/ffprobe must be on PATH for media
 integration tests. Chromium belongs only to GitHub Actions: its package and

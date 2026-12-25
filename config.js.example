@@ -114,6 +114,26 @@ Object.assign(globalThis, {
       maxConcurrentRenders: 2
    },
 
+   // ********** CAPCUT (template + render premium) ********** //
+   // Command .capcut/.ccrender: cari/detail/download template gratis +
+   // stalk creator untuk semua user; render foto ke template dan login
+   // akun CapCut khusus premium (owner/partner bisa). Login utama akun
+   // temp-mail otomatis per pengguna (cooldown buat akun 1x/jam),
+   // alternatif cookie akun sendiri di chat pribadi. Sesi terenkripsi
+   // memakai sessionSecret di atas (wajib diatur agar login bisa
+   // disimpan); kredensial tidak pernah ditampilkan/di-log. Template
+   // Pro tidak bisa di-render/di-download. Foto sesi di-upload sementara
+   // ke uploader publik (catbox/uguu/quax) agar sesi pulih setelah
+   // restart; render sendiri mengirim foto langsung ke CapCut.
+   capcut: {
+      // Slot render GLOBAL (semua chat/user berbagi): bila penuh, render
+      // masuk antrean berprioritas (partner mendahului premium, sesama
+      // tier FIFO, posisi ditampilkan); owner bebas tanpa antre dan
+      // tidak memakan slot ini.
+      maxConcurrentRenders: 2,
+      sessionTimeoutMs: 5 * 60 * 1000 // batas kirim foto setelah sesi dimulai
+   },
+
    // ********** MCP SERVER (kendali bot oleh AI agent) ********** //
    // Endpoint MCP streamable HTTP yang nempel di proses bot (tanpa proses/
    // sesi WhatsApp tambahan), agar AI agent (Claude Code, Cursor, dsb.)

@@ -66,8 +66,12 @@ message, split at 30 items, with per-image fallback). YouTube tries
 `real-y2mate.js`, `vidsave.js`, `y2mate.js`, `ytdownloaderhub.js`, and finally
 `savefrom.js` for MP4/MP3; Y2Mate has no
 quality choice, so a video quality other than 720p asks YTDownloaderHub before it.
-`capcut.js`, `douyin.js`, `google-drive.js`, `mediafire.js` and `videy.js` serve their own
-commands. `lib/functions/downloader.js` sends media, albums and files.
+`douyin.js`, `google-drive.js`, `mediafire.js` and `videy.js` serve their own
+commands; `capcut.js` (template search/detail/stalk, free-template
+no-watermark download, account register/login, workspace and cloud render)
+plus `gptmail.js` (temp-mail inbox + OTP polling) back the maker plugin
+below, while the legacy `capcut()` preview export keeps its old
+`DOWNLOADER_*` error contract for auto-download and `.capcut <url>`. `lib/functions/downloader.js` sends media, albums and files.
 ImageTools adds `lib/scrapers/imagetools.js` for its
 static catalog, bounded gallery API and YouTube thumbnails, and
 `lib/functions/image-tools.js` for 40 local image operations using the existing
@@ -213,7 +217,41 @@ message). The workflow checks out the pinned amrender-skill, installs
 EGL/GLES libraries + xvfb and runs inspect/render headless under
 `xvfb-run` (proven Mesa software-GL path otherwise unchanged),
 and validates all inputs (preset host allowlist, HTTPS media, res/fps
-ranges) with values passed via env vars only. Long-running work survives restarts through `lib/job-recovery.js`:
+ranges) with values passed via env vars only. CapCut templates/render (`.capcut`/`.ccrender`, alias `.cc`,
+`plugins/maker/capcut.js`, category `maker`, `limit: false` with manual
+costs) splits by tier: search/detail/download/stalk and the legacy URL
+preview are for everyone (search/download/stalk/legacy reserve 1 limit
+manually and refund on any failure, detail is free), while render and
+account login are premium-only (owner/partner included; free users are
+sent to `.buyprem`). `lib/scrapers/capcut.js` is one self-contained file
+over the bounded transport with a CapCut/ByteDance host allowlist, typed
+`CAPCUT_*` errors that never carry cookies/passwords/OTP/raw bodies, and
+fail-closed captcha handling; only templates whose `biz_vip_pay` is
+exactly `0`/`'0'` are free — Pro or unknown status (`free`/`premium`
+null, shown honestly in cards) is rejected before origin/upload is
+touched. Login is per user: an automatic temp-mail account via
+`lib/scrapers/gptmail.js` (register OTP, 1 create/hour/user cooldown that
+survives logout, `.capcut recreate` for a fresh account) or the user's
+own cookie in private chat only. Sessions live encrypted on the user
+record (`lib/capcut-session.js`, AES-256-GCM/HKDF from
+`global.sessionSecret`, sender as AAD, no plaintext fallback; only
+method + masked email + cooldown metadata in plaintext), and render
+needs an SG-stack session (US-stack sessions get ret 1015 on the
+upload/save/render plane). Photo sessions mirror amrender (metadata
+card, direct photos or quote + `add`, `gas`/`batal`/`status`, JPEG/PNG
+≤2 MiB with bounded auto-compress, fewer photos than slots reuse the
+last), reserve 3 limit manually (partner/owner free, refund on
+cancel/expiry/failure), and queue globally
+(`global.capcut.maxConcurrentRenders`, default 2; partner ahead of
+premium, FIFO within tier, owner bypasses without consuming a slot,
+positions shown/updated in one edited progress message). Photos are
+uploaded to a public temporary uploader (catbox/uguu/quax) so the
+persistent `capcut-render` job (payload: template/detail snapshot,
+photo URLs, tier/queued-at, taskId — never cookie/password/email) can
+resume after restart: collecting/queued sessions rebuild from photo
+URLs and a created render task resumes polling the same taskId instead
+of re-uploading.
+Long-running work survives restarts through `lib/job-recovery.js`:
 features record a persistent job in the database `jobs` collection
 (serializable payload only — secret keys, buffers, and oversized payloads
 are rejected; chat/sender, reserved limit, TTL, attempts, progress
@@ -224,7 +262,8 @@ running work; amrender releases its claim on disconnect). Registered
 handlers resume the same provider task where possible — amrender polls
 the existing GitHub run by request/run id and restores collecting
 sessions from uploaded media URLs, Mindgrasp re-polls its provider task
-id without burning guest quota — or repeat idempotent work (social/
+id without burning guest quota, CapCut render resumes its taskId
+polling — or repeat idempotent work (social/
 auto-download resolve from the URL, ChatGPT re-runs the prompt once
 against the encrypted per-user session; attachments lost in a restart
 are reported honestly). Expired jobs, exhausted attempts (max 3), and
