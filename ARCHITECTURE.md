@@ -108,6 +108,19 @@ transport; input hosts are Pinterest/pin.it only and result media must be
 HTTPS `*.pinimg.com`. Lens upload/search-by-URL needs login and stays
 `PINTEREST_LENS_NOT_LIVE`. The legacy `pinterestInfo`/`pinterestDownload`
 contract (auto-download/social) is unchanged.
+Mobile Legends stalk (`.mlstalk`, `plugins/tools/mlstalk.js`) uses
+`lib/scrapers/mlbb.js`, adapted from gist
+ayashiiiyo/5baa5b5afa40b3fa9465fe0a80a935d2: raw TCP guest login to
+Moonton auth (`login.ml.youngjoygame.com:30021`) then the zone server
+returned by auth (usually `:30103`), SDP + zstd frames, no account/JWT/
+third party. The client is bounded (20s total deadline, frame/buffer/
+SDP caps, zone host validated public host:port, private/metadata hosts
+rejected), guest sessions are serialized through a global mutex with a
+short queue (parallel guest logins cancel each other), and output is an
+allowlist (no raw tags). The plugin caches a target for 5 minutes for
+its stats/hero/match buttons and reserves 1 limit manually, refunding
+on total failure. Protocol/client version can break on game updates;
+outbound TCP from the panel is required.
 ChatGPT web (`.chatgpt`, `plugins/ai/chatgpt.js`) uses each user's own
 chatgpt.com cookie through `lib/scrapers/chatgpt.js` (adapted user toolkit:
 cookie -> accessToken via `/api/auth/session`, sentinel proof-of-work, SSE

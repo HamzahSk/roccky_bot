@@ -71,6 +71,7 @@ lib/
     pintarnya.js           Pintarnya job search/similar/filters/categories/locations (guest + optional per-user cookie)
     pinterest.js           Pinterest pin download + search/stalk/board/visual (anon resource API, pinimg-only media)
     chatgpt.js             ChatGPT web per-user cookie session (sentinel PoW, SSE chat, upload, picture_v2 images)
+    mlbb.js                Mobile Legends stalk via Moonton game protocol (guest TCP/SDP/zstd, serialized guest mutex)
   components/              scheduler, maintenance, quizzes, reminders, moderation
 plugins/                   bot commands and passive events, grouped by responsibility
 media/{Image,Audio,Text}/   bundled assets and quiz datasets (case-sensitive paths)
@@ -346,6 +347,12 @@ revoke path and close pending requests. `.profile` shows safe metadata only
 (mention for others, own number masked, no raw JID/LID/session data) with
 interactive buttons + text fallback; `createdAt` is set only for new user
 records (legacy users show `-`), `lastActiveAt` is maintained by the listener.
+Mobile Legends stalk (`.mlstalk`) speaks Moonton's raw TCP game protocol
+via `lib/scrapers/mlbb.js` (guest login, no account): keep the global
+guest mutex (parallel guest logins cancel each other), the 20s deadline
+and frame/SDP caps, public zone-host validation, and the allowlist
+output (never send raw tags); the plugin cache (5 minutes) backs the
+stats/hero/match buttons so they do not re-login.
 Long-running features (background work, provider polling, anything that
 can outlive a restart) must record a persistent job via
 `lib/job-recovery.js` before external work starts and register a resume

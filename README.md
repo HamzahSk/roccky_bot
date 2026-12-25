@@ -299,6 +299,21 @@ Downloader dan pencarian terpisah, anonim tanpa akun (1 limit):
 - `.pinimg <kata kunci> [--jumlah 1-20]`, `.pinvid …`, `.pingif …` (kategori `explore`) — cari gambar/video/GIF; hasil daftar interaktif (ketuk untuk `.pin <id>`) dengan teks cadangan.
 - `.pinstalk <username>` — profil ringkas, board, dan pin terbaru; `.pinboard <id> <url board>` isi board; `.pinmirip <url/id pin>` pin serupa (visual search dari pin yang sudah ada). Pinterest Lens upload/cari dari URL gambar butuh login, jadi tidak disediakan.
 
+## Stalker Mobile Legends (WhatsApp)
+
+`.mlstalk 8961254 (2201)` atau `.mlstalk 8961254 2201` (alias
+`.mlbbstalk`, kategori `tools`, 1 limit) menampilkan kartu profil publik
+pemain MLBB: nama/title, level, rank + poin, credit score, signature,
+lokasi, likes/followers, hero/skin, kolektor + kualitas skin, afinitas,
+dan terakhir login bila tersedia. Tombol Statistik/Hero Teratas/Match
+Terakhir (atau `.mlstalk stats|hero|match <roleId> <zoneId>`) memakai
+cache 5 menit, jadi tidak memotong limit/guest-login berulang. Data
+diambil lewat protokol game resmi Moonton dengan guest login (tanpa akun
+atau pihak ketiga); sesi guest berjalan satu-satu (antre singkat), dan
+protokol/versi klien bisa berubah saat update game sehingga fitur dapat
+berhenti sampai disesuaikan. Panel harus bisa koneksi TCP keluar ke
+server Moonton (auth port 30021 dan server zone, biasanya 30103).
+
 ## Render preset Alight Motion (WhatsApp)
 
 `.amrender <url preset>` / `.jjam <url preset>` (kategori `maker`, 1 limit)
