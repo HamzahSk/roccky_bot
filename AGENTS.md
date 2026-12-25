@@ -65,6 +65,7 @@ lib/
     savefrom.js            YouTube MP4/MP3 last fallback
     imagetools.js          ImageTools.org catalog, gallery API and YouTube thumbnails
     pintarnya.js           Pintarnya job search/similar/filters/categories/locations (guest + optional per-user cookie)
+    pinterest.js           Pinterest pin download + search/stalk/board/visual (anon resource API, pinimg-only media)
   components/              scheduler, maintenance, quizzes, reminders, moderation
 plugins/                   bot commands and passive events, grouped by responsibility
 media/{Image,Audio,Text}/   bundled assets and quiz datasets (case-sensitive paths)

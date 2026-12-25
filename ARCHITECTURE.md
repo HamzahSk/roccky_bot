@@ -86,6 +86,16 @@ search/similar requests, never echoed or logged; public reference data is
 fetched without a cookie and cached in memory (1h TTL), so the shared cache
 holds no per-user data. A 401/403 with a cookie (`SESSION_EXPIRED`) or a
 corrupt record clears the stored session and asks the user to log in again.
+Pinterest is split by responsibility: downloader `.pin`
+(`plugins/download/pin.js`, ID/URL, carousel/story albums, HLS-only pins
+reported honestly instead of sending `.m3u8`) and search
+(`plugins/explore/pinterest.js`: `.pinimg`/`.pinvid`/`.pingif`,
+`.pinstalk`, `.pinboard`, `.pinmirip` visual search). Both use
+`lib/scrapers/pinterest.js` anon web resource API through the bounded
+transport; input hosts are Pinterest/pin.it only and result media must be
+HTTPS `*.pinimg.com`. Lens upload/search-by-URL needs login and stays
+`PINTEREST_LENS_NOT_LIVE`. The legacy `pinterestInfo`/`pinterestDownload`
+contract (auto-download/social) is unchanged.
 Alight Motion rendering (`.amrender`/`.jjam`, `plugins/maker/amrender.js`)
 runs on GitHub Actions, not the panel (no EGL/native am-render engine
 there): `lib/amrender.js` dispatches `.github/workflows/amrender.yml` in the

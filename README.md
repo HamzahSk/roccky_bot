@@ -235,6 +235,14 @@ Pencarian lowongan kerja Pintarnya, kategori `explore` (1 limit). Pencarian tamu
 - Owner: isi `sessionSecret` di `config.js` lokal dengan string acak minimal 32 karakter (lihat `config.js.example`; tidak bisa diatur lewat chat). Bila kosong/placeholder/terlalu pendek, login ditolak dan tidak ada sesi yang disimpan (tidak ada fallback plaintext). Mengganti `sessionSecret` membuat sesi tersimpan tidak terbaca sehingga pengguna login ulang.
 - Detail lowongan, melamar, dan bookmark belum tersedia karena butuh endpoint akun terverifikasi; hasil pencarian sudah memuat perusahaan, kota, gaji, tipe kerja, pendidikan, dan batas waktu.
 
+## Pinterest (WhatsApp)
+
+Downloader dan pencarian terpisah, anonim tanpa akun (1 limit):
+
+- `.pin <url/id pin>` (kategori `download`) — unduh media terbaik pin: video MP4, gambar/GIF original, carousel/story sebagai album. Pin yang hanya tersedia sebagai stream HLS dilaporkan jujur, tidak dikirim sebagai file `.m3u8`.
+- `.pinimg <kata kunci> [--jumlah 1-20]`, `.pinvid …`, `.pingif …` (kategori `explore`) — cari gambar/video/GIF; hasil daftar interaktif (ketuk untuk `.pin <id>`) dengan teks cadangan.
+- `.pinstalk <username>` — profil ringkas, board, dan pin terbaru; `.pinboard <id> <url board>` isi board; `.pinmirip <url/id pin>` pin serupa (visual search dari pin yang sudah ada). Pinterest Lens upload/cari dari URL gambar butuh login, jadi tidak disediakan.
+
 ## Render preset Alight Motion (WhatsApp)
 
 `.amrender <url preset>` / `.jjam <url preset>` (kategori `maker`, 1 limit)
