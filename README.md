@@ -58,6 +58,31 @@ di-upload otomatis oleh chatbot. Atur di blok `aiGateway` pada `config.js`:
   `resetconfig <key>`; secret, nomor owner/bot, path file, dan
   `databaseUrl` sengaja tidak masuk whitelist.
 
+### ChatGPT akun sendiri (`.chatgpt`)
+
+Selain gateway, pengguna bisa login dengan cookie ChatGPT-nya sendiri
+(per pengguna, terenkripsi AES-256-GCM memakai `sessionSecret` yang sama;
+owner wajib mengisi `sessionSecret` dulu):
+
+- Login hanya di chat pribadi: `.chatgpt login <cookie>` — tempel cookie
+  string hasil ekspor Cookie-Editor untuk domain `chatgpt.com` (browser
+  sudah login), atau kirim/quote file Netscape `.txt`. Cookie adalah kunci
+  akun: jangan kirim di grup, jangan bagikan, hapus pesan cookie setelah
+  login. `.chatgpt akun` status, `.chatgpt logout` menghapus cookie+sesi.
+- `.chatgpt <prompt>` chat dengan konteks berlanjut (quote gambar/file
+  untuk lampiran), `.chatgpt gambar <prompt>` buat gambar,
+  `.chatgpt edit <prompt>` sambil quote gambar, `.chatgpt model [nama]`,
+  `.chatgpt reset` percakapan baru. Sesi otomatis reset setelah idle
+  6 jam. Setiap chat/gambar memotong 1 limit (partner/owner bebas,
+  direfund bila gagal).
+- `.chatgpt chatbot on/off`: mode balas otomatis hanya di chat tempat
+  dinyalakan, memakai sesi pengirimnya; di grup hanya merespons
+  mention/quote bot. Mode mati saat logout/cookie kedaluwarsa.
+- Batas: model & kuota mengikuti akun ChatGPT pengguna (rate limit akun
+  bisa kena), cookie bisa kedaluwarsa sewaktu-waktu dan harus login ulang,
+  dan jalur web ChatGPT bisa berubah (sentinel/Cloudflare) sehingga fitur
+  ini bisa berhenti bekerja sampai disesuaikan.
+
 > **Tindak lanjut keamanan:** versi lama `config.js.example` pernah berisi
 > nilai nyata (nomor dan nilai mirip API key). Menghapusnya dari file tidak
 > menghapusnya dari riwayat git, jadi pemilik harus **merotasi/mencabut**
@@ -238,6 +263,96 @@ FDownloader.net memakai Cloudflare dan memblokir sebagian IP datacenter, termasu
 node -e "import('./lib/scrapers/fdownloader.js').then(m => m.fDownloader.info(process.argv[1])).then(console.log, e => console.error(e.code, e.message))" "https://www.facebook.com/share/v/..."
 node -e "import('./lib/scrapers/fdown.js').then(m => m.fdown.info(process.argv[1])).then(console.log, e => console.error(e.code, e.message))" "https://www.facebook.com/share/v/..."
 ```
+
+## Lowongan Pintarnya (WhatsApp)
+
+Pencarian lowongan kerja Pintarnya, kategori `explore` (1 limit). Pencarian tamu bisa tanpa akun; login bersifat opsional per pengguna.
+
+- `.loker` — menu, contoh, dan status login. `.loker <kata kunci> [filter]`, mis. `.loker kasir --kota "jakarta pusat" --gaji 5jt`, `.loker admin --wfh --tanpa-pengalaman`. Filter: `--kota`, `--kategori`, `--gaji <5jt|5000000|5.000.000>`, `--pendidikan <S1|SMA|...>`, `--wfh`, `--parttime`, `--fulltime`, `--tanpa-pengalaman`, `--halaman <n>`. Nilai multi-kata pakai tanda kutip atau letakkan kata kunci sebelum filter. Hasil dikirim sebagai daftar interaktif (ketuk untuk lowongan serupa) dengan teks cadangan lengkap.
+- `.loker kategori`, `.loker kota [nama]`, `.loker serupa <id>`.
+- Akun hanya di chat pribadi: `.loker login <cookie>`, `.loker akun`, `.loker logout`. Cookie adalah kunci akunmu — jangan pernah mengirimnya di grup atau membagikannya, hapus pesan cookie setelah login, dan `logout` mencabut sesi dari bot. Cookie disimpan terenkripsi (AES-256-GCM) per pengguna dan hanya dipakai untuk pencarian akunmu sendiri ke Pintarnya; tidak pernah ditampilkan atau dicatat di log. Sesi kedaluwarsa/rusak otomatis dihapus dan diminta login ulang.
+- Owner: isi `sessionSecret` di `config.js` lokal dengan string acak minimal 32 karakter (lihat `config.js.example`; tidak bisa diatur lewat chat). Bila kosong/placeholder/terlalu pendek, login ditolak dan tidak ada sesi yang disimpan (tidak ada fallback plaintext). Mengganti `sessionSecret` membuat sesi tersimpan tidak terbaca sehingga pengguna login ulang.
+- Detail lowongan, melamar, dan bookmark belum tersedia karena butuh endpoint akun terverifikasi; hasil pencarian sudah memuat perusahaan, kota, gaji, tipe kerja, pendidikan, dan batas waktu.
+
+## Pinterest (WhatsApp)
+
+Downloader dan pencarian terpisah, anonim tanpa akun (1 limit):
+
+- `.pin <url/id pin>` (kategori `download`) — unduh media terbaik pin: video MP4, gambar/GIF original, carousel/story sebagai album. Pin yang hanya tersedia sebagai stream HLS dilaporkan jujur, tidak dikirim sebagai file `.m3u8`.
+- `.pinimg <kata kunci> [--jumlah 1-20]`, `.pinvid …`, `.pingif …` (kategori `explore`) — cari gambar/video/GIF; hasil daftar interaktif (ketuk untuk `.pin <id>`) dengan teks cadangan.
+- `.pinstalk <username>` — profil ringkas, board, dan pin terbaru; `.pinboard <id> <url board>` isi board; `.pinmirip <url/id pin>` pin serupa (visual search dari pin yang sudah ada). Pinterest Lens upload/cari dari URL gambar butuh login, jadi tidak disediakan.
+
+## Render preset Alight Motion (WhatsApp)
+
+`.amrender <url preset>` / `.jjam <url preset>` (kategori `maker`, 1 limit)
+me-render preset Alight Motion di GitHub Actions, bukan di panel. Tambahkan
+`--res 1080` untuk tinggi output lebih besar (default 720, maks sesuai
+config). Alurnya: bot mengecek metadata preset (judul, durasi, jumlah slot
+foto/video; hasil cek di-cache, preset yang sama berikutnya langsung),
+lalu kamu mengirim foto/video sejumlah slot di chat yang sama dalam batas
+waktu sesi (default 5 menit) sambil bot membalas progres `3/6`. Boleh
+kirim lebih sedikit — slot sisa memakai media terakhir. Konfirmasi dengan
+`.amrender render` (atau tombol), batal dengan `.amrender batal`, cek sesi
+dengan `.amrender status`. Estimasi render preset ±26 detik: 720p ±3
+menit, 1080p ±7 menit (tergantung durasi preset); hasil MP4 dikirim ke
+chat. Limit dikembalikan bila sesi batal/kedaluwarsa atau render gagal.
+Foto/video yang kamu kirim di-upload sementara ke uploader publik
+(uguu/quax/catbox) agar mesin render bisa mengunduhnya — jangan kirim media
+privat.
+
+Setup owner:
+
+1. Buat repo GitHub khusus render (mis. `roccky-render`), salin
+   `.github/workflows/amrender.yml` dari repo bot ke repo itu (path sama).
+2. Buat fine-grained PAT khusus repo render itu: **Actions: Read and
+   write** + **Contents: Read-only**.
+3. Isi blok `amrender` di `config.js` lokal: `githubToken` (PAT di atas)
+   dan `repo` (`owner/repo` atau URL repo). Token tidak bisa diatur lewat
+   chat dan tidak pernah ditampilkan/di-log. Bila belum diisi, command
+   menjawab fitur belum diatur owner.
+
+## MCP server (kendali bot oleh AI agent)
+
+Bot punya endpoint MCP (Model Context Protocol) streamable HTTP yang nempel
+di proses worker yang sama — tanpa proses/sesi WhatsApp tambahan, jadi
+ringan untuk panel spek kecil. AI agent (Claude Code, Cursor, dsb.) bisa
+menjalankan command bot, mengirim pesan/media, melihat info grup, membaca
+pesan masuk terakhir, dan mengatur config whitelist owner lewat tools:
+`bot_status`, `list_commands`, `run_command`, `send_message`, `send_media`,
+`group_info`, `group_members`, `recent_messages`, `get_settings`,
+`set_setting`. `run_command` menjalankan command seolah dari owner ke chat
+tujuan (balasannya benar-benar terkirim ke chat itu); command baca/tulis
+plugin (`getplugin`/`saveplugin`/`delplugin`), `backup`/`restore`/
+`updatesc`, dan `restart` diblokir lewat MCP.
+
+Mati secara default. Cara aktifkan di panel Pterodactyl:
+
+1. Tambah satu alokasi port di panel, catat IP dan port-nya.
+2. Di `config.js` lokal isi blok `mcp`: `enabled: true`, `host: '0.0.0.0'`,
+   `port: <port alokasi>`, `token: '<string acak panjang, minimal 24
+   karakter>'`. Server tidak start bila token kosong/placeholder/terlalu
+   pendek, dan port yang bentrok tidak menjatuhkan bot.
+3. Restart bot, lalu sambungkan MCP client ke
+   `http://<IP-panel>:<port-alokasi>/mcp` dengan header
+   `Authorization: Bearer <token>`. Contoh konfigurasi client generik:
+
+```json
+{
+  "mcpServers": {
+    "roccky-bot": {
+      "url": "http://IP-PANEL:PORT-ALOKASI/mcp",
+      "headers": { "Authorization": "Bearer TOKEN-ANDA" }
+    }
+  }
+}
+```
+
+**Peringatan keamanan:** siapa pun yang memegang token setara owner bot.
+Lewat IP publik + HTTP polos token bisa disadap di jaringan — gunakan token
+sangat panjang, rotasi bila bocor, dan bila memungkinkan letakkan di
+belakang tunnel/reverse proxy HTTPS (cloudflared/Tailscale) dengan
+`host: '127.0.0.1'`. Token tidak bisa diatur lewat chat dan tidak pernah
+ditampilkan/di-log.
 
 ## Chromium di GitHub Actions
 

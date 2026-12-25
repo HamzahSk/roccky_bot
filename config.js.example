@@ -44,6 +44,17 @@ Object.assign(globalThis, {
    apiUser: '',
    apiSecret: '',
 
+   // Secret untuk mengenkripsi sesi cookie per pengguna (login Pintarnya
+   // dan ChatGPT) yang tersimpan di database. Isi HANYA di config.js lokal
+   // Anda dengan string acak panjang (minimal 32 karakter, makin panjang
+   // makin baik); jangan pernah menulis nilai aslinya di
+   // config.js.example / repo, dan nilai ini tidak bisa diatur lewat chat.
+   // Bila kosong/masih placeholder/terlalu pendek, fitur login per
+   // pengguna menolak menyimpan sesi (tidak ada fallback plaintext).
+   // Mengganti nilai ini membuat sesi yang sudah tersimpan tidak bisa
+   // dibaca lagi, sehingga pengguna harus login ulang.
+   sessionSecret: 'ganti-dengan-string-acak-panjang-minimal-32-karakter',
+
    // ********** AI GATEWAY (chatbot) ********** //
    // Chatbot memanggil provider AI langsung via HTTPS (lib/ai-gateway.js),
    // tanpa proxy plaintext dan tanpa meng-upload media secara otomatis.
@@ -73,6 +84,62 @@ Object.assign(globalThis, {
       apiType: 'chat-completions', // atau 'responses'
       timeoutMs: 60000,
       maxResponseBytes: 1048576
+   },
+
+   // ********** AMRENDER (render preset Alight Motion) ********** //
+   // Command .amrender/.jjam me-render preset di GitHub Actions, bukan di
+   // panel. Setup: buat repo khusus render, salin
+   // .github/workflows/amrender.yml dari repo bot ke repo itu, buat
+   // fine-grained PAT untuk repo render saja (Actions: Read and write,
+   // Contents: Read-only), lalu isi githubToken + repo di config.js lokal
+   // Anda. Token TIDAK bisa diatur lewat chat dan tidak pernah
+   // ditampilkan/di-log. Bila kosong/placeholder, fitur menjawab belum
+   // diatur owner. Foto/video pengguna di-upload sementara ke uploader
+   // publik (uguu/quax/catbox) agar runner bisa mengunduhnya.
+   amrender: {
+      githubToken: '',
+      // 'owner/repo' atau URL repo, mis. 'https://github.com/owner/repo-render'
+      repo: '',
+      workflow: 'amrender.yml',
+      branch: 'main',
+      defaultRes: 720, // tinggi output px; user bisa --res sampai maxRes
+      maxRes: 1080,
+      fps: 30,
+      sessionTimeoutMs: 5 * 60 * 1000, // batas kirim media setelah preset dicek
+      renderTimeoutMs: 45 * 60 * 1000, // batas tunggu render di GitHub
+      maxConcurrentRenders: 2
+   },
+
+   // ********** MCP SERVER (kendali bot oleh AI agent) ********** //
+   // Endpoint MCP streamable HTTP yang nempel di proses bot (tanpa proses/
+   // sesi WhatsApp tambahan), agar AI agent (Claude Code, Cursor, dsb.)
+   // bisa menjalankan command bot, mengirim pesan/media, dan membaca
+   // pesan masuk terakhir. Mati secara default.
+   //
+   // Cara aktifkan di panel Pterodactyl:
+   // 1. Minta/tambah satu alokasi port tambahan di panel (selain port
+   //    utama server), catat IP dan port alokasi itu.
+   // 2. Isi enabled: true, host: '0.0.0.0', port: <port alokasi>,
+   //    token: string acak panjang (minimal 24 karakter, makin panjang
+   //    makin baik; buat mis. dengan password generator).
+   // 3. Restart bot, lalu arahkan MCP client ke
+   //    http://<IP-panel>:<port-alokasi>/mcp dengan header
+   //    Authorization: Bearer <token>.
+   //
+   // PERINGATAN KEAMANAN: siapa pun yang memegang token = owner bot.
+   // Lewat IP publik + HTTP polos, token bisa disadap di jaringan;
+   // gunakan token sangat panjang, rotasi bila bocor, dan bila bisa
+   // letakkan di belakang tunnel/reverse proxy HTTPS (cloudflared/
+   // Tailscale) dengan host tetap '127.0.0.1'. Token TIDAK bisa diatur
+   // lewat chat dan tidak pernah ditampilkan/di-log. Server tidak start
+   // bila token kosong/placeholder/terlalu pendek, dan kegagalan bind
+   // port tidak menjatuhkan bot.
+   mcp: {
+      enabled: false,
+      host: '127.0.0.1', // '0.0.0.0' hanya bila memang lewat IP:port panel
+      port: 3737, // samakan dengan port alokasi panel
+      path: '/mcp',
+      token: '' // isi string acak panjang hanya di config.js lokal Anda
    },
 
    // ********** ADVANCED SETTINGS ********** //

@@ -83,7 +83,96 @@ the question count for quiz/question/practice tools. The guest quota is 2 uses
 per tool per 24 hours tied to the bot's shared IP, so it can be exhausted by
 other users; quota and provider failures are reported honestly, long results
 are split into marked parts instead of truncated, and `.plagiat` is an AI
-originality review, not a plagiarism-database check. Chromium is
+originality review, not a plagiarism-database check.
+Pintarnya job search (`.loker`, `plugins/explore/pintarnya.js`) uses
+`lib/scrapers/pintarnya.js` guest endpoints (search, similar, filters,
+categories, locations) through the bounded transport with an output
+allowlist; job detail/apply/bookmark are deliberately absent until verified
+logged-in account endpoints exist. A user may store their own Pintarnya
+cookie via `.loker login` in a private chat only (account subcommands are
+refused in groups); `lib/pintarnya-session.js` encrypts it on the user
+record with AES-256-GCM (HKDF key from `global.sessionSecret`, sender-bound
+AAD, no plaintext fallback when the secret is missing/short/placeholder).
+The decrypted cookie is sent only to `api.pintarnya.com` for that user's
+search/similar requests, never echoed or logged; public reference data is
+fetched without a cookie and cached in memory (1h TTL), so the shared cache
+holds no per-user data. A 401/403 with a cookie (`SESSION_EXPIRED`) or a
+corrupt record clears the stored session and asks the user to log in again.
+Pinterest is split by responsibility: downloader `.pin`
+(`plugins/download/pin.js`, ID/URL, carousel/story albums, HLS-only pins
+reported honestly instead of sending `.m3u8`) and search
+(`plugins/explore/pinterest.js`: `.pinimg`/`.pinvid`/`.pingif`,
+`.pinstalk`, `.pinboard`, `.pinmirip` visual search). Both use
+`lib/scrapers/pinterest.js` anon web resource API through the bounded
+transport; input hosts are Pinterest/pin.it only and result media must be
+HTTPS `*.pinimg.com`. Lens upload/search-by-URL needs login and stays
+`PINTEREST_LENS_NOT_LIVE`. The legacy `pinterestInfo`/`pinterestDownload`
+contract (auto-download/social) is unchanged.
+ChatGPT web (`.chatgpt`, `plugins/ai/chatgpt.js`) uses each user's own
+chatgpt.com cookie through `lib/scrapers/chatgpt.js` (adapted user toolkit:
+cookie -> accessToken via `/api/auth/session`, sentinel proof-of-work, SSE
+chat with conversation/parent ids, file upload to Azure blob, picture_v2
+image generate/edit) over the bounded transport with host allowlists
+(chatgpt.com API; OpenAI blob/CDN hosts for file transfer) and typed errors
+that never carry cookie/token/body. Cookies (string or Netscape file,
+foreign domains dropped) are stored per user encrypted by
+`lib/chatgpt-session.js` (same AES-256-GCM/sessionSecret pattern as
+Pintarnya; login private-chat only, verified against `/api/auth/session`
+before storing, rotated Set-Cookie saved back encrypted). Non-sensitive
+state (model, conversation ids, lastUsedAt, chatbot mode chatJid) lives in
+`user.chatgpt`. Chat/image work runs in the background with a manually
+reserved/refunded 1-limit cost so the 5-minute stream cap cannot hit
+`pluginTimeoutMs`; conversation auto-resets after 6h idle. Chatbot mode
+replies only in the chat where it was enabled (groups: mention/quote only)
+and the gateway `_chatbot.js` skips a sender whose ChatGPT mode owns that
+chat, so the two never double-reply. Expired cookies (401) clear the
+session and mode and ask for re-login.
+Alight Motion rendering (`.amrender`/`.jjam`, `plugins/maker/amrender.js`)
+runs on GitHub Actions, not the panel (no EGL/native am-render engine
+there): `lib/amrender.js` dispatches `.github/workflows/amrender.yml` in the
+owner's separate render repo (`global.amrender` config; fine-grained PAT
+with Actions read/write on that repo only, config-file only, never
+chat-settable, sent only to `api.github.com` — the bounded transport strips
+it on the cross-origin artifact redirect), finds the run by a unique
+`request_id` in the run name, polls to a deadline, and extracts the MP4
+from the artifact zip in memory with entry-path/size validation (fflate).
+Preset metadata comes from a `mode=inspect` run and is cached per preset
+URL in the database setting (`amrenderPresets`, capped at 200 entries), so
+repeat presets skip the inspect run. Sessions are in-memory only (one per
+user; media collected by a passive handler in the same chat within
+`sessionTimeoutMs`, default 5 minutes; expiry/cancel/failure refunds the
+manually reserved 1 limit, partner/owner free; subcommands are free).
+Confirmed renders queue globally (`maxConcurrentRenders`, default 2);
+inspect/render run in the background so the listener's plugin timeout does
+not kill them, and a worker restart/reconnect drops sessions with a refund.
+User media is uploaded to a public temporary uploader (uguu, then quax,
+then catbox) so the runner can fetch it — stated in the command help.
+Measured on a GPU-less runner: a 26.4s/6-slot preset at height 1080 took
+405s render (608×1080, 30fps, 11.7 MB); default height is 720. The
+workflow checks out the pinned amrender-skill, installs EGL/GLES libraries,
+and validates all inputs (preset host allowlist, HTTPS media, res/fps
+ranges) with values passed via env vars only. An optional in-process MCP
+server (`lib/mcp-server.js`, `global.mcp` config) exposes a stateless
+streamable-HTTP JSON-RPC endpoint inside the worker for AI agents — no
+second process or WhatsApp session, no SDK dependency (manual
+initialize/ping/tools/list/tools/call, protocol 2024-11-05 through
+2025-06-18 negotiation, GET/DELETE 405). It is disabled unless enabled
+with a ≥24-char token (config-file only, never chat-settable or logged);
+every request needs that bearer token (timing-safe compare), bodies are
+capped at 1 MB, per-IP rate limits apply, there is no CORS, and a bind
+failure logs and leaves the bot running without MCP. Tools: `bot_status`,
+`list_commands`, `run_command` (synthesizes an owner message through the
+real listener and the shared per-chat queue, capturing outgoing
+sendMessage/relayMessage summaries via AsyncLocalStorage while replies
+still go to the target chat; plugin read/write, backup/restore/update,
+and restart commands are blocked), `send_message`, `send_media` (public
+HTTPS only, bounded transport), `group_info`/`group_members` (cached
+metadata), `recent_messages` (100-entry in-memory ring of truncated
+incoming text, recorded only while MCP is enabled), and
+`get_settings`/`set_setting` (the owner-settings whitelist; secrets stay
+locked). On a public panel IP the transport is plaintext HTTP unless the
+owner fronts it with a tunnel/HTTPS reverse proxy — documented in README
+and `config.js.example`. Chromium is
 isolated under `.github/chromium/`; it is not installed by or loaded into the
 WhatsApp runtime.
 

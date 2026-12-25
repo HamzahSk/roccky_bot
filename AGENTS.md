@@ -36,6 +36,10 @@ lib/
   http.js / request.js      bounded HTTP transport (public-URL + redirect validation by default) / external API helpers
   ai-gateway.js             chatbot AI provider client (HTTPS, config aiGateway + owner overrides)
   owner-settings.js         owner chat overrides: AI gateway fields + whitelisted config globals
+  pintarnya-session.js      per-user Pintarnya cookie sessions, AES-256-GCM at rest (sessionSecret)
+  chatgpt-session.js        per-user ChatGPT cookie jar + state, AES-256-GCM at rest (sessionSecret)
+  amrender.js               Alight Motion render client: GitHub Actions dispatch/poll/artifact (config amrender)
+  mcp-server.js             optional in-process MCP endpoint for AI agents (config mcp, bearer token)
   config-validation.js      start-time ownerNumber validation (socket.js only)
   runtime.js               safe error reporting, timeouts, and keyed task queue
   instance-lock.js         single-instance lock for one session/database pair
@@ -62,6 +66,9 @@ lib/
     savefrom.js            YouTube MP4/MP3 last fallback
     imagetools.js          ImageTools.org catalog, gallery API and YouTube thumbnails
     mindgrasp.js           Mindgrasp guest study tools (summarize/notes/quiz/writing; quota per bot IP)
+    pintarnya.js           Pintarnya job search/similar/filters/categories/locations (guest + optional per-user cookie)
+    pinterest.js           Pinterest pin download + search/stalk/board/visual (anon resource API, pinimg-only media)
+    chatgpt.js             ChatGPT web per-user cookie session (sentinel PoW, SSE chat, upload, picture_v2 images)
   components/              scheduler, maintenance, quizzes, reminders, moderation
 plugins/                   bot commands and passive events, grouped by responsibility
 media/{Image,Audio,Text}/   bundled assets and quiz datasets (case-sensitive paths)
@@ -279,7 +286,37 @@ local gitignored `config.js`; empty `apiKey`/`model` disables the chatbot;
 whitelist of safe config globals at runtime (`lib/owner-settings.js`,
 persisted in the database setting, applied in `socket.js` after the
 database read); never make secrets, numbers, paths, or `databaseUrl`
-chat-settable, and never print the apiKey value in chat. Do not reintroduce a plaintext proxy or automatic media upload
+chat-settable, and never print the apiKey value in chat. Per-user cookie
+sessions (Pintarnya `.loker login`, private chat only) are encrypted at rest
+by `lib/pintarnya-session.js` under `global.sessionSecret` (random string,
+min. 32 chars, local `config.js` only, never chat-settable; missing/short/
+placeholder refuses storage, no plaintext fallback, changing it invalidates
+stored sessions). Never echo or log a user cookie. ChatGPT web (`.chatgpt`)
+uses the same per-user encrypted cookie pattern (`lib/chatgpt-session.js`,
+login private-chat only, cookie string or Netscape file, foreign domains
+dropped, verified before storing, rotated cookies saved back encrypted);
+chat/image work runs in the background with manual limit reserve/refund,
+conversation auto-resets after 6h idle, chatbot mode replies only in the
+chat where it was enabled (groups mention/quote only), and the gateway
+chatbot must skip senders whose ChatGPT mode owns that chat. Alight Motion rendering
+(`.amrender`/`.jjam`) runs on GitHub Actions in the owner's separate render
+repo via `lib/amrender.js` + `.github/workflows/amrender.yml` (copy that
+workflow into the render repo); `global.amrender.githubToken` is a
+fine-grained PAT (Actions read/write + Contents read on the render repo)
+that lives only in local `config.js`, is never chat-settable or logged, and
+is sent only to `api.github.com`. Preset metadata is cached in the database
+setting; sessions are in-memory with a manually reserved/refunded limit;
+user media goes to a public temporary uploader for the runner, which the
+command help must keep stating. The optional MCP server
+(`lib/mcp-server.js`, `global.mcp`) is an in-process stateless
+streamable-HTTP JSON-RPC endpoint for AI agents, disabled unless enabled
+with a ≥24-char token in local `config.js` (never chat-settable, never
+logged; bind failure must not crash the bot). Its `run_command` tool goes
+through the real listener and shared per-chat queue as the owner; plugin
+read/write, backup/restore/update, and restart commands stay blocked over
+MCP, and `set_setting` reuses the owner-settings whitelist so secrets
+stay locked. Do not add eval/arbitrary-call tools or a second WhatsApp
+session for MCP. Do not reintroduce a plaintext proxy or automatic media upload
 in the chatbot path. FFmpeg/ffprobe must be on PATH for media
 integration tests. Chromium belongs only to GitHub Actions: its package and
 lockfile live under `.github/chromium/`, separate from the bot manifest and

@@ -51,6 +51,8 @@ Jawab hanya dengan teks. Kamu tidak bisa menjalankan kode, membuka URL, mengakse
 export default {
    async run(m, { sock, body, setting, func, user, db, isPremium, isPartner, isPrefix }) {
       if (globalThis[Symbol.for('roccky.owner-agent.runtime')]?.activeChats?.has(m.chat)) return
+      // .chatgpt chatbot mode owns this sender in this chat: never double-reply.
+      if (user?.chatgpt?.chatbot?.chatJid === m.chat && user?.chatgptSession) return
       if (!setting?.chatBot || !isPremium || m.fromMe) return
       if (!isAiGatewayConfigured()) return
 
