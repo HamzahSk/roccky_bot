@@ -116,26 +116,66 @@ jobs:
       - name: Buat wrapper ffmpeg executable
         run: chmod +x amrender-skill/scripts/amffmpegwrapper.mjs
 
+      # Cache paket .deb + daftar apt: install ffmpeg dari cache lokal
+      # jauh lebih cepat dan tidak tergantung mirror apt yang kadang
+      # macet belasan menit. Naikkan versi key (v1 -> v2) untuk
+      # memaksa refresh paket.
+      - name: Cache paket apt (ffmpeg/EGL/xvfb)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/apt-cache/archives
+            ~/apt-cache/lists
+          key: amrender-apt-v1-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Cache npm dependensi skill
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: amrender-npm-v1-${{ runner.os }}-${{ hashFiles('amrender-skill/package.json') }}
+          restore-keys: |
+            amrender-npm-v1-${{ runner.os }}-
+
       - name: Install ffmpeg + library EGL/GLES + xvfb (render headless)
         timeout-minutes: 6
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
-          # Hanya install yang belum ada; mirror apt kadang macet, jadi
-          # batasi timeout per koneksi + retry, dan step dibatasi 6 menit.
+          # Hanya install yang belum ada. Urutan: cache .deb lokal dulu
+          # (tanpa jaringan), fallback mirror apt dengan timeout.
           need=()
           command -v ffmpeg >/dev/null || need+=(ffmpeg)
           command -v ffprobe >/dev/null || need+=(ffmpeg)
           ldconfig -p | grep -q 'libEGL\.so' || need+=(libegl1 libgl1 libgles2)
           ldconfig -p | grep -q 'libxkbcommon\.so' || need+=(libxkbcommon0)
           command -v Xvfb >/dev/null || need+=(xvfb)
-          if [ "${#need[@]}" -gt 0 ]; then
-            echo "Install: ${need[*]}"
-            APT_OPTS=(-o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20)
-            sudo apt-get "${APT_OPTS[@]}" update -qq || true
-            sudo apt-get "${APT_OPTS[@]}" install -y -qq --no-install-recommends "${need[@]}"
-          else
+          if [ "${#need[@]}" -eq 0 ]; then
             echo "ffmpeg + EGL/GLES + xvfb sudah tersedia, skip apt."
+          else
+            echo "Install: ${need[*]}"
+            mkdir -p "$HOME/apt-cache/archives/partial" "$HOME/apt-cache/lists/partial"
+            installed=0
+            if ls "$HOME"/apt-cache/archives/*.deb >/dev/null 2>&1; then
+              echo "Coba install dari cache .deb lokal..."
+              sudo cp -a "$HOME/apt-cache/lists/." /var/lib/apt/lists/ 2>/dev/null || true
+              if sudo apt-get install -y -qq --no-install-recommends --no-download \
+                   -o Dir::Cache::Archives="$HOME/apt-cache/archives" "${need[@]}"; then
+                installed=1
+                echo "Install dari cache berhasil."
+              else
+                echo "Cache tidak lengkap, fallback ke mirror apt."
+              fi
+            fi
+            if [ "$installed" -eq 0 ]; then
+              APT_OPTS=(-o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20)
+              sudo apt-get "${APT_OPTS[@]}" update -qq || true
+              sudo apt-get "${APT_OPTS[@]}" install -y -qq --no-install-recommends \
+                -o Dir::Cache::Archives="$HOME/apt-cache/archives" "${need[@]}"
+              # Simpan daftar apt untuk run berikutnya (cache action
+              # menyimpan ~/apt-cache di akhir job).
+              sudo cp -a /var/lib/apt/lists/. "$HOME/apt-cache/lists/" 2>/dev/null || true
+              sudo chown -R "$(id -u):$(id -g)" "$HOME/apt-cache" || true
+            fi
           fi
           ffmpeg -version | head -1
           ffprobe -version | head -1
