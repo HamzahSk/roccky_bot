@@ -40,6 +40,7 @@ lib/
   chatgpt-session.js        per-user ChatGPT cookie jar + state, AES-256-GCM at rest (sessionSecret)
   amrender.js               Alight Motion render client: GitHub Actions dispatch/poll/artifact (config amrender)
   job-recovery.js           persistent long-running task jobs + restart recovery registry (db.jobs)
+  premium.js                premium packages/status/grant/revoke, buyprem pending + prices (setting.premiumStore)
   mcp-server.js             optional in-process MCP endpoint for AI agents (config mcp, bearer token)
   config-validation.js      start-time ownerNumber validation (socket.js only)
   runtime.js               safe error reporting, timeouts, and keyed task queue
@@ -334,7 +335,18 @@ through the real listener and shared per-chat queue as the owner; plugin
 read/write, backup/restore/update, and restart commands stay blocked over
 MCP, and `set_setting` reuses the owner-settings whitelist so secrets
 stay locked. Do not add eval/arbitrary-call tools or a second WhatsApp
-session for MCP. Long-running features (background work, provider polling, anything that
+session for MCP. Premium is centralized in `lib/premium.js`: permanent premium is a far-future
+`premiumExpiry` (9999) so legacy `premiumExpiry > now` checks keep working,
+while display/scheduler treat it as permanent; extensions stack from the
+remaining expiry and only first activation adds the daily-limit difference.
+`.buyprem` records a pending purchase in `setting.premiumStore` (prices and
+payment info are owner-set there, never hardcoded) and the owner activates
+manually (`.addprem`); partner `+premium`/`-premium` share the same grant/
+revoke path and close pending requests. `.profile` shows safe metadata only
+(mention for others, own number masked, no raw JID/LID/session data) with
+interactive buttons + text fallback; `createdAt` is set only for new user
+records (legacy users show `-`), `lastActiveAt` is maintained by the listener.
+Long-running features (background work, provider polling, anything that
 can outlive a restart) must record a persistent job via
 `lib/job-recovery.js` before external work starts and register a resume
 handler: payload is serializable and secret-free (no cookies/tokens/

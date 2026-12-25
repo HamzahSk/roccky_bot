@@ -140,9 +140,10 @@ test('profile mengirim langsung via sendMessage dan mendukung target LID di grup
    assert.equal(sent.chat, m.chat)
    assert.equal(sent.options.quoted, m)
    const normalized = sent.content.text.normalize('NFKC')
-   assert.match(normalized, /INFO PENGGUNA/)
-   assert.match(normalized, /STATISTIK PENGGUNA/)
-   assert.match(sent.content.text, /Peringatan.*2 poin/)
+   assert.match(sent.content.text, /ᴘʀᴏғɪʟᴇ ᴘᴇɴɢɢᴜɴᴀ/)
+   assert.match(sent.content.text, /ᴘᴇʀɪɴɢᴋᴀᴛ/)
+   assert.match(sent.content.text, /buyprem/)
+   assert.match(sent.content.text, /ᴘᴇʀɪɴɢᴀᴛᴀɴ.*2.*poin/)
 })
 
 test('transfer menolak input buruk, diri sendiri lewat LID, saldo kurang dan tidak menggandakan saldo', async () => {

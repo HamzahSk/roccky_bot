@@ -1,13 +1,9 @@
 import { isLidUser } from 'baileys'
 
-import { DAY } from '../../lib/constants.js'
 import { extractNumber } from '../../lib/serialize.js'
-import { formatTime } from '../../lib/functions/date-time.js'
 import { frame } from '../../lib/functions/utilities.js'
-
 import { dailyLimit, prepareUser } from '../../lib/user-progression.js'
-
-const EXTRA_ENERGY = 35
+import { grantPremium, revokePremium, premiumStatus, notifyPremiumUser, resolvePurchaseRequests, formatDateTime } from '../../lib/premium.js'
 
 export default {
    command: ['+premium', '-premium'],
@@ -43,31 +39,28 @@ export default {
       const now = Date.now()
       prepareUser(userData, now)
       if (command === '+premium' || command === '+prem') {
-         const days = Number(
-            m.args.find(arg => {
-               return /^\d{1,4}$/.test(arg)
-            })
+         const permanent = m.args.some(arg => ['permanen', 'permanent', 'selamanya'].includes(String(arg).toLowerCase()))
+         const days = permanent ? null : Number(
+            m.args.find(arg => /^\d{1,4}$/.test(arg))
          )
-         if (!Number.isSafeInteger(days) || days <= 0)
-            return m.reply('💭 Masukkan durasi premium dalam jumlah hari yang positif.')
-         const isPremium = userData.premiumExpiry > now
-         const previousLimit = dailyLimit(userData, now)
-         const expiry = DAY * days
-         userData.energy += EXTRA_ENERGY * days
-         userData.premiumExpiry = isPremium ?
-            userData.premiumExpiry + expiry :
-            Date.now() + expiry
-         userData.limit += dailyLimit(userData, now) - previousLimit
-         userData._notifiedPremium = false
+         if (!permanent && (!Number.isSafeInteger(days) || days <= 0))
+            return m.reply('💭 Masukkan durasi premium dalam jumlah hari yang positif, atau "permanen".')
+         const status = grantPremium(userData, days, now)
+         resolvePurchaseRequests(setting, userData.jid)
          db.requestWrite()
-         await m.reply(`✅ Premium @${userData.jid.split('@')[0]} aktif sampai ${formatTime(undefined, userData.premiumExpiry)}. Jatah limit harian: ${dailyLimit(userData)}.`)
+         const detail = status.permanent
+            ? 'Premium *permanen* aktif.'
+            : `Premium aktif sampai ${formatDateTime(status.expiry)}.`
+         await notifyPremiumUser(sock, userData,
+            `💎 ${detail}\nJatah limit harian kamu sekarang ${dailyLimit(userData)}. Selamat menikmati premium!`, m.chat)
+         await m.reply(`✅ Premium @${userData.jid.split('@')[0]} ${status.permanent ? 'permanen' : `aktif sampai ${formatDateTime(status.expiry)}`}. Jatah limit harian: ${dailyLimit(userData)}.`)
       }
       else if (command === '-premium' || command === '-prem') {
-         userData.energy = 100
-         userData.premiumExpiry = 0
-         userData.limit = Math.min(userData.limit, dailyLimit(userData, now))
+         const wasActive = premiumStatus(userData, now).active
+         revokePremium(userData, now)
          db.requestWrite()
-         userData._notifiedPremium = false
+         if (wasActive)
+            await notifyPremiumUser(sock, userData, '📣 Akses premium kamu telah dicabut.', m.chat)
          await m.reply(`✅ Akses premium @${userData.jid.split('@')[0]} telah dihapus.`)
       }
    },

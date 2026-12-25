@@ -446,3 +446,18 @@ lama dipertahankan. Handler manipulasi saldo digunakan bersama command partner
 lama dan command owner baru; tidak ada dispatcher atau penyimpanan paralel.
 `test/user-progression.test.js` menguji reset/DST, premium, claim, transfer, biaya,
 bonus EXP, cache undangan, dan tombol ucapan memakai socket palsu.
+
+`lib/premium.js` adalah pusat paket/status/grant/revoke premium: permanen adalah
+`premiumExpiry` sangat jauh (9999) agar jalur lama `premiumExpiry > now` (limit,
+listener, amrender) tetap mengenalinya, sementara tampilan dan scheduler
+memperlakuannya sebagai permanen. Harga paket, info pembayaran, dan permintaan
+pembelian pending (`.buyprem`, cooldown anti-spam, ditutup saat `.addprem`/
+`.+premium` mengaktifkan) tersimpan di `setting.premiumStore`. Profile
+(`plugins/user-info/profile.js`) hanya menampilkan metadata aman (mention untuk
+pengguna lain, nomor sendiri tersamar, tanpa JID/LID/sesi) dengan tombol
+interaktif + fallback teks; `createdAt` hanya diisi untuk record baru dan
+`lastActiveAt` diperbarui listener, pengguna lama tanpa `createdAt` tampil `-`.
+Scheduler existing memberi pengingat premium <=3 hari dan saat berakhir
+(sekali per masa lewat `_notifiedPremium`, direset saat grant/revoke).
+`test/premium-profile.test.js` menguji profile aman, buyprem/pending/cooldown,
+owner/partner grant-revoke, permanen, dan harga setting.

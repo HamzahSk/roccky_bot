@@ -1,17 +1,10 @@
 import { toArray } from '../../lib/functions/common.js'
 import { ModuleCache } from '../../lib/plugins.js'
 import { reportError } from '../../lib/runtime.js'
+import { PREMIUM_PACKAGES, packagePrice, formatPrice, premiumStore } from '../../lib/premium.js'
 
 const INNER_TEXT = 'There\'s affordable price\'s!'
 
-const PREMIUM_PACKAGE = [
-   ['Day(s)', 'Price'],
-   ['1', 'Rp 2.500'],
-   ['3', 'Rp 5.000'],
-   ['7', 'Rp 10.000'],
-   ['15', 'Rp 20.000'],
-   ['30', 'Rp 25.000']
-]
 
 const RENTAL_PACKAGE = [
    ['Day(s)', 'Price'],
@@ -38,6 +31,7 @@ export default {
    category: 'other',
    async run(m, {
       sock,
+      setting,
       isPrefix,
       command
    }) {
@@ -48,7 +42,11 @@ export default {
          ? `# 🏡 RENTAL PRICING\n---\n${INNER_TEXT}\n\n✨ Pricing\n`
          : `# ✨ PREMIUM PRICING\n---\n${INNER_TEXT}\n\n✨ Pricing\n`
 
-      const packageData = isRentCommand ? RENTAL_PACKAGE : PREMIUM_PACKAGE
+      const premiumPackage = [['Paket', 'Harga'], ...PREMIUM_PACKAGES.map(pkg => [
+         pkg.label,
+         packagePrice(setting, pkg) ? formatPrice(packagePrice(setting, pkg)) : 'belum diatur owner'
+      ])]
+      const packageData = isRentCommand ? RENTAL_PACKAGE : premiumPackage
       responseText += formatTable(packageData.map((items, index) => ({
          isHeading: index === 0,
          items
@@ -79,6 +77,11 @@ export default {
          responseText += formatTable(tableCommands) + '\n\n'
       }
 
+      if (!isRentCommand) {
+         const store = premiumStore(setting)
+         responseText += `Beli premium: \`${isPrefix}buyprem\` (pilih paket, hubungi owner, diaktifkan manual).\n`
+         if (store.paymentInfo) responseText += `Pembayaran: ${store.paymentInfo}\n`
+      }
       responseText += `If you want to buy please contact \`${isPrefix}owner\``
 
       // 2. Error Handling & Safe Fallback Mechanism

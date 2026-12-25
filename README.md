@@ -143,6 +143,23 @@ level 3 = 32. Premium memperoleh tepat 4x jatah level yang sama: 100, 112, 128.
 Owner dan partner tetap bebas biaya sesuai model izin sebelumnya.
 
 - `.limit` dan `.profile`: lihat saldo, level, EXP, dan jatah harian.
+  `.profile` (alias `.me`, bisa mention/quote pengguna lain) menampilkan kartu
+  metadata aman: badge tier, bar EXP, peringkat, limit + reset, energi, status
+  premium (sisa hari/permanen), command dipakai, warning grup, AFK, tanggal
+  terdaftar/terakhir aktif bila tercatat, dengan tombol Beli Premium/Claim/
+  Leaderboard/Transfer dan fallback teks. Nomor pengguna lain hanya sebagai
+  mention; nomor sendiri tersamar; JID/LID mentah dan data sesi tidak tampil.
+- `.buyprem`: pilih paket premium 7/30/90 hari/permanen lewat list interaktif,
+  lalu hubungi owner (tautan wa.me + info pembayaran dari setting) untuk
+  pembayaran; permintaan tercatat pending dan owner mengaktifkan manual.
+  Owner: `.addprem @pengguna <hari|permanen>`, `.delprem`, `.cekprem`,
+  `.listprem`, `.buyprem list` (permintaan pending), `.setpremprice
+  <7|30|90|permanen> <harga>`, `.setprempayment <info>`. Harga/info pembayaran
+  tersimpan di setting database, bukan hardcode. Perpanjangan menumpuk dari
+  sisa masa aktif; premium permanen dikenali semua fitur; pengguna diberi
+  tahu saat premium diaktifkan/diperpanjang/dicabut, dan pengingat scheduler
+  existing memberi tahu sebelum/saat premium berakhir. Partner tetap memakai
+  `.+premium`/`.-premium`.
 - `.claim`: tambah 20% jatah harian, maksimal sampai jatah harian, setiap 2 jam.
 - `.transferlimit @pengguna 10` / `.tflimit @pengguna 10`: transfer saldo;
   bisa memakai nomor atau membalas pesan dengan `.transferlimit 10`.
