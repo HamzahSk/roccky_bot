@@ -11,6 +11,7 @@ import {
 } from '../../lib/form-app.js'
 import { formRelayClient } from '../../lib/form-relay-client.js'
 import { reportError } from '../../lib/runtime.js'
+import { sendFormMessage } from '../../lib/functions/message.js'
 
 const COOLDOWN_MS = 60 * 1000
 const lastRequest = new Map()
@@ -120,9 +121,14 @@ export const createDaftarPlugin = (deps = {}) => {
          const last = lastRequest.get(m.sender) || 0
          if (now() - last < COOLDOWN_MS)
             return m.reply('⏳ Tunggu sebentar sebelum minta form lagi (maksimal 1x per menit).')
+         // Bukan MB.sendA2UIForm: helper itu selalu menyisipkan biz node
+         // stripped fork di depan additionalNodes (duplikat, tidak bisa
+         // diganti) dan form tidak muncul live. sendFormMessage meniru
+         // wire-nya dengan biz node lengkap gaya 1.4.7.
          const sendForm = deps.sendForm ||
-            ((sock, chat, options) => MB.sendA2UIForm(sock, chat, options.components, {
-               body: options.body, button: options.button, footer: options.footer
+            ((sock, chat, options) => sendFormMessage(sock, chat, {
+               body: options.body, button: options.button, footer: options.footer,
+               payload: options.payload
             }))
          try {
             await sendForm(ctx.sock, m.chat, registrationFormMessage())

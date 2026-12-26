@@ -395,9 +395,10 @@ interactive buttons + text fallback; `createdAt` is set only for new user
 records (legacy users show `-`), `lastActiveAt` is maintained by the listener.
 Registration form (`.daftar`) is a native WhatsApp a2ui_form
 (`form_message` native flow; payload built in `lib/form-app.js`,
-sent via the fork's official `MB.sendA2UIForm`, whose wire carries the
-biz node native_flow v2 `form_message`; the 1.4.7 raw path did not
-render live).
+sent via `sendFormMessage` in `lib/functions/message.js` — same wire
+as the fork's `MB.sendA2UIForm` but with the complete 1.4.7-shaped biz
+node (attrs + quality_control, native_flow v2 `form_message`); the fork
+helper's stripped biz node did not render live, same as buttons).
 Three steps (InputFields identity, ChoicePicker interest, InputFields
 note; 3-step/5-field/128-char limits), answers arrive as
 `interactiveResponseMessage.nativeFlowResponseMessage.paramsJson`

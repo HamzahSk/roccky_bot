@@ -194,9 +194,10 @@ test('payload a2ui_form: bentuk persis wire form_message', () => {
    assert.ok(interest.options.some(option => option.id === 'Game' && option.title === 'Game'))
    const catatan = components.find(item => item.id === 'catatan_step')
    assert.deepEqual(catatan.fields, [{ id: 'note', label: 'Catatan (opsional)', type: 'text', required: false }])
-   // Opsi kirim MB.sendA2UIForm: komponen + body/button/footer.
+   // Opsi kirim form native: payload + komponen + body/button/footer.
    const message = registrationFormMessage()
    assert.equal(message.button, 'Isi Form')
+   assert.deepEqual(message.payload, payload)
    assert.deepEqual(message.components, payload.payload.data.components)
    assert.match(message.fallbackText, /\.daftar Nama\|/)
 })

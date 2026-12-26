@@ -295,10 +295,11 @@ need jobs; new long-running features must register a handler here.
 Registration form (`.daftar`, `plugins/user-info/daftar.js`) is a
 native WhatsApp a2ui_form (`form_message` native flow, payload
 `{version:'2', payload:{type:'a2ui_form', data:{root:'form',
-components}}}` built in `lib/form-app.js` and sent through the fork's
-official `MB.sendA2UIForm` (biz node native_flow v2 `form_message`;
-the earlier raw `sendInteractiveMessage` path on fork 1.4.7 did not
-render live). Three steps
+components}}}` built in `lib/form-app.js` and sent through
+`sendFormMessage` (`lib/functions/message.js`), which mirrors the fork's
+`MB.sendA2UIForm` wire but with the complete 1.4.7-shaped biz node
+(attrs + quality_control, native_flow v2 `form_message`): the fork
+helper's stripped biz node did not render live, same as buttons. Three steps
 (InputFields identity, ChoicePicker interest, InputFields note; limits
 3 steps / 5 fields / 128 chars), answers return as
 `interactiveResponseMessage.nativeFlowResponseMessage.paramsJson`
@@ -420,8 +421,10 @@ Interactive buttons: 1.5.1's relayMessage emits a stripped biz node
 (`native_flow_name` only, no `quality_control`) and buttons stopped
 rendering live after the upgrade, so `lib/functions/message.js` builds
 the 1.4.7-shaped biz node itself (attrs + quality_control, mixed v9)
-and passes it via `additionalNodes`; `.daftar` form_message keeps the
-fork's own native_flow v2 biz node via `MB.sendA2UIForm`.
+and passes it via `additionalNodes`; `.daftar` form_message uses the
+same builder (native_flow v2 `form_message`) because
+`MB.sendA2UIForm` always prepends its stripped biz node and the form
+did not render live either, while buttons returned with the legacy node.
 That pin is a third-party fork (`@rexxhayanasidev/elaina-baileys`), not upstream
 Baileys: it runs with full access to the WhatsApp session keys, so treat every
 upgrade as a trust decision — review the fork's diff/changelog, keep the exact
