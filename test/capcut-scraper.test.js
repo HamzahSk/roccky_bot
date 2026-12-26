@@ -285,6 +285,28 @@ test('render: urutan upload -> draft -> create -> poll -> download', async () =>
    assert.equal(typeof saveBody.package_assets[0].meta, 'string')
 })
 
+test('allowlist upload: byteoversea diterima, host mirip ditolak menyebut hostname', async () => {
+   const routesWithHost = host => renderRoutes().map(([needle, handler]) => [
+      needle.replace('tos-ap.ibyteimg.com', host),
+      needle === 'Action=ApplyUploadInner'
+         ? () => json({ Result: { InnerUploadAddress: { UploadNodes: [{ UploadHost: host, SessionKey: 'sess', StoreInfos: [{ StoreUri: 'bucket/oid123', Auth: 'auth123' }] }] } } })
+         : handler
+   ])
+   const ok = mock(routesWithHost('tos-d-alisg16-up.byteoversea.com'))
+   const data = await capcutRender(session, {
+      templateId: TID, images: [{ buffer: jpeg(), filename: 'photo.jpg' }],
+      workspaceId: '11111111111', spaceId: '22222222222', fetchImpl: ok.fetchImpl, pollIntervalMs: 1
+   })
+   assert.equal(data.videoBuffer.toString(), 'fake-mp4')
+   for (const host of ['evilbyteoversea.com', 'byteoversea.com.evil.com']) {
+      const bad = mock(routesWithHost(host))
+      await assert.rejects(capcutRender(session, {
+         templateId: TID, images: [{ buffer: jpeg(), filename: 'photo.jpg' }],
+         workspaceId: '11111111111', spaceId: '22222222222', fetchImpl: bad.fetchImpl, pollIntervalMs: 1
+      }), error => error.code === 'CAPCUT_INVALID_INPUT' && error.message.includes(host))
+   }
+})
+
 test('render Pro ditolak sebelum upload; resumeTaskId hanya polling + unduh', async () => {
    const gated = mock([['multi_get_templates', () => envelope({ templates: [ccItem({ biz_vip_pay: 1 })] })]])
    await assert.rejects(capcutRender(session, {
