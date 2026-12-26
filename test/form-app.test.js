@@ -5,7 +5,8 @@ import {
    registrationHtmlPrimitive, validateRegistration, verifyFormToken
 } from '../lib/form-app.js'
 import { createFormRelayClient } from '../lib/form-relay-client.js'
-import { buildRegistrationSection, createDaftarPlugin } from '../plugins/user-info/daftar.js'
+import { buildRegistrationScreen, buildRegistrationSection, createDaftarPlugin }
+   from '../plugins/user-info/daftar.js'
 import { isValidSubmitData, parseRelayMessage, verifyFormToken as verifyWorkerToken }
    from '../workers/form-relay/src/relay-core.js'
 
@@ -53,9 +54,13 @@ test('HTML form memuat wsUrl+token, tanpa secret dan tanpa resource eksternal', 
    assert.ok(!html.includes(SECRET))
    assert.ok(!/src=|href=|@import|url\(http/.test(html))
    assert.ok(html.includes('new WebSocket'))
-   // Diagnostik: kegagalan koneksi menampilkan kode close.
+   // Diagnostik tahap + kode close: laporan membedakan handshake/
+   // auth/ack hang.
    assert.ok(html.includes('ws.onclose'))
    assert.ok(html.includes('ev.code'))
+   assert.ok(html.includes('Membuka koneksi'))
+   assert.ok(html.includes('Terhubung, autentikasi'))
+   assert.ok(html.includes('Koneksi timeout di tahap: '))
 })
 
 test('trusted origin: primitive membawa url https + trusted_sources dari wsUrl', () => {
@@ -77,6 +82,24 @@ test('trusted origin: primitive membawa url https + trusted_sources dari wsUrl',
    assert.ok(wire.payload.includes('560px'))
    assert.ok(wire.payload.endsWith('<p>form</p>'))
    assert.ok(!JSON.stringify(section).includes(SECRET))
+})
+
+test('embedded screen: satu tab FOAIDNixelButtonSheets berisi primitive trusted-origin', () => {
+   const screen = buildRegistrationScreen('<p>form</p>', { wsUrl: CONFIG.wsUrl, height: 560 })
+   assert.equal(screen.__typename, 'FOAUnifiedResponseEmbeddedScreen')
+   assert.equal(screen.title, 'Form Pendaftaran')
+   const container = screen.content[0]
+   assert.equal(container.__typename, 'FOAIDNixelButtonSheets')
+   assert.equal(container.tabs.length, 1)
+   const tab = container.tabs[0]
+   assert.equal(tab.__typename, 'FOAUnifiedResponseTab')
+   assert.equal(tab.tab_header, 'Form Pendaftaran')
+   const wire = tab.sections[0].view_model.primitive
+   assert.equal(wire.url, 'https://relay.example.workers.dev')
+   assert.deepEqual(wire.trusted_sources, ['relay.example.workers.dev'])
+   assert.ok(wire.payload.includes('560px'))
+   assert.ok(wire.payload.endsWith('<p>form</p>'))
+   assert.ok(!JSON.stringify(screen).includes(SECRET))
 })
 
 const fakeContext = () => {

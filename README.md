@@ -149,12 +149,16 @@ Owner dan partner tetap bebas biaya sesuai model izin sebelumnya.
   terdaftar/terakhir aktif bila tercatat, dengan tombol Beli Premium/Claim/
   Leaderboard/Transfer dan fallback teks. Nomor pengguna lain hanya sebagai
   mention; nomor sendiri tersamar; JID/LID mentah dan data sesi tidak tampil.
-- `.daftar`: form pendaftaran mini app aiRich di dalam bubble WhatsApp
-  (nama, tanggal lahir, kota, minat, catatan). Hanya tampil di WhatsApp
-  Android dan kartu bisa dipangkas gerbang unknown-sender, jadi ada
-  fallback teks. Primitive HTML membawa trusted origin (`url` https +
-  `trusted_sources` host relay, diturunkan dari `formApp.wsUrl`) supaya
-  WebView tidak ber-origin opaque dan WebSocket form bisa tersambung.
+- `.daftar`: form pendaftaran mini app aiRich (nama, tanggal lahir,
+  kota, minat, catatan) sebagai embedded screen/bottom-sheet — ketuk
+  bubble kecilnya untuk membuka form. Hanya tampil di WhatsApp Android
+  dan kartu bisa dipangkas gerbang unknown-sender, jadi ada fallback
+  teks. Primitive HTML membawa trusted origin (`url` https +
+  `trusted_sources` host relay, diturunkan dari `formApp.wsUrl`) di
+  dalam tab embedded screen (`FOAIDNixelButtonSheets`), bentuk yang
+  terbukti membuka WebSocket dari WebView aiRich; status form
+  menampilkan tahap koneksi (membuka/autentikasi/konfirmasi) untuk
+  diagnosis bila submit gagal.
   Submit masuk lewat relay WebSocket Cloudflare Worker
   gratis di `workers/form-relay/` (deploy mengikuti README-nya, lalu isi
   `formApp.wsUrl` + `formApp.secret` di config; kosong = belum aktif).

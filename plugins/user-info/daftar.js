@@ -12,23 +12,42 @@ const lastRequest = new Map()
 
 // MB.sendHtmlApp fork elaina tidak mendukung field `url` pada primitive
 // HTML, padahal tanpa url+trusted_sources WebView aiRich ber-origin
-// opaque dan WebSocket form gagal. Jadi section dibangun manual dengan
-// bentuk trusted-origin, meniru sendHtmlApp (title, label fallback,
-// lockHeight, bypassDownload default false).
+// opaque dan WebSocket form gagal. Primitive manual trusted-origin di
+// section biasa pun live-nya hang (submit timeout tanpa onerror), jadi
+// form dikirim sebagai embedded screen (bottom-sheet) — bentuk
+// trusted-origin yang terbukti di komunitas (Yudzxml/Baileys:
+// embedded:true, kontainer FOAIDNixelButtonSheets). Bubble-nya kecil
+// berisi ajakan ketuk; form HTML duduk di satu tab sheet.
 export const buildRegistrationSection = (html, { wsUrl, height = 560 } = {}) => {
    const primitive = registrationHtmlPrimitive({ html, wsUrl })
    primitive.payload = MB.lockHeight(height) + html
    return MB.AIRich.newLayout('Single', primitive)
 }
 
+export const buildRegistrationScreen = (html, { wsUrl, height = 560, title = 'Form Pendaftaran' } = {}) =>
+   MB.embeddedScreen({
+      title,
+      typename: MB.EMBEDDED_SCREEN_TYPENAME,
+      tabsTypename: 'FOAIDNixelButtonSheets',
+      tabs: [MB.embeddedTab({
+         id: 'tab_form',
+         tabHeader: title,
+         typename: MB.EMBEDDED_SCREEN_TAB_TYPENAME,
+         sections: [buildRegistrationSection(html, { wsUrl, height })]
+      })]
+   })
+
 export const sendRegistrationForm = async (sock, chat, html, { wsUrl, title = '', label, height = 560 } = {}) => {
    const rich = new MB.AIRich(sock)
    if (title) rich.setTitle(title)
-   rich._addContent(
-      buildRegistrationSection(html, { wsUrl, height }),
-      label ? { messageType: 2, messageText: String(label) } : undefined,
-      {}
+   rich.addSection(
+      MB.htmlSection('<div style="font-family:system-ui,sans-serif;padding:4px 2px">' +
+         '<b>📝 Form Pendaftaran</b><br>Ketuk untuk membuka dan mengisi form.</div>'),
+      label ? { text: String(label) } : {}
    )
+   rich.addEmbeddedScreen(buildRegistrationScreen(html, {
+      wsUrl, height, title: title || 'Form Pendaftaran'
+   }))
    return rich.send(chat, { bypassDownload: false })
 }
 

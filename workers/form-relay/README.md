@@ -11,12 +11,16 @@ yang termasuk free plan. Subdomain `*.workers.dev` dan TLS otomatis,
 tidak perlu beli domain.
 
 Catatan trusted origin: WebView aiRich default ber-origin opaque/null
-sehingga WebSocket form gagal ("Koneksi gagal") walau Worker sehat.
-Bot karena itu menanam `url: https://<host-relay>` +
-`trusted_sources: [<host-relay>]` pada primitive HTML (diturunkan
-otomatis dari `formApp.wsUrl`), jadi tidak ada pengaturan tambahan di
-sisi Worker/domain. Kalau submit masih gagal, form menampilkan kode
-close WebSocket-nya untuk diagnosis.
+sehingga WebSocket form gagal ("Koneksi gagal") walau Worker sehat,
+dan primitive trusted-origin di section biasa live-nya hang saat
+submit. Bot karena itu mengirim form sebagai embedded
+screen/bottom-sheet (ketuk bubble untuk membuka) dengan primitive
+HTML ber-`url: https://<host-relay>` + `trusted_sources:
+[<host-relay>]` di dalam tab-nya (diturunkan otomatis dari
+`formApp.wsUrl`), jadi tidak ada pengaturan tambahan di sisi
+Worker/domain. Kalau submit masih gagal, form menampilkan tahap
+koneksi terakhir (membuka/autentikasi/konfirmasi) + kode close
+WebSocket-nya untuk diagnosis.
 
 ## Deploy (sekali saja, ±10 menit)
 

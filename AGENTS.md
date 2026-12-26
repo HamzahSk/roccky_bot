@@ -392,9 +392,10 @@ revoke path and close pending requests. `.profile` shows safe metadata only
 (mention for others, own number masked, no raw JID/LID/session data) with
 interactive buttons + text fallback; `createdAt` is set only for new user
 records (legacy users show `-`), `lastActiveAt` is maintained by the listener.
-Registration form (`.daftar`) is an aiRich HTML mini app
-(Android-only, unknown-sender gating may truncate it,
-text label fallback) submitting over `wss://` to the free Cloudflare
+Registration form (`.daftar`) is an aiRich HTML mini app sent as an
+embedded screen/bottom-sheet (small bubble, tap to open; Android-only,
+unknown-sender gating may truncate it, text label fallback) submitting
+over `wss://` to the free Cloudflare
 Worker relay in `workers/form-relay/` (deployed separately by the
 owner; no registration data stored in the Worker, bot-offline is an
 honest error). `global.formApp { wsUrl, secret }` gates it (secret
@@ -406,8 +407,10 @@ acks the form and confirms in chat; owner `.daftar list` never shows
 tokens/secrets. Its HTML primitive must carry the trusted origin
 (`url` https + `trusted_sources` relay host derived from
 `formApp.wsUrl`, section built manually via `MB.AIRich.newLayout`
-because the fork's `MB.sendHtmlApp` has no `url` option) or the
-WebView's opaque origin makes the form WebSocket fail.
+because the fork's `MB.sendHtmlApp` has no `url` option) inside one
+tab of an embedded screen (`FOAIDNixelButtonSheets` container) or the
+WebView's opaque origin makes the form WebSocket fail/hang; keep the
+form's stage diagnostics (handshake/auth/ack + close code).
 Mobile Legends stalk (`.mlstalk`) speaks Moonton's raw TCP game protocol
 via `lib/scrapers/mlbb.js` (guest login, no account): keep the global
 guest mutex (parallel guest logins cancel each other), the 20s deadline
