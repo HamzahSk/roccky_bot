@@ -155,8 +155,10 @@ Owner dan partner tetap bebas biaya sesuai model izin sebelumnya.
   dan kartu bisa dipangkas gerbang unknown-sender, jadi ada fallback
   teks. Primitive HTML membawa trusted origin (`url` https +
   `trusted_sources` host relay, diturunkan dari `formApp.wsUrl`) di
-  dalam tab embedded screen (`FOAIDNixelButtonSheets`), bentuk yang
-  terbukti membuka WebSocket dari WebView aiRich; status form
+  dalam tab embedded screen (`FOAIDNixelButtonSheets`), wire persis
+  bentuk terbukti komunitas (body teks, screen objek mentah tanpa
+  typename FOAUnifiedResponse*, `step_entries` kosong) setelah bentuk
+  builder fork live-nya timeout di tahap membuka koneksi; status form
   menampilkan tahap koneksi (membuka/autentikasi/konfirmasi) untuk
   diagnosis bila submit gagal.
   Submit masuk lewat relay WebSocket Cloudflare Worker

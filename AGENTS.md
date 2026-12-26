@@ -408,8 +408,11 @@ tokens/secrets. Its HTML primitive must carry the trusted origin
 (`url` https + `trusted_sources` relay host derived from
 `formApp.wsUrl`, section built manually via `MB.AIRich.newLayout`
 because the fork's `MB.sendHtmlApp` has no `url` option) inside one
-tab of an embedded screen (`FOAIDNixelButtonSheets` container) or the
-WebView's opaque origin makes the form WebSocket fail/hang; keep the
+tab of a raw embedded screen matching the community-proven wire
+exactly (addText body, no FOAUnifiedResponse* screen/tab typename,
+`FOAIDNixelButtonSheets` container, tab `tab_0`, empty
+`step_entries`; the fork builder shape timed out at handshake live) or
+the WebView's opaque origin makes the form WebSocket fail/hang; keep the
 form's stage diagnostics (handshake/auth/ack + close code).
 Mobile Legends stalk (`.mlstalk`) speaks Moonton's raw TCP game protocol
 via `lib/scrapers/mlbb.js` (guest login, no account): keep the global

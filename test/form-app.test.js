@@ -5,7 +5,7 @@ import {
    registrationHtmlPrimitive, validateRegistration, verifyFormToken
 } from '../lib/form-app.js'
 import { createFormRelayClient } from '../lib/form-relay-client.js'
-import { buildRegistrationScreen, buildRegistrationSection, createDaftarPlugin }
+import { buildRegistrationScreen, buildRegistrationSection, createDaftarPlugin, sendRegistrationForm }
    from '../plugins/user-info/daftar.js'
 import { isValidSubmitData, parseRelayMessage, verifyFormToken as verifyWorkerToken }
    from '../workers/form-relay/src/relay-core.js'
@@ -84,22 +84,54 @@ test('trusted origin: primitive membawa url https + trusted_sources dari wsUrl',
    assert.ok(!JSON.stringify(section).includes(SECRET))
 })
 
-test('embedded screen: satu tab FOAIDNixelButtonSheets berisi primitive trusted-origin', () => {
+test('embedded screen: wire persis bentuk terbukti Yudzxml (objek mentah, step_entries)', () => {
    const screen = buildRegistrationScreen('<p>form</p>', { wsUrl: CONFIG.wsUrl, height: 560 })
-   assert.equal(screen.__typename, 'FOAUnifiedResponseEmbeddedScreen')
+   // Screen mentah: tanpa typename FOAUnifiedResponse* dan tanpa id.
+   assert.equal(screen.__typename, undefined)
+   assert.equal(screen.id, undefined)
    assert.equal(screen.title, 'Form Pendaftaran')
    const container = screen.content[0]
    assert.equal(container.__typename, 'FOAIDNixelButtonSheets')
+   assert.deepEqual(container.step_entries, [])
    assert.equal(container.tabs.length, 1)
    const tab = container.tabs[0]
-   assert.equal(tab.__typename, 'FOAUnifiedResponseTab')
+   assert.equal(tab.__typename, undefined)
+   assert.equal(tab.id, 'tab_0')
    assert.equal(tab.tab_header, 'Form Pendaftaran')
+   assert.deepEqual(tab.step_entries, [])
+   // Section ber-wrapper GenAIUnifiedResponseSection.
+   assert.equal(tab.sections[0].__typename, 'GenAIUnifiedResponseSection')
    const wire = tab.sections[0].view_model.primitive
    assert.equal(wire.url, 'https://relay.example.workers.dev')
    assert.deepEqual(wire.trusted_sources, ['relay.example.workers.dev'])
+   assert.equal(wire.__typename, 'GenAIaeacdsnwHtmlPrimitive')
    assert.ok(wire.payload.includes('560px'))
    assert.ok(wire.payload.endsWith('<p>form</p>'))
    assert.ok(!JSON.stringify(screen).includes(SECRET))
+})
+
+test('sendRegistrationForm: body addText(label) + embedded screen di unified wire', async () => {
+   let captured = null
+   const sock = { relayMessage: async (jid, message) => { captured = message } }
+   await sendRegistrationForm(sock, CHAT, '<p>form</p>', {
+      wsUrl: CONFIG.wsUrl, title: 'Form Pendaftaran', label: 'LABEL FALLBACK', height: 560
+   })
+   const rich = captured.botForwardedMessage.message.richResponseMessage
+   assert.deepEqual(rich.submessages, [{ messageType: 2, messageText: 'LABEL FALLBACK' }])
+   const unified = JSON.parse(Buffer.from(String(rich.unifiedResponse.data), 'base64').toString('utf8'))
+   // Body = section teks markdown (addText), bukan bubble HTML.
+   assert.equal(unified.sections.length, 1)
+   assert.equal(unified.sections[0].__typename, 'GenAIUnifiedResponseSection')
+   const body = unified.sections[0].view_model.primitive
+   assert.equal(body.__typename, 'GenAIMarkdownTextUXPrimitive')
+   assert.equal(body.text, 'LABEL FALLBACK')
+   const screen = unified.embedded_screens[0]
+   assert.equal(screen.__typename, undefined)
+   assert.equal(screen.content[0].__typename, 'FOAIDNixelButtonSheets')
+   assert.deepEqual(screen.content[0].step_entries, [])
+   assert.equal(screen.content[0].tabs[0].id, 'tab_0')
+   assert.deepEqual(screen.content[0].tabs[0].step_entries, [])
+   assert.ok(!JSON.stringify(unified).includes(SECRET))
 })
 
 const fakeContext = () => {

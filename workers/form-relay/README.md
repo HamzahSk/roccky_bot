@@ -13,8 +13,10 @@ tidak perlu beli domain.
 Catatan trusted origin: WebView aiRich default ber-origin opaque/null
 sehingga WebSocket form gagal ("Koneksi gagal") walau Worker sehat,
 dan primitive trusted-origin di section biasa live-nya hang saat
-submit. Bot karena itu mengirim form sebagai embedded
-screen/bottom-sheet (ketuk bubble untuk membuka) dengan primitive
+submit; embedded screen bentuk builder fork pun tampil tapi timeout
+di tahap membuka koneksi. Bot karena itu mengirim form sebagai
+embedded screen/bottom-sheet wire persis bentuk terbukti komunitas
+(body teks, screen objek mentah, `step_entries` kosong) dengan primitive
 HTML ber-`url: https://<host-relay>` + `trusted_sources:
 [<host-relay>]` di dalam tab-nya (diturunkan otomatis dari
 `formApp.wsUrl`), jadi tidak ada pengaturan tambahan di sisi

@@ -12,39 +12,40 @@ const lastRequest = new Map()
 
 // MB.sendHtmlApp fork elaina tidak mendukung field `url` pada primitive
 // HTML, padahal tanpa url+trusted_sources WebView aiRich ber-origin
-// opaque dan WebSocket form gagal. Primitive manual trusted-origin di
-// section biasa pun live-nya hang (submit timeout tanpa onerror), jadi
-// form dikirim sebagai embedded screen (bottom-sheet) — bentuk
-// trusted-origin yang terbukti di komunitas (Yudzxml/Baileys:
-// embedded:true, kontainer FOAIDNixelButtonSheets). Bubble-nya kecil
-// berisi ajakan ketuk; form HTML duduk di satu tab sheet.
+// opaque dan WebSocket form gagal. Riwayat live 2026-12-26: tanpa url
+// submit onerror cepat; trusted-origin di section biasa hang; embedded
+// screen via MB.embeddedScreen/embeddedTab (typename
+// FOAUnifiedResponse* + id uuid screen, bubble HTML) tampil tapi submit
+// timeout di tahap membuka koneksi. Jadi wire disamakan persis bentuk
+// terbukti Yudzxml/Baileys sendHtmlApp embedded: body addText(label),
+// embedded screen objek mentah tanpa typename screen/tab, kontainer
+// FOAIDNixelButtonSheets, tab id 'tab_0', step_entries kosong di tab
+// dan kontainer, section ber-wrapper GenAIUnifiedResponseSection
+// (newLayout sudah menambahkannya).
 export const buildRegistrationSection = (html, { wsUrl, height = 560 } = {}) => {
    const primitive = registrationHtmlPrimitive({ html, wsUrl })
    primitive.payload = MB.lockHeight(height) + html
    return MB.AIRich.newLayout('Single', primitive)
 }
 
-export const buildRegistrationScreen = (html, { wsUrl, height = 560, title = 'Form Pendaftaran' } = {}) =>
-   MB.embeddedScreen({
-      title,
-      typename: MB.EMBEDDED_SCREEN_TYPENAME,
-      tabsTypename: 'FOAIDNixelButtonSheets',
-      tabs: [MB.embeddedTab({
-         id: 'tab_form',
-         tabHeader: title,
-         typename: MB.EMBEDDED_SCREEN_TAB_TYPENAME,
-         sections: [buildRegistrationSection(html, { wsUrl, height })]
-      })]
-   })
+export const buildRegistrationScreen = (html, { wsUrl, height = 560, title = 'Form Pendaftaran' } = {}) => ({
+   title,
+   content: [{
+      __typename: 'FOAIDNixelButtonSheets',
+      tabs: [{
+         id: 'tab_0',
+         tab_header: title,
+         sections: [buildRegistrationSection(html, { wsUrl, height })],
+         step_entries: []
+      }],
+      step_entries: []
+   }]
+})
 
 export const sendRegistrationForm = async (sock, chat, html, { wsUrl, title = '', label, height = 560 } = {}) => {
    const rich = new MB.AIRich(sock)
    if (title) rich.setTitle(title)
-   rich.addSection(
-      MB.htmlSection('<div style="font-family:system-ui,sans-serif;padding:4px 2px">' +
-         '<b>📝 Form Pendaftaran</b><br>Ketuk untuk membuka dan mengisi form.</div>'),
-      label ? { text: String(label) } : {}
-   )
+   rich.addText(label ? String(label) : (title || 'Form Pendaftaran'))
    rich.addEmbeddedScreen(buildRegistrationScreen(html, {
       wsUrl, height, title: title || 'Form Pendaftaran'
    }))

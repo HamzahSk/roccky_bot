@@ -301,9 +301,12 @@ set the HTML primitive's `url` field: without `url` (https base
 origin) + `trusted_sources` (relay host, both derived from
 `formApp.wsUrl`) the WebView runs with an opaque/null origin and its
 WebSocket fails (live-verified failure, 2026-12-26); the trusted-origin
-primitive in a plain section then hung on submit live, so the form now
-rides one tab of an embedded screen (`FOAIDNixelButtonSheets`
-container, the community-proven trusted-origin shape) and its status
+primitive in a plain section then hung on submit live, and the fork
+builder's embedded screen (FOAUnifiedResponse* typenames, HTML bubble)
+rendered but timed out at the handshake stage live, so the wire now
+matches the community-proven shape exactly (addText body, raw embedded
+screen object with no screen/tab typename, `FOAIDNixelButtonSheets`
+container, tab `tab_0`, empty `step_entries`) and its status
 line reports the connection stage (handshake/auth/ack) on failure.
 It submits over `wss://` to a
 free Cloudflare Worker relay (`workers/form-relay/`, one Durable
