@@ -3,16 +3,38 @@
 // workers/form-relay/). Android saja; kartu bisa dipangkas gerbang
 // unknown-sender WhatsApp, jadi selalu ada fallback teks.
 import { MB } from 'baileys'
-import { buildRegistrationHtml, formAppConfig } from '../../lib/form-app.js'
+import { buildRegistrationHtml, formAppConfig, registrationHtmlPrimitive } from '../../lib/form-app.js'
 import { formRelayClient } from '../../lib/form-relay-client.js'
 import { reportError } from '../../lib/runtime.js'
 
 const COOLDOWN_MS = 60 * 1000
 const lastRequest = new Map()
 
+// MB.sendHtmlApp fork elaina tidak mendukung field `url` pada primitive
+// HTML, padahal tanpa url+trusted_sources WebView aiRich ber-origin
+// opaque dan WebSocket form gagal. Jadi section dibangun manual dengan
+// bentuk trusted-origin, meniru sendHtmlApp (title, label fallback,
+// lockHeight, bypassDownload default false).
+export const buildRegistrationSection = (html, { wsUrl, height = 560 } = {}) => {
+   const primitive = registrationHtmlPrimitive({ html, wsUrl })
+   primitive.payload = MB.lockHeight(height) + html
+   return MB.AIRich.newLayout('Single', primitive)
+}
+
+export const sendRegistrationForm = async (sock, chat, html, { wsUrl, title = '', label, height = 560 } = {}) => {
+   const rich = new MB.AIRich(sock)
+   if (title) rich.setTitle(title)
+   rich._addContent(
+      buildRegistrationSection(html, { wsUrl, height }),
+      label ? { messageType: 2, messageText: String(label) } : undefined,
+      {}
+   )
+   return rich.send(chat, { bypassDownload: false })
+}
+
 export const createDaftarPlugin = (deps = {}) => {
    const relay = deps.relay || formRelayClient
-   const sendHtmlApp = deps.sendHtmlApp || ((sock, chat, html, options) => MB.sendHtmlApp(sock, chat, html, options))
+   const sendHtmlApp = deps.sendHtmlApp || sendRegistrationForm
    const now = deps.now || Date.now
 
    const handler = {
@@ -44,6 +66,7 @@ export const createDaftarPlugin = (deps = {}) => {
          const html = buildRegistrationHtml({ wsUrl: config.wsUrl, token: issued.token })
          try {
             await sendHtmlApp(ctx.sock, m.chat, html, {
+               wsUrl: config.wsUrl,
                title: 'Form Pendaftaran',
                label: '📝 Form pendaftaran — buka di WhatsApp Android untuk mengisi. ' +
                   'Form berlaku 15 menit dan sekali pakai. ' +

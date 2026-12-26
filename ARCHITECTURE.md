@@ -293,9 +293,14 @@ handler failures do the same. Owner `.jobs` lists/cancels pending jobs.
 Short synchronous commands (seconds, inside `pluginTimeoutMs`) do not
 need jobs; new long-running features must register a handler here.
 Registration form (`.daftar`, `plugins/user-info/daftar.js`) sends an
-aiRich HTML mini app (`MB.sendHtmlApp`, Android-only WebView in the
-bubble; unknown-sender gating may truncate the card, text label is the
-fallback). The page cannot fetch, so it submits over `wss://` to a
+aiRich HTML mini app (Android-only WebView in the bubble;
+unknown-sender gating may truncate the card, text label is the
+fallback). The section is built manually via `MB.AIRich.newLayout`
+because the fork's `MB.sendHtmlApp` cannot set the HTML primitive's
+`url` field: without `url` (https base origin) + `trusted_sources`
+(relay host, both derived from `formApp.wsUrl`) the WebView runs with
+an opaque/null origin and its WebSocket fails (live-verified failure,
+2026-12-26). It submits over `wss://` to a
 free Cloudflare Worker relay (`workers/form-relay/`, one Durable
 Object room, no registration data stored there; bot offline is an
 honest error). The bot keeps a persistent relay client

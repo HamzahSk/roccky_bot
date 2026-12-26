@@ -10,6 +10,14 @@ Biaya: Workers Free (100 ribu request/hari) + Durable Objects SQLite
 yang termasuk free plan. Subdomain `*.workers.dev` dan TLS otomatis,
 tidak perlu beli domain.
 
+Catatan trusted origin: WebView aiRich default ber-origin opaque/null
+sehingga WebSocket form gagal ("Koneksi gagal") walau Worker sehat.
+Bot karena itu menanam `url: https://<host-relay>` +
+`trusted_sources: [<host-relay>]` pada primitive HTML (diturunkan
+otomatis dari `formApp.wsUrl`), jadi tidak ada pengaturan tambahan di
+sisi Worker/domain. Kalau submit masih gagal, form menampilkan kode
+close WebSocket-nya untuk diagnosis.
+
 ## Deploy (sekali saja, ±10 menit)
 
 1. Buat akun gratis di https://dash.cloudflare.com/sign-up

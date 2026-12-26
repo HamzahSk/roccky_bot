@@ -1,11 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-   buildRegistrationHtml, createFormToken, formAppConfig,
-   validateRegistration, verifyFormToken
+   buildRegistrationHtml, createFormToken, formAppConfig, formAppOrigin,
+   registrationHtmlPrimitive, validateRegistration, verifyFormToken
 } from '../lib/form-app.js'
 import { createFormRelayClient } from '../lib/form-relay-client.js'
-import { createDaftarPlugin } from '../plugins/user-info/daftar.js'
+import { buildRegistrationSection, createDaftarPlugin } from '../plugins/user-info/daftar.js'
 import { isValidSubmitData, parseRelayMessage, verifyFormToken as verifyWorkerToken }
    from '../workers/form-relay/src/relay-core.js'
 
@@ -53,6 +53,30 @@ test('HTML form memuat wsUrl+token, tanpa secret dan tanpa resource eksternal', 
    assert.ok(!html.includes(SECRET))
    assert.ok(!/src=|href=|@import|url\(http/.test(html))
    assert.ok(html.includes('new WebSocket'))
+   // Diagnostik: kegagalan koneksi menampilkan kode close.
+   assert.ok(html.includes('ws.onclose'))
+   assert.ok(html.includes('ev.code'))
+})
+
+test('trusted origin: primitive membawa url https + trusted_sources dari wsUrl', () => {
+   assert.deepEqual(formAppOrigin('wss://relay.example.workers.dev/path?x=1'),
+      { url: 'https://relay.example.workers.dev', host: 'relay.example.workers.dev' })
+   assert.equal(formAppOrigin('https://relay.example.workers.dev'), null)
+   assert.equal(formAppOrigin('bukan url'), null)
+   const primitive = registrationHtmlPrimitive({ html: '<p>form</p>', wsUrl: CONFIG.wsUrl })
+   assert.equal(primitive.url, 'https://relay.example.workers.dev')
+   assert.deepEqual(primitive.trusted_sources, ['relay.example.workers.dev'])
+   assert.equal(primitive.__typename, 'GenAIaeacdsnwHtmlPrimitive')
+   assert.ok(!JSON.stringify(primitive).includes(SECRET))
+   // Section wire: view_model.primitive membawa field yang sama + payload terkunci 560.
+   const section = buildRegistrationSection('<p>form</p>', { wsUrl: CONFIG.wsUrl, height: 560 })
+   const wire = section.view_model.primitive
+   assert.equal(wire.url, 'https://relay.example.workers.dev')
+   assert.deepEqual(wire.trusted_sources, ['relay.example.workers.dev'])
+   assert.equal(wire.__typename, 'GenAIaeacdsnwHtmlPrimitive')
+   assert.ok(wire.payload.includes('560px'))
+   assert.ok(wire.payload.endsWith('<p>form</p>'))
+   assert.ok(!JSON.stringify(section).includes(SECRET))
 })
 
 const fakeContext = () => {
@@ -108,6 +132,8 @@ test('plugin .daftar: config kosong jujur, config terisi kirim html app tanpa se
    assert.equal(sentHtml.chat, CHAT)
    assert.ok(sentHtml.html.includes(CONFIG.wsUrl))
    assert.ok(!sentHtml.html.includes(SECRET))
+   assert.equal(sentHtml.options.wsUrl, formAppConfig(CONFIG).wsUrl)
+   assert.equal(sentHtml.options.height, 560)
    assert.match(sentHtml.options.label, /Android/)
    // Cooldown: permintaan kedua dalam semenit ditolak.
    await plugin.run(m, { sock: context.sock, db: context.db, setting: context.setting, text: '', isPrefix: '.' })

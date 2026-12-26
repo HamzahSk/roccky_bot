@@ -152,7 +152,10 @@ Owner dan partner tetap bebas biaya sesuai model izin sebelumnya.
 - `.daftar`: form pendaftaran mini app aiRich di dalam bubble WhatsApp
   (nama, tanggal lahir, kota, minat, catatan). Hanya tampil di WhatsApp
   Android dan kartu bisa dipangkas gerbang unknown-sender, jadi ada
-  fallback teks. Submit masuk lewat relay WebSocket Cloudflare Worker
+  fallback teks. Primitive HTML membawa trusted origin (`url` https +
+  `trusted_sources` host relay, diturunkan dari `formApp.wsUrl`) supaya
+  WebView tidak ber-origin opaque dan WebSocket form bisa tersambung.
+  Submit masuk lewat relay WebSocket Cloudflare Worker
   gratis di `workers/form-relay/` (deploy mengikuti README-nya, lalu isi
   `formApp.wsUrl` + `formApp.secret` di config; kosong = belum aktif).
   Token form 15 menit sekali pakai; data tersimpan di bot, owner melihat
