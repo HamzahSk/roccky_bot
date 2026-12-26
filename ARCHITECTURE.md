@@ -292,6 +292,23 @@ unknown types notify the origin chat and refund the reserved limit;
 handler failures do the same. Owner `.jobs` lists/cancels pending jobs.
 Short synchronous commands (seconds, inside `pluginTimeoutMs`) do not
 need jobs; new long-running features must register a handler here.
+Registration form (`.daftar`, `plugins/user-info/daftar.js`) sends an
+aiRich HTML mini app (`MB.sendHtmlApp`, Android-only WebView in the
+bubble; unknown-sender gating may truncate the card, text label is the
+fallback). The page cannot fetch, so it submits over `wss://` to a
+free Cloudflare Worker relay (`workers/form-relay/`, one Durable
+Object room, no registration data stored there; bot offline is an
+honest error). The bot keeps a persistent relay client
+(`lib/form-relay-client.js`, `ws` package, reconnect backoff) gated by
+`global.formApp { wsUrl, secret }` (secret ≥24 chars, config-only,
+never logged or sent to chat; empty disables the feature honestly).
+Form tokens (`lib/form-app.js`) are HMAC-signed, 15-minute, single-use,
+bound to sender+chat via hash (no raw JID in the token); the Worker
+verifies HMAC/expiry, the bot re-verifies and owns replay/identity
+checks, validates/bounds fields, stores records in
+`setting.registrations` (capped 500), acks the form, and confirms in
+the origin chat. Owner `.daftar list` shows recent records without
+tokens/secrets; per-user request cooldown 1/minute.
 An optional in-process MCP
 server (`lib/mcp-server.js`, `global.mcp` config) exposes a stateless
 streamable-HTTP JSON-RPC endpoint inside the worker for AI agents — no

@@ -166,6 +166,20 @@ Object.assign(globalThis, {
       token: '' // isi string acak panjang hanya di config.js lokal Anda
    },
 
+   // ********** FORM AI RICH (.daftar) ********** //
+   // Form pendaftaran mini app aiRich di dalam bubble WhatsApp
+   // (Android saja; kartu bisa dipangkas gerbang unknown-sender).
+   // Submit form masuk lewat relay WebSocket Cloudflare Worker gratis
+   // di folder workers/form-relay/ — deploy dulu mengikuti README-nya,
+   // lalu isi wsUrl (wss://...workers.dev) + secret yang SAMA dengan
+   // secret FORM_RELAY_SECRET di Worker (minimal 24 karakter).
+   // Secret tidak bisa diatur lewat chat dan tidak pernah
+   // ditampilkan/di-log. Kosong = .daftar menjawab belum aktif.
+   formApp: {
+      wsUrl: '',
+      secret: ''
+   },
+
    // ********** ADVANCED SETTINGS ********** //
 
    // Local timezone

@@ -1,0 +1,12 @@
+name = "roccky-form-relay"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+# Durable Object relay (SQLite backend = tersedia di Workers Free).
+[[durable_objects.bindings]]
+name = "FORM_RELAY"
+class_name = "FormRelay"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["FormRelay"]

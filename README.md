@@ -149,6 +149,14 @@ Owner dan partner tetap bebas biaya sesuai model izin sebelumnya.
   terdaftar/terakhir aktif bila tercatat, dengan tombol Beli Premium/Claim/
   Leaderboard/Transfer dan fallback teks. Nomor pengguna lain hanya sebagai
   mention; nomor sendiri tersamar; JID/LID mentah dan data sesi tidak tampil.
+- `.daftar`: form pendaftaran mini app aiRich di dalam bubble WhatsApp
+  (nama, tanggal lahir, kota, minat, catatan). Hanya tampil di WhatsApp
+  Android dan kartu bisa dipangkas gerbang unknown-sender, jadi ada
+  fallback teks. Submit masuk lewat relay WebSocket Cloudflare Worker
+  gratis di `workers/form-relay/` (deploy mengikuti README-nya, lalu isi
+  `formApp.wsUrl` + `formApp.secret` di config; kosong = belum aktif).
+  Token form 15 menit sekali pakai; data tersimpan di bot, owner melihat
+  dengan `.daftar list`.
 - `.buyprem`: pilih paket premium 7/30/90 hari/permanen lewat list interaktif,
   lalu hubungi owner (tautan wa.me + info pembayaran dari setting) untuk
   pembayaran; permintaan tercatat pending dan owner mengaktifkan manual.

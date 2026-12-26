@@ -46,6 +46,9 @@ lib/
   job-recovery.js           persistent long-running task jobs + restart recovery registry (db.jobs)
   premium.js                premium packages/status/grant/revoke, buyprem pending + prices (setting.premiumStore)
   mcp-server.js             optional in-process MCP endpoint for AI agents (config mcp, bearer token)
+  form-app.js               aiRich registration form: HMAC single-use tokens, validation, HTML builder
+  form-relay-client.js      persistent WebSocket client to the Cloudflare form relay (config formApp)
+workers/form-relay/         Cloudflare Worker + Durable Object WebSocket relay for .daftar (deploy separately)
   config-validation.js      start-time ownerNumber validation (socket.js only)
   runtime.js               safe error reporting, timeouts, and keyed task queue
   instance-lock.js         single-instance lock for one session/database pair
@@ -389,6 +392,18 @@ revoke path and close pending requests. `.profile` shows safe metadata only
 (mention for others, own number masked, no raw JID/LID/session data) with
 interactive buttons + text fallback; `createdAt` is set only for new user
 records (legacy users show `-`), `lastActiveAt` is maintained by the listener.
+Registration form (`.daftar`) is an aiRich HTML mini app
+(`MB.sendHtmlApp`, Android-only, unknown-sender gating may truncate it,
+text label fallback) submitting over `wss://` to the free Cloudflare
+Worker relay in `workers/form-relay/` (deployed separately by the
+owner; no registration data stored in the Worker, bot-offline is an
+honest error). `global.formApp { wsUrl, secret }` gates it (secret
+≥24 chars, config-only, never logged/chat-settable; empty = honest
+disabled reply). Tokens are HMAC, 15-minute, single-use, bound to
+sender+chat by hash with no raw JID; the bot re-verifies everything,
+validates/bounds fields, stores `setting.registrations` (cap 500),
+acks the form and confirms in chat; owner `.daftar list` never shows
+tokens/secrets.
 Mobile Legends stalk (`.mlstalk`) speaks Moonton's raw TCP game protocol
 via `lib/scrapers/mlbb.js` (guest login, no account): keep the global
 guest mutex (parallel guest logins cancel each other), the 20s deadline
