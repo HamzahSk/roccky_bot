@@ -416,6 +416,12 @@ maintenance change. Baileys is explicitly pinned to elaina-baileys 1.5.1 at GitH
 DONATE_URL/publisher-link insertion in 1.5.1, preinstall only checks
 Node >=20, new transitive `@rexxhayanasidev/wangcap-id-bridge` handles
 crypto/signal; panel must reinstall dependencies after pull).
+Interactive buttons: 1.5.1's relayMessage emits a stripped biz node
+(`native_flow_name` only, no `quality_control`) and buttons stopped
+rendering live after the upgrade, so `lib/functions/message.js` builds
+the 1.4.7-shaped biz node itself (attrs + quality_control, mixed v9)
+and passes it via `additionalNodes`; `.daftar` form_message keeps the
+fork's own native_flow v2 biz node via `MB.sendA2UIForm`.
 That pin is a third-party fork (`@rexxhayanasidev/elaina-baileys`), not upstream
 Baileys: it runs with full access to the WhatsApp session keys, so treat every
 upgrade as a trust decision — review the fork's diff/changelog, keep the exact
