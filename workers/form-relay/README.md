@@ -39,6 +39,37 @@ tidak perlu beli domain.
    ```
 6. Restart bot, lalu tes `.daftar` dari WhatsApp Android.
 
+## Alternatif: deploy via script (tanpa wrangler)
+
+`deploy.sh` di folder ini meng-upload Worker, memasang secret, dan
+mengaktifkan subdomain `workers.dev` langsung lewat API Cloudflare
+(curl). Kredensial hanya dari environment, tidak ditulis di file.
+
+1. Buat akun gratis di https://dash.cloudflare.com/sign-up
+2. Buat API token: dash.cloudflare.com -> My Profile -> API Tokens
+   -> Create Token -> Custom token, permission:
+   - Account -> **Workers Scripts** -> **Edit**
+   - Account -> **Account Settings** -> **Read** (membaca subdomain)
+   Account Resources: akunmu. Simpan token-nya, jangan kirim ke chat.
+3. Account ID ada di dash.cloudflare.com -> Workers & Pages.
+4. Jalankan dari folder ini:
+   ```sh
+   chmod +x deploy.sh
+   CLOUDFLARE_API_TOKEN='<api-token>' \
+   CLOUDFLARE_ACCOUNT_ID='<account-id>' \
+   FORM_RELAY_SECRET='<secret-acak-minimal-24-karakter>' \
+   ./deploy.sh
+   ```
+   Script mencetak URL `https://` + `wss://` dan potongan config
+   `formApp` siap tempel (secret tidak dicetak ulang). Isi config
+   bot seperti langkah 5 di atas, restart, tes `.daftar`.
+   `WORKER_NAME` bisa dioverride lewat environment bila mau nama
+   Worker lain (default `roccky-form-relay`).
+
+Rotasi secret lewat script: jalankan lagi `deploy.sh` dengan
+`FORM_RELAY_SECRET` baru, lalu samakan `formApp.secret` di config
+bot dan restart.
+
 ## Catatan
 
 - Form hanya tampil sebagai mini app di **WhatsApp Android**; di
