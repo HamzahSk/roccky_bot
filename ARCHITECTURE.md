@@ -292,36 +292,31 @@ unknown types notify the origin chat and refund the reserved limit;
 handler failures do the same. Owner `.jobs` lists/cancels pending jobs.
 Short synchronous commands (seconds, inside `pluginTimeoutMs`) do not
 need jobs; new long-running features must register a handler here.
-Registration form (`.daftar`, `plugins/user-info/daftar.js`) sends an
-aiRich HTML mini app as an embedded screen/bottom-sheet (small bubble,
-tap to open; Android-only WebView, unknown-sender gating may truncate
-the card, text label is the fallback). The section is built manually
-via `MB.AIRich.newLayout` because the fork's `MB.sendHtmlApp` cannot
-set the HTML primitive's `url` field: without `url` (https base
-origin) + `trusted_sources` (relay host, both derived from
-`formApp.wsUrl`) the WebView runs with an opaque/null origin and its
-WebSocket fails (live-verified failure, 2026-12-26); the trusted-origin
-primitive in a plain section then hung on submit live, and the fork
-builder's embedded screen (FOAUnifiedResponse* typenames, HTML bubble)
-rendered but timed out at the handshake stage live, so the wire now
-matches the community-proven shape exactly (addText body, raw embedded
-screen object with no screen/tab typename, `FOAIDNixelButtonSheets`
-container, tab `tab_0`, empty `step_entries`) and its status
-line reports the connection stage (handshake/auth/ack) on failure.
-It submits over `wss://` to a
-free Cloudflare Worker relay (`workers/form-relay/`, one Durable
-Object room, no registration data stored there; bot offline is an
-honest error). The bot keeps a persistent relay client
-(`lib/form-relay-client.js`, `ws` package, reconnect backoff) gated by
-`global.formApp { wsUrl, secret }` (secret ≥24 chars, config-only,
-never logged or sent to chat; empty disables the feature honestly).
-Form tokens (`lib/form-app.js`) are HMAC-signed, 15-minute, single-use,
-bound to sender+chat via hash (no raw JID in the token); the Worker
-verifies HMAC/expiry, the bot re-verifies and owns replay/identity
-checks, validates/bounds fields, stores records in
-`setting.registrations` (capped 500), acks the form, and confirms in
-the origin chat. Owner `.daftar list` shows recent records without
-tokens/secrets; per-user request cooldown 1/minute.
+Registration form (`.daftar`, `plugins/user-info/daftar.js`) is a
+native WhatsApp a2ui_form (`form_message` native flow, payload
+`{version:'2', payload:{type:'a2ui_form', data:{root:'form',
+components}}}` built in `lib/form-app.js` and sent through the existing
+`sendInteractiveMessage` raw native-flow + `messageParams` path, since
+the pinned fork 1.4.7 has no `sendA2UIForm` helper). Three steps
+(InputFields identity, ChoicePicker interest, InputFields note; limits
+3 steps / 5 fields / 128 chars), answers return as
+`interactiveResponseMessage.nativeFlowResponseMessage.paramsJson`
+(Android wraps `{response:"<json>"}`) and are handled by a passive
+event handler in the same plugin: in-memory session per chat+sender,
+15-minute expiry, single use, unknown/expired/replay answered
+honestly, fields validated/bounded (birth date parsed loosely and
+normalized), records stored in `setting.registrations` (capped 500)
+with an in-chat confirmation summary; owner `.daftar list` shows
+recent records, per-user cooldown 1/minute, manual fallback
+`.daftar Nama|Kota|2000-01-31|Minat|Catatan`. No `formApp` config or
+Worker is needed. The previous aiRich HTML mini app + Cloudflare
+relay (`workers/form-relay/`, `lib/form-relay-client.js`, HMAC tokens)
+remains as legacy code only: live tests on 2026-12-26 showed the
+WhatsApp WebView cannot open the form WebSocket (opaque origin,
+trusted-origin and community-proven embedded shapes all failed at
+handshake), so `.daftar` no longer sends it; the relay client still
+starts when `global.formApp` is configured so old forms in flight can
+submit.
 An optional in-process MCP
 server (`lib/mcp-server.js`, `global.mcp` config) exposes a stateless
 streamable-HTTP JSON-RPC endpoint inside the worker for AI agents — no

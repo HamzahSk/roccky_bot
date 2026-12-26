@@ -149,23 +149,15 @@ Owner dan partner tetap bebas biaya sesuai model izin sebelumnya.
   terdaftar/terakhir aktif bila tercatat, dengan tombol Beli Premium/Claim/
   Leaderboard/Transfer dan fallback teks. Nomor pengguna lain hanya sebagai
   mention; nomor sendiri tersamar; JID/LID mentah dan data sesi tidak tampil.
-- `.daftar`: form pendaftaran mini app aiRich (nama, tanggal lahir,
-  kota, minat, catatan) sebagai embedded screen/bottom-sheet — ketuk
-  bubble kecilnya untuk membuka form. Hanya tampil di WhatsApp Android
-  dan kartu bisa dipangkas gerbang unknown-sender, jadi ada fallback
-  teks. Primitive HTML membawa trusted origin (`url` https +
-  `trusted_sources` host relay, diturunkan dari `formApp.wsUrl`) di
-  dalam tab embedded screen (`FOAIDNixelButtonSheets`), wire persis
-  bentuk terbukti komunitas (body teks, screen objek mentah tanpa
-  typename FOAUnifiedResponse*, `step_entries` kosong) setelah bentuk
-  builder fork live-nya timeout di tahap membuka koneksi; status form
-  menampilkan tahap koneksi (membuka/autentikasi/konfirmasi) untuk
-  diagnosis bila submit gagal.
-  Submit masuk lewat relay WebSocket Cloudflare Worker
-  gratis di `workers/form-relay/` (deploy mengikuti README-nya, lalu isi
-  `formApp.wsUrl` + `formApp.secret` di config; kosong = belum aktif).
-  Token form 15 menit sekali pakai; data tersimpan di bot, owner melihat
-  dengan `.daftar list`.
+- `.daftar`: form pendaftaran native WhatsApp (a2ui_form multi-step:
+  data diri, pilihan minat, catatan) — ketuk tombol "Isi Form", jawaban
+  langsung masuk ke bot tanpa browser/Worker/config tambahan. Form
+  berlaku 15 menit, sekali pakai, cooldown 1x/menit; data tersimpan di
+  bot, owner melihat dengan `.daftar list`. Fallback manual:
+  `.daftar Nama|Kota|2000-01-31|Minat|Catatan`. (Jalur lama mini app
+  aiRich + relay Cloudflare di `workers/form-relay/` dipertahankan
+  sebagai legacy; WebView WhatsApp terbukti live tidak bisa membuka
+  WebSocket form-nya.)
 - `.buyprem`: pilih paket premium 7/30/90 hari/permanen lewat list interaktif,
   lalu hubungi owner (tautan wa.me + info pembayaran dari setting) untuk
   pembayaran; permintaan tercatat pending dan owner mengaktifkan manual.

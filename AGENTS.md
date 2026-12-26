@@ -46,9 +46,9 @@ lib/
   job-recovery.js           persistent long-running task jobs + restart recovery registry (db.jobs)
   premium.js                premium packages/status/grant/revoke, buyprem pending + prices (setting.premiumStore)
   mcp-server.js             optional in-process MCP endpoint for AI agents (config mcp, bearer token)
-  form-app.js               aiRich registration form: HMAC single-use tokens, validation, HTML builder
+  form-app.js               registration form: native a2ui_form payload/answers/validation + legacy aiRich HTML/HMAC tokens
   form-relay-client.js      persistent WebSocket client to the Cloudflare form relay (config formApp)
-workers/form-relay/         Cloudflare Worker + Durable Object WebSocket relay for .daftar (deploy separately)
+workers/form-relay/         legacy Cloudflare Worker relay for the old .daftar mini app (not required anymore)
   config-validation.js      start-time ownerNumber validation (socket.js only)
   runtime.js               safe error reporting, timeouts, and keyed task queue
   instance-lock.js         single-instance lock for one session/database pair
@@ -392,28 +392,26 @@ revoke path and close pending requests. `.profile` shows safe metadata only
 (mention for others, own number masked, no raw JID/LID/session data) with
 interactive buttons + text fallback; `createdAt` is set only for new user
 records (legacy users show `-`), `lastActiveAt` is maintained by the listener.
-Registration form (`.daftar`) is an aiRich HTML mini app sent as an
-embedded screen/bottom-sheet (small bubble, tap to open; Android-only,
-unknown-sender gating may truncate it, text label fallback) submitting
-over `wss://` to the free Cloudflare
-Worker relay in `workers/form-relay/` (deployed separately by the
-owner; no registration data stored in the Worker, bot-offline is an
-honest error). `global.formApp { wsUrl, secret }` gates it (secret
-≥24 chars, config-only, never logged/chat-settable; empty = honest
-disabled reply). Tokens are HMAC, 15-minute, single-use, bound to
-sender+chat by hash with no raw JID; the bot re-verifies everything,
-validates/bounds fields, stores `setting.registrations` (cap 500),
-acks the form and confirms in chat; owner `.daftar list` never shows
-tokens/secrets. Its HTML primitive must carry the trusted origin
-(`url` https + `trusted_sources` relay host derived from
-`formApp.wsUrl`, section built manually via `MB.AIRich.newLayout`
-because the fork's `MB.sendHtmlApp` has no `url` option) inside one
-tab of a raw embedded screen matching the community-proven wire
-exactly (addText body, no FOAUnifiedResponse* screen/tab typename,
-`FOAIDNixelButtonSheets` container, tab `tab_0`, empty
-`step_entries`; the fork builder shape timed out at handshake live) or
-the WebView's opaque origin makes the form WebSocket fail/hang; keep the
-form's stage diagnostics (handshake/auth/ack + close code).
+Registration form (`.daftar`) is a native WhatsApp a2ui_form
+(`form_message` native flow; payload built in `lib/form-app.js`,
+sent via the existing `sendInteractiveMessage` raw native-flow +
+`messageParams` path because pinned fork 1.4.7 lacks `sendA2UIForm`).
+Three steps (InputFields identity, ChoicePicker interest, InputFields
+note; 3-step/5-field/128-char limits), answers arrive as
+`interactiveResponseMessage.nativeFlowResponseMessage.paramsJson`
+(Android `{response:"<json>"}` wrapper unwrapped) to a passive handler
+in the same plugin: in-memory chat+sender session, 15-minute expiry,
+single use, unknown/expired/replay honest replies, loose birth-date
+parsing normalized to ISO, records in `setting.registrations`
+(cap 500), confirmation summary in chat, owner `.daftar list`,
+1/minute cooldown, manual fallback `.daftar Nama|Kota|2000-01-31|Minat|Catatan`.
+No `formApp` config/Worker required. The aiRich HTML mini app +
+Cloudflare relay (`workers/form-relay/`, `lib/form-relay-client.js`)
+is legacy only — live 2026-12-26 the WhatsApp WebView could not open
+the form WebSocket in any payload shape (opaque origin, trusted
+origin, community-proven embedded wire all failed at handshake) — do
+not make `.daftar` depend on it again; the relay client still starts
+when `global.formApp` is configured for old forms in flight.
 Mobile Legends stalk (`.mlstalk`) speaks Moonton's raw TCP game protocol
 via `lib/scrapers/mlbb.js` (guest login, no account): keep the global
 guest mutex (parallel guest logins cancel each other), the 20s deadline

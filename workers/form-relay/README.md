@@ -1,5 +1,12 @@
 # Relay form aiRich (Cloudflare Workers gratis)
 
+> **Legacy — tidak lagi wajib untuk `.daftar`.** Form pendaftaran kini
+> memakai form native WhatsApp (a2ui_form) yang jawabannya langsung
+> masuk ke bot tanpa Worker/config. Relay ini dipertahankan hanya untuk
+> form mini app HTML lama yang masih beredar; WebView WhatsApp terbukti
+> live (2026-12-26) tidak bisa membuka WebSocket form mini app dalam
+> bentuk payload apa pun. Deploy baru tidak diperlukan.
+
 Relay WebSocket untuk form pendaftaran mini app aiRich (`.daftar` di
 roccky_bot). Form di dalam bubble WhatsApp membuka `wss://` ke Worker
 ini, submit diteruskan ke bot yang sedang terhubung, ack bot

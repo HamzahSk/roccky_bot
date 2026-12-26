@@ -1,8 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-   buildRegistrationHtml, createFormToken, formAppConfig, formAppOrigin,
-   registrationHtmlPrimitive, validateRegistration, verifyFormToken
+   A2UI_FORM_LIMITS, buildRegistrationFormPayload, buildRegistrationHtml,
+   createFormToken, formAppConfig, formAppOrigin, parseA2UIFormAnswers,
+   parseBirthDateLoose, registrationFormMessage, registrationHtmlPrimitive,
+   validateNativeRegistration, validateRegistration, verifyFormToken
 } from '../lib/form-app.js'
 import { createFormRelayClient } from '../lib/form-relay-client.js'
 import { buildRegistrationScreen, buildRegistrationSection, createDaftarPlugin, sendRegistrationForm }
@@ -169,43 +171,133 @@ test('relay client: submit valid tersimpan + ack + konfirmasi, replay ditolak', 
    assert.equal(context.setting.registrations.length, 1)
 })
 
-test('plugin .daftar: config kosong jujur, config terisi kirim html app tanpa secret', async () => {
-   const replies = []
-   const m = { sender: SENDER, chat: CHAT, reply: async text => { replies.push(text) } }
-   const empty = createDaftarPlugin({ config: {} })
-   await empty.run(m, { sock: {}, db: {}, setting: {}, text: '', isPrefix: '.' })
-   assert.match(replies[0], /belum aktif/)
-
-   const relay = createFormRelayClient({ config: CONFIG, WebSocketImpl: FakeWebSocket })
-   const context = fakeContext()
-   let sentHtml = null
-   const plugin = createDaftarPlugin({
-      config: CONFIG, relay,
-      sendHtmlApp: async (sock, chat, html, options) => { sentHtml = { chat, html, options } }
-   })
-   await plugin.run(m, { sock: context.sock, db: context.db, setting: context.setting, text: '', isPrefix: '.' })
-   assert.equal(sentHtml.chat, CHAT)
-   assert.ok(sentHtml.html.includes(CONFIG.wsUrl))
-   assert.ok(!sentHtml.html.includes(SECRET))
-   assert.equal(sentHtml.options.wsUrl, formAppConfig(CONFIG).wsUrl)
-   assert.equal(sentHtml.options.height, 560)
-   assert.match(sentHtml.options.label, /Android/)
-   // Cooldown: permintaan kedua dalam semenit ditolak.
-   await plugin.run(m, { sock: context.sock, db: context.db, setting: context.setting, text: '', isPrefix: '.' })
-   assert.match(replies.at(-1), /Tunggu sebentar/)
-   relay.stop()
+test('payload a2ui_form: bentuk persis wire form_message', () => {
+   const payload = buildRegistrationFormPayload()
+   assert.equal(payload.version, '2')
+   assert.equal(payload.payload.type, 'a2ui_form')
+   assert.equal(payload.payload.data.root, 'form')
+   const components = payload.payload.data.components
+   const root = components.find(item => item.component === 'form')
+   assert.deepEqual(root.children, ['identitas', 'interest', 'catatan_step'])
+   assert.ok(root.children.length <= A2UI_FORM_LIMITS.formChildren)
+   const identitas = components.find(item => item.id === 'identitas')
+   assert.equal(identitas.component, 'InputFields')
+   assert.ok(identitas.fields.length <= A2UI_FORM_LIMITS.inputFields)
+   assert.deepEqual(identitas.fields.map(field => field.id), ['name', 'city', 'birthDate'])
+   assert.ok(identitas.fields.every(field => field.type === 'text'))
+   const interest = components.find(item => item.id === 'interest')
+   assert.equal(interest.component, 'ChoicePicker')
+   assert.equal(interest.variant, 'mutuallyExclusive')
+   assert.equal(interest.allow_custom_answer, false)
+   assert.ok(interest.options.length <= A2UI_FORM_LIMITS.choiceOptions)
+   assert.ok(interest.options.some(option => option.id === 'Game' && option.title === 'Game'))
+   const catatan = components.find(item => item.id === 'catatan_step')
+   assert.deepEqual(catatan.fields, [{ id: 'note', label: 'Catatan (opsional)', type: 'text', required: false }])
+   // Opsi kirim native-flow: tombol form_message + messageParams payload.
+   const message = registrationFormMessage()
+   assert.deepEqual(message.buttons, [{ name: 'form_message', buttonParamsJson: { display_text: 'Isi Form' } }])
+   assert.deepEqual(message.messageParams, payload)
+   assert.match(message.fallbackText, /\.daftar Nama\|/)
 })
 
-test('plugin .daftar list hanya owner dan tanpa token/secret', async () => {
+test('parse jawaban a2ui_form termasuk bungkus {response} Android', () => {
+   const answers = { name: 'Rocky', city: 'Pontianak', birthDate: '15/01/2000', interest: 'Game', note: 'halo' }
+   assert.deepEqual(parseA2UIFormAnswers(JSON.stringify(answers)), answers)
+   assert.deepEqual(parseA2UIFormAnswers(JSON.stringify({ response: JSON.stringify(answers) })), answers)
+   assert.deepEqual(parseA2UIFormAnswers({ ...answers, interest: ['Game'] }).interest, ['Game'])
+   assert.equal(parseA2UIFormAnswers('bukan json'), undefined)
+   assert.equal(parseA2UIFormAnswers(JSON.stringify({ name: 123 })), undefined)
+   assert.equal(parseA2UIFormAnswers(null), undefined)
+})
+
+test('validateNativeRegistration: tanggal lahir longgar, batas field', () => {
+   assert.equal(parseBirthDateLoose('2000-01-15'), '2000-01-15')
+   assert.equal(parseBirthDateLoose('15/1/2000'), '2000-01-15')
+   assert.equal(parseBirthDateLoose('15 Januari 2000'), '2000-01-15')
+   assert.equal(parseBirthDateLoose('31/02/2000'), null)
+   assert.equal(parseBirthDateLoose('kemarin'), null)
+   const valid = validateNativeRegistration(
+      { name: 'Rocky', city: 'Pontianak', birthDate: '15/01/2000', interest: 'Game', note: 'x'.repeat(500) })
+   assert.equal(valid.ok, true)
+   assert.equal(valid.value.birthDate, '2000-01-15')
+   assert.equal(valid.value.note.length, A2UI_FORM_LIMITS.inputFieldLength)
+   assert.equal(validateNativeRegistration({ name: 'R', city: 'X', birthDate: '2000-01-15', interest: 'Game' }).ok, false)
+   assert.equal(validateNativeRegistration({ name: 'Rocky', city: 'X', birthDate: 'ngawur', interest: 'Game' }).ok, false)
+   assert.equal(validateNativeRegistration({ name: 'Rocky', city: 'X', birthDate: '2000-01-15', interest: 'Ngawur' }).ok, false)
+})
+
+const answerMessage = (answers, replies) => ({
+   sender: SENDER, chat: CHAT, fromMe: false, type: 'interactiveResponseMessage',
+   msg: { nativeFlowResponseMessage: { name: 'form_message', paramsJson: JSON.stringify({ response: JSON.stringify(answers) }) } },
+   reply: async text => { replies.push(text) }
+})
+
+test('plugin .daftar native: kirim tanpa config formApp, jawaban tersimpan, replay + kedaluwarsa ditolak', async () => {
+   let clock = 1_700_000_000_000
    const replies = []
+   const setting = { registrations: [] }
+   const ctx = {
+      sock: {}, db: { getSetting: () => setting, requestWrite: () => {} },
+      setting, text: '', isPrefix: '.'
+   }
+   let sentForm = null
+   const [command, passive] = createDaftarPlugin({
+      now: () => clock,
+      sendForm: async (sock, chat, options) => { sentForm = { chat, options } }
+   })
    const m = { sender: SENDER, chat: CHAT, reply: async text => { replies.push(text) } }
-   const plugin = createDaftarPlugin({ config: CONFIG })
-   const setting = { registrations: [{ ...DATA, sender: SENDER, chat: CHAT, at: Date.now() }] }
-   await plugin.run(m, { sock: {}, db: {}, setting, text: 'list', isPrefix: '.', isOwner: false })
-   assert.match(replies[0], /hanya untuk owner/)
-   await plugin.run(m, { sock: {}, db: {}, setting, text: 'list', isPrefix: '.', isOwner: true })
-   assert.match(replies[1], /Rocky/)
-   assert.ok(!replies[1].includes(SECRET))
+   await command.run(m, ctx)
+   assert.equal(sentForm.chat, CHAT)
+   assert.equal(sentForm.options.buttons[0].name, 'form_message')
+   assert.equal(sentForm.options.messageParams.payload.type, 'a2ui_form')
+   // Cooldown: permintaan kedua dalam semenit ditolak.
+   await command.run(m, ctx)
+   assert.match(replies.at(-1), /Tunggu sebentar/)
+   // Jawaban valid tersimpan + konfirmasi ringkasan.
+   const answers = { name: 'Rocky', city: 'Pontianak', birthDate: '15/01/2000', interest: 'Game', note: 'halo' }
+   await passive.run(answerMessage(answers, replies), ctx)
+   assert.equal(setting.registrations.length, 1)
+   assert.equal(setting.registrations[0].birthDate, '2000-01-15')
+   assert.match(replies.at(-1), /Pendaftaran diterima/)
+   // Replay jawaban yang sama ditolak.
+   await passive.run(answerMessage(answers, replies), ctx)
+   assert.equal(setting.registrations.length, 1)
+   assert.match(replies.at(-1), /sudah pernah dipakai/)
+   // Form baru setelah cooldown, dijawab setelah kedaluwarsa: ditolak jujur.
+   clock += 61 * 1000
+   await command.run(m, ctx)
+   clock += 16 * 60 * 1000
+   await passive.run(answerMessage(answers, replies), ctx)
+   assert.equal(setting.registrations.length, 1)
+   assert.match(replies.at(-1), /kedaluwarsa/)
+   // Jawaban tanpa sesi (mis. bot restart) ditolak jujur.
+   const [, freshPassive] = createDaftarPlugin({ now: () => clock })
+   await freshPassive.run(answerMessage(answers, replies), ctx)
+   assert.match(replies.at(-1), /tidak dikenal/)
+   // Jawaban native-flow lain tidak disentuh.
+   const before = replies.length
+   await passive.run({
+      sender: SENDER, chat: CHAT, fromMe: false, type: 'interactiveResponseMessage',
+      msg: { nativeFlowResponseMessage: { paramsJson: JSON.stringify({ id: '.menu' }) } },
+      reply: async text => { replies.push(text) }
+   }, ctx)
+   assert.equal(replies.length, before)
+})
+
+test('plugin .daftar manual fallback dan list hanya owner tanpa secret', async () => {
+   const replies = []
+   const setting = { registrations: [] }
+   const [command] = createDaftarPlugin({})
+   const m = { sender: SENDER, chat: CHAT, reply: async text => { replies.push(text) } }
+   const ctx = { sock: {}, db: { getSetting: () => setting, requestWrite: () => {} }, setting, isPrefix: '.' }
+   await command.run(m, { ...ctx, text: 'Rocky|Pontianak|15/01/2000|Game|halo' })
+   assert.equal(setting.registrations.length, 1)
+   assert.match(replies.at(-1), /Pendaftaran diterima/)
+   await command.run(m, { ...ctx, text: 'list', isOwner: false })
+   assert.match(replies.at(-1), /hanya untuk owner/)
+   await command.run(m, { ...ctx, text: 'list', isOwner: true })
+   assert.match(replies.at(-1), /Rocky/)
+   assert.ok(!replies.at(-1).includes(SECRET))
 })
 
 test('worker core: parse pesan dan validasi submit', () => {
