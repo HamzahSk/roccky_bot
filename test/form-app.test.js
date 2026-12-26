@@ -123,7 +123,8 @@ test('sendRegistrationForm: body addText(label) + embedded screen di unified wir
    const unified = JSON.parse(Buffer.from(String(rich.unifiedResponse.data), 'base64').toString('utf8'))
    // Body = section teks markdown (addText), bukan bubble HTML.
    assert.equal(unified.sections.length, 1)
-   assert.equal(unified.sections[0].__typename, 'GenAIUnifiedResponseSection')
+   // Fork 1.5.1 newLayout tidak lagi menambah wrapper section.
+   assert.equal(unified.sections[0].__typename, undefined)
    const body = unified.sections[0].view_model.primitive
    assert.equal(body.__typename, 'GenAIMarkdownTextUXPrimitive')
    assert.equal(body.text, 'LABEL FALLBACK')
@@ -193,10 +194,10 @@ test('payload a2ui_form: bentuk persis wire form_message', () => {
    assert.ok(interest.options.some(option => option.id === 'Game' && option.title === 'Game'))
    const catatan = components.find(item => item.id === 'catatan_step')
    assert.deepEqual(catatan.fields, [{ id: 'note', label: 'Catatan (opsional)', type: 'text', required: false }])
-   // Opsi kirim native-flow: tombol form_message + messageParams payload.
+   // Opsi kirim MB.sendA2UIForm: komponen + body/button/footer.
    const message = registrationFormMessage()
-   assert.deepEqual(message.buttons, [{ name: 'form_message', buttonParamsJson: { display_text: 'Isi Form' } }])
-   assert.deepEqual(message.messageParams, payload)
+   assert.equal(message.button, 'Isi Form')
+   assert.deepEqual(message.components, payload.payload.data.components)
    assert.match(message.fallbackText, /\.daftar Nama\|/)
 })
 
@@ -248,8 +249,8 @@ test('plugin .daftar native: kirim tanpa config formApp, jawaban tersimpan, repl
    const m = { sender: SENDER, chat: CHAT, reply: async text => { replies.push(text) } }
    await command.run(m, ctx)
    assert.equal(sentForm.chat, CHAT)
-   assert.equal(sentForm.options.buttons[0].name, 'form_message')
-   assert.equal(sentForm.options.messageParams.payload.type, 'a2ui_form')
+   assert.equal(sentForm.options.button, 'Isi Form')
+   assert.equal(sentForm.options.components[0].component, 'form')
    // Cooldown: permintaan kedua dalam semenit ditolak.
    await command.run(m, ctx)
    assert.match(replies.at(-1), /Tunggu sebentar/)

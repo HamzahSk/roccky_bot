@@ -6,7 +6,8 @@ keduanya sebelum mengubah bot; aturan di bawah berlaku juga di luar Arena.
 ## Project and runtime
 
 ROCCKY BOT is an ESM WhatsApp bot using the pinned `baileys` alias
-(`@rexxhayanasi/elaina-baileys@1.4.7`). It provides moderation, downloaders,
+(`@rexxhayanasidev/elaina-baileys@1.5.1`, GitHub pin `10c6b588643fa326bc01647ef44e34e431d799ca`;
+panel must reinstall dependencies after pull). It provides moderation, downloaders,
 media/sticker tools, quizzes, and AI/chatbot plugins. Node.js >=22.12 is required;
 Node 24 LTS is recommended. Bun >=1.4.4 is supported; use Bun 1.4.4 for the lockfile.
 FFmpeg and ffprobe are external executables, not npm packages.
@@ -394,8 +395,9 @@ interactive buttons + text fallback; `createdAt` is set only for new user
 records (legacy users show `-`), `lastActiveAt` is maintained by the listener.
 Registration form (`.daftar`) is a native WhatsApp a2ui_form
 (`form_message` native flow; payload built in `lib/form-app.js`,
-sent via the existing `sendInteractiveMessage` raw native-flow +
-`messageParams` path because pinned fork 1.4.7 lacks `sendA2UIForm`).
+sent via the fork's official `MB.sendA2UIForm`, whose wire carries the
+biz node native_flow v2 `form_message`; the 1.4.7 raw path did not
+render live).
 Three steps (InputFields identity, ChoicePicker interest, InputFields
 note; 3-step/5-field/128-char limits), answers arrive as
 `interactiveResponseMessage.nativeFlowResponseMessage.paramsJson`

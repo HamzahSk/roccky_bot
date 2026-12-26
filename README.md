@@ -209,7 +209,8 @@ Read [AGENTS.md](AGENTS.md) before changing code. It defines the plugin format,
 permissions, module ownership, and validation rules. [ARCHITECTURE.md](ARCHITECTURE.md)
 records the audit, migration, and verification limits. [DOCS_BAILEYS.md](DOCS_BAILEYS.md)
 is the retained upstream reference for the pinned
-`baileys` alias, `@rexxhayanasi/elaina-baileys@1.4.7`.
+`baileys` alias, `@rexxhayanasidev/elaina-baileys@1.5.1` pinned to GitHub commit `10c6b588643fa326bc01647ef44e34e431d799ca`
+(panel wajib install ulang dependency setelah pull: `bun install --frozen-lockfile`).
 
 ```sh
 npm run check

@@ -295,9 +295,10 @@ need jobs; new long-running features must register a handler here.
 Registration form (`.daftar`, `plugins/user-info/daftar.js`) is a
 native WhatsApp a2ui_form (`form_message` native flow, payload
 `{version:'2', payload:{type:'a2ui_form', data:{root:'form',
-components}}}` built in `lib/form-app.js` and sent through the existing
-`sendInteractiveMessage` raw native-flow + `messageParams` path, since
-the pinned fork 1.4.7 has no `sendA2UIForm` helper). Three steps
+components}}}` built in `lib/form-app.js` and sent through the fork's
+official `MB.sendA2UIForm` (biz node native_flow v2 `form_message`;
+the earlier raw `sendInteractiveMessage` path on fork 1.4.7 did not
+render live). Three steps
 (InputFields identity, ChoicePicker interest, InputFields note; limits
 3 steps / 5 fields / 128 chars), answers return as
 `interactiveResponseMessage.nativeFlowResponseMessage.paramsJson`
@@ -410,8 +411,12 @@ Removed direct dependencies: `@hono/node-server`, `hono`, `awesome-phonenumber`,
 `chalk`, after checking runtime source and dynamic loading. `sharp` and
 `fluent-ffmpeg` remain because Baileys loads them dynamically for image/video
 previews. `fluent-ffmpeg` is deprecated upstream, but replacing it is outside this
-maintenance change. Baileys is explicitly pinned to the already documented 1.4.7.
-That pin is a third-party fork (`@rexxhayanasi/elaina-baileys`), not upstream
+maintenance change. Baileys is explicitly pinned to elaina-baileys 1.5.1 at GitHub commit
+`10c6b588643fa326bc01647ef44e34e431d799ca` (upgraded 2026-12-26 for `sendA2UIForm`; text audit found no
+DONATE_URL/publisher-link insertion in 1.5.1, preinstall only checks
+Node >=20, new transitive `@rexxhayanasidev/wangcap-id-bridge` handles
+crypto/signal; panel must reinstall dependencies after pull).
+That pin is a third-party fork (`@rexxhayanasidev/elaina-baileys`), not upstream
 Baileys: it runs with full access to the WhatsApp session keys, so treat every
 upgrade as a trust decision — review the fork's diff/changelog, keep the exact
 pin (never `latest`), and re-run the offline suite plus a supervised pairing

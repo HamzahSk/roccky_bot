@@ -30,7 +30,9 @@ const lastRequest = new Map()
 export const buildRegistrationSection = (html, { wsUrl, height = 560 } = {}) => {
    const primitive = registrationHtmlPrimitive({ html, wsUrl })
    primitive.payload = MB.lockHeight(height) + html
-   return MB.AIRich.newLayout('Single', primitive)
+   // Fork 1.5.1 newLayout tidak lagi menambah wrapper section; tambahkan
+   // manual agar wire legacy sama seperti bentuk terbukti.
+   return { __typename: 'GenAIUnifiedResponseSection', ...MB.AIRich.newLayout('Single', primitive) }
 }
 
 export const buildRegistrationScreen = (html, { wsUrl, height = 560, title = 'Form Pendaftaran' } = {}) => ({
@@ -119,7 +121,9 @@ export const createDaftarPlugin = (deps = {}) => {
          if (now() - last < COOLDOWN_MS)
             return m.reply('⏳ Tunggu sebentar sebelum minta form lagi (maksimal 1x per menit).')
          const sendForm = deps.sendForm ||
-            ((sock, chat, options) => sock.sendInteractiveMessage(chat, options))
+            ((sock, chat, options) => MB.sendA2UIForm(sock, chat, options.components, {
+               body: options.body, button: options.button, footer: options.footer
+            }))
          try {
             await sendForm(ctx.sock, m.chat, registrationFormMessage())
          } catch (error) {

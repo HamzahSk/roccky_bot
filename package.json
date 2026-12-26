@@ -42,7 +42,7 @@
       "@hapi/boom": "^10.0.1",
       "@napi-rs/image": "^1.12.0",
       "axios": "^1.13.5",
-      "baileys": "npm:@rexxhayanasi/elaina-baileys@1.4.7",
+      "baileys": "github:rexxzyid/elaina-baileys#10c6b588643fa326bc01647ef44e34e431d799ca",
       "cheerio": "^1.2.0",
       "fflate": "^0.8.3",
       "file-type": "21.3.4",
