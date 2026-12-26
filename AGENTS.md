@@ -83,6 +83,7 @@ workers/form-relay/         legacy Cloudflare Worker relay for the old .daftar m
     chatgpt.js             ChatGPT web per-user cookie session (sentinel PoW, SSE chat, upload, picture_v2 images)
     mlbb.js                Mobile Legends stalk via Moonton game protocol (guest TCP/SDP/zstd, serialized guest mutex)
     busuu.js               Busuu dashboard/courses/progress/next lesson + submit user answers (per-user cookie, api.busuu.com only)
+    templateviral.js       Template Viral catalog (templateviral.web.id public SSR pages only, AM preset + CapCut template metadata, cover/preview assets)
   components/              scheduler, maintenance, quizzes, reminders, moderation
 plugins/                   bot commands and passive events, grouped by responsibility
 media/{Image,Audio,Text}/   bundled assets and quiz datasets (case-sensitive paths)
@@ -373,7 +374,22 @@ record `capcut-render` jobs whose payload holds photo URLs/tier/taskId/
 photo mode only — recovery resumes the same taskId polling. Session photos go to a
 public temporary uploader for restart recovery; help text must keep
 stating that. The legacy `capcut()` export keeps the old `DOWNLOADER_*`
-error codes for auto-download. The optional MCP server
+error codes for auto-download. Template Viral (`.tviral`/`.templateviral`, `plugins/maker/templateviral.js`,
+category `maker`, `limit: false` manual costs) browses the
+templateviral.web.id catalog (Alight Motion presets + CapCut templates)
+from public SSR pages only via `lib/scrapers/templateviral.js`
+(single-host allowlist, 30-minute page cache; the closed `/api/t/{id}`
+JSON endpoint is never used or bypassed). Browse/search/preview/random
+reserve 1 limit manually with refund on failure (partner/owner free);
+menu/detail/related/render-step are free. Public pages expose neither
+alight.link preset URLs nor CapCut template_ids, so render integration
+must stay honest: CapCut titles are matched against `capcutSearch`
+(strong non-Pro match buttons into the real `.capcut render` handler —
+premium/limit/queue gates unchanged — otherwise `.capcut cari`), and AM
+presets route to the real `.jjam <preset link>` session; never fabricate
+a preset link or template_id. Buttons are quick-reply only (native-flow
+cannot mix them with CTA URLs), so the editor link stays in card text.
+The optional MCP server
 (`lib/mcp-server.js`, `global.mcp`) is an in-process stateless
 streamable-HTTP JSON-RPC endpoint for AI agents, disabled unless enabled
 with a ≥24-char token in local `config.js` (never chat-settable, never

@@ -272,6 +272,25 @@ photo URLs, tier/queued-at, taskId — never cookie/password/email) can
 resume after restart: collecting/queued sessions rebuild from photo
 URLs and a created render task resumes polling the same taskId instead
 of re-uploading.
+Template Viral catalog (`.tviral`/`.templateviral`,
+`plugins/maker/templateviral.js`, category `maker`, `limit: false` with
+manual costs) browses templateviral.web.id public pages only via
+`lib/scrapers/templateviral.js` (bounded transport, single-host
+allowlist, 30-minute in-memory page cache): SSR listing/detail parsing
+(`window.__TV_INITIAL__` plus SSR paragraphs), title search over the
+home+AM+CapCut listings, cover/preview assets; the closed
+`/api/t/{id}` JSON endpoint is never used. Browse/search/preview/random
+reserve 1 limit manually (refund on failure, partner/owner free);
+menu/detail/related are free. Render integration is honest about the
+missing identifiers: public pages expose neither alight.link preset
+URLs nor CapCut template_ids, so CapCut templates are title-matched
+against `capcutSearch` (strong non-Pro match gets a button into the
+real `.capcut render` handler with its premium/limit/queue gates,
+otherwise a `.capcut cari` button), and Alight Motion presets route to
+the real `.jjam <preset link>` session when the user has the link.
+Interactive buttons are quick-reply only (the native-flow helper cannot
+mix quick replies with CTA URLs), so the editor link rides in the card
+text/fallback.
 Long-running work survives restarts through `lib/job-recovery.js`:
 features record a persistent job in the database `jobs` collection
 (serializable payload only — secret keys, buffers, and oversized payloads

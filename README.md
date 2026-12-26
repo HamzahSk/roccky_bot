@@ -452,6 +452,32 @@ menampilkan, mengunduh, dan me-render template CapCut:
   chat. Config di blok `capcut` pada `config.js`
   (`maxConcurrentRenders`, `sessionTimeoutMs`).
 
+## Template Viral (WhatsApp)
+
+`.tviral` / `.templateviral` (kategori `maker`) menelusuri katalog
+[templateviral.web.id](https://templateviral.web.id) — preset Alight
+Motion + template CapCut — dari halaman publiknya saja (SSR +
+`window.__TV_INITIAL__` + cover/preview publik; endpoint JSON tertutup
+tidak dipakai):
+
+- `.tviral` menu interaktif; `.tviral am [facet] [halaman]` /
+  `.tviral capcut [facet] [halaman]` daftar interaktif (facet contoh
+  `3-foto`, `9-16`); `.tviral cari <kata>` cari judul;
+  `.tviral detail <id/url>` (atau `.tviral <id>`) kartu metadata +
+  cover + tombol Preview/Render/Terkait; `.tviral preview <id>` video
+  preview; `.tviral terkait <id>`; `.tviral acak [am|capcut]`.
+  Browse/cari/preview/acak kena 1 limit manual (refund bila gagal),
+  menu/detail/terkait gratis, partner/owner bebas.
+- Integrasi render `.tviral render <id>`: halaman publik Template
+  Viral tidak membuka link preset alight.link maupun template_id
+  CapCut, jadi render tidak bisa langsung dari id itu. Template
+  CapCut dipadankan dari judul ke pencarian `.capcut` — padanan kuat
+  yang bukan Pro dapat tombol render yang masuk handler `.capcut`
+  asli (premium, limit 3, antrean global), selain itu tombol
+  `.capcut cari <judul>` + preview/editor. Preset Alight Motion
+  diarahkan ke render asli `.jjam <link preset>` bila kamu punya link
+  presetnya (kumpul media, mode foto, resolusi per tier, antrean).
+
 ## Pemulihan task setelah restart
 
 Task berdurasi panjang dicatat sebagai job persisten di database sebelum
