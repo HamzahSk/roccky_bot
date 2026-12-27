@@ -1106,6 +1106,57 @@ test('path node: parse pathSectioned, satu node aktif, label sesi/unit', async (
    assert.match(capture[0].init.headers.get('cookie'), /jwt_token=/)
 })
 
+test('path node: respons >2MiB terparse (cap khusus 16MiB), request lain tetap 2MiB', async () => {
+   // Kursus besar: ribuan level terkunci membuat pathSectioned
+   // melewati cap umum 2 MiB (error live 2026-12-28).
+   const bigPath = paddingBytes => {
+      const fixture = pathFixture()
+      fixture.currentCourse.pathSectioned[8].units[0].levels =
+         Array.from({ length: Math.ceil(paddingBytes / 1024) }, (_, i) => ({
+            id: `terkunci-besar-${i}`, state: 'locked', type: 'skill',
+            debugName: 'x'.repeat(1024)
+         }))
+      return JSON.stringify(fixture)
+   }
+   const body = bigPath(3 * 1024 * 1024)
+   assert.ok(Buffer.byteLength(body) > 2 * 1024 * 1024)
+   assert.ok(Buffer.byteLength(body) < 16 * 1024 * 1024)
+   const capture = []
+   const active = await getDuolingoActivePathNode(COOKIE, {
+      fetchImpl: async (url, init) => {
+         capture.push(String(url))
+         return new Response(body,
+            { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+   })
+   assert.equal(active.node.id, 'level-aktif-1')
+   // Fields seminimal mungkin: tanpa index/teachingObjective,
+   // pathLevelMetadata tetap utuh untuk pathLevelSpecifics submit.
+   assert.match(capture[0],
+      /fields=totalXp,currentCourse\{pathSectioned\{units\{levels\{id,state,finishedSessions,totalSessions,debugName,type,subtype,hasLevelReview,pathLevelMetadata\}\}\}\}/)
+   assert.doesNotMatch(capture[0], /teachingObjective|pathSectioned\{index/)
+   // Hanya node aktif yang disimpan, bukan seluruh path.
+   assert.ok(JSON.stringify(active.node).length < 2048)
+   assert.doesNotMatch(JSON.stringify(active.node), /terkunci-besar/)
+
+   // Di atas cap khusus pun tetap gagal tertutup + menyebut ukuran.
+   await assert.rejects(
+      getDuolingoActivePathNode(COOKIE, {
+         fetchImpl: async () => new Response(bigPath(17 * 1024 * 1024),
+            { status: 200, headers: { 'content-type': 'application/json' } })
+      }),
+      /terlalu besar.*melebihi batas 16 MiB/)
+
+   // Request lain (profil) tidak ikut naik: tetap cap 2 MiB.
+   const verified = await verifyDuolingoCookie(COOKIE, {
+      fetchImpl: async () => new Response(
+         JSON.stringify({ username: 'x'.repeat(3 * 1024 * 1024) }),
+         { status: 200, headers: { 'content-type': 'application/json' } })
+   })
+   assert.equal(verified.valid, false)
+   assert.match(verified.reason, /terlalu besar.*melebihi batas 2 MiB/)
+})
+
 test('path session: body LESSON/LEVEL_REVIEW/LEXEME/UNIT_REVIEW, node lain null', () => {
    const course = { fromLanguage: 'tl', learningLanguage: 'en' }
    const { node } = normalizeDuolingoActivePathNode(pathFixture())

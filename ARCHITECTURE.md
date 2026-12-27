@@ -160,10 +160,15 @@ merge cannot overwrite them (chatgpt-v2.js owns the generic names).
 Learn (`.duolingo learn`, user-approved submit like Busuu) targets
 the latest unfinished path lesson by default: the single
 `state:'active'` level from
-`currentCourse{pathSectioned{index,units{teachingObjective,levels{
+`currentCourse{pathSectioned{units{levels{
 id,state,finishedSessions,totalSessions,debugName,type,subtype,
 hasLevelReview,pathLevelMetadata}}}}` (live evidence 2026-12-28;
-`path` empty, legacy `skills` stale), labelled in the UI as
+`path` empty, legacy `skills` stale; fields kept minimal but
+`pathLevelMetadata` stays whole because submit echoes it as
+`pathLevelSpecifics`, and this one request gets a bounded 16 MiB
+response cap — a large course's path exceeds the general 2 MiB cap,
+live 2026-12-28 — while every other Duolingo request stays 2 MiB
+and only the active node is kept, never the whole path), labelled in the UI as
 debugName + next session/total + unit. Session type follows the
 node (duobot shapes): skill -> `LESSON`
 `{skillId,levelIndex,levelSessionIndex:finishedSessions,

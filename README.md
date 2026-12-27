@@ -351,7 +351,8 @@ Dashboard Duolingo, kategori `tools`, memakai cookie sesi pengguna sendiri:
   cookie). `.duolingo status`, `.duolingo logout`.
 - `.duolingo learn` — kerjakan lesson path terbaru yang belum
   selesai (node aktif `currentCourse.pathSectioned`, bukti live
-  2026-12-28; sesi LESSON/LEVEL_REVIEW/LEXEME_PRACTICE/UNIT_REVIEW
+  2026-12-28; path kursus besar dibaca dengan cap khusus 16 MiB
+  untuk request itu saja, request lain tetap 2 MiB; sesi LESSON/LEVEL_REVIEW/LEXEME_PRACTICE/UNIT_REVIEW
   sesuai tipe node, node story/chest/dll. diarahkan ke aplikasi +
   tawaran practice) seperti `.busuu learn`: soal
   satu-satu interaktif (pilihan ganda tombol/list + fallback ketik
