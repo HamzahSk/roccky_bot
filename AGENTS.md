@@ -84,7 +84,7 @@ workers/form-relay/         legacy Cloudflare Worker relay for the old .daftar m
     chatgpt.js             ChatGPT web per-user cookie session (sentinel PoW, SSE chat, upload, picture_v2 images)
     mlbb.js                Mobile Legends stalk via Moonton game protocol (guest TCP/SDP/zstd, serialized guest mutex)
     busuu.js               Busuu dashboard/courses/progress/next lesson + submit user answers (per-user cookie, api.busuu.com only)
-    duolingo-v2.js         Duolingo profile/dashboard/courses/achievements + learn/auto sessions (per-user cookie, www.duolingo.com only, core-field fallback; GLOBAL_PRACTICE = next practice session, not guaranteed latest path node; auto solver payload-first then bot AI gateway, 3-7s delay per answer, listening skipped can't-listen-now style)
+    duolingo-v2.js         Duolingo profile/dashboard/courses/achievements + learn/auto sessions (per-user cookie, www.duolingo.com only, core-field fallback; GLOBAL_PRACTICE = next practice session, not guaranteed latest path node; auto solver payload-first then bot AI gateway, 3-7s delay per answer, listening skipped can't-listen-now style, match pairs supported, submit echoes session unchanged + heartsLeft:0 and reads xpGain)
     chatgpt-v2.js          standalone ChatGPT v2 scraper (not wired to a plugin; generic export names)
     templateviral.js       Template Viral catalog (templateviral.web.id public SSR pages only, AM preset + CapCut template metadata, cover/preview assets)
   components/              scheduler, maintenance, quizzes, reminders, moderation

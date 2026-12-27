@@ -491,6 +491,21 @@ export const createDuolingoPlugin = (deps = {}) => {
                `${view}\n\n${lines.join('\n')}\n\nKetuk tombol atau ketik nomor/jawabannya.`,
                buttons, header)
          }
+         if (challenge.kind === 'match') {
+            const pairs = challenge.pairs
+            const rightShown = pairs.map((_, i) => pairs[(i + 1) % pairs.length].right)
+            const left = pairs.map((pair, i) => `${i + 1}. ${pair.left}`)
+            const right = rightShown.map((word, i) =>
+               `${String.fromCharCode(97 + i)}. ${word}`)
+            return sendButtons(
+               `${view}\n\nKiri:\n${left.join('\n')}\n\nKanan:\n${right.join('\n')}\n\n` +
+               'Ketik pasangannya, mis. 1=a, 2=b — atau langsung: ' +
+               `${pairs[0].left} = ${pairs[0].right}`,
+               [
+                  { type: 'reply', displayText: '⏭️ Lewati', id: `${prefix}duolingo jawab skip` },
+                  { type: 'reply', displayText: '🛑 Batal', id: `${prefix}duolingo batal` }
+               ], header)
+         }
          const bank = challenge.bank?.length
             ? `\n\n🧩 Bank kata: ${challenge.bank.join(' • ')}` : ''
          return sendButtons(
@@ -517,7 +532,9 @@ export const createDuolingoPlugin = (deps = {}) => {
          if (!graded.recognized)
             return m.reply(challenge.kind === 'choice'
                ? `Jawaban tidak dikenali. Ketik nomor 1-${challenge.options.length}, ketuk tombolnya, atau ketik skip.`
-               : 'Ketik jawabanmu dulu ya (atau skip untuk melewati).')
+               : challenge.kind === 'match'
+                  ? 'Ketik semua pasangannya, mis. 1=a, 2=b (atau kiri = kanan per baris), atau ketik skip.'
+                  : 'Ketik jawabanmu dulu ya (atau skip untuk melewati).')
          const firstAttempt = !state.answers[challenge.index]
          if (firstAttempt) {
             state.answers[challenge.index] = {

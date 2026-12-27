@@ -350,12 +350,15 @@ Dashboard Duolingo, kategori `tools`, memakai cookie sesi pengguna sendiri:
 - `.duolingo learn` — kerjakan lesson seperti `.busuu learn`: soal
   satu-satu interaktif (pilihan ganda tombol/list + fallback ketik
   nomor/teks, translate/listenTap/name/completeReverseTranslation
-  ketik dengan bank kata, audio soal sebagai voice note, gambar soal
+  ketik dengan bank kata, soal pencocokan pasangan (match) ketik
+  pasangannya mis. 1=a, 2=b, audio soal sebagai voice note, gambar soal
   sebagai header tombol), jawaban dinilai di chat, soal salah diulang
   sekali di akhir, tipe tak didukung (mis. speak) dilewati jujur.
   Selesai → sesi disubmit ke Duolingo (`POST`/`PUT
   /2017-06-30/sessions`, bentuk endpoint dari wrapper komunitas)
-  dan XP yang dilaporkan server ditampilkan; submit gagal = pesan
+  dengan sesi utuh tanpa mutasi challenges + heartsLeft (bentuk
+  terverifikasi komunitas; XP respons bernama xpGain) dan XP yang
+  dilaporkan server ditampilkan; submit gagal = pesan
   jujur XP belum naik + limit dikembalikan + tombol submit lagi.
   Batal kapan saja (`.duolingo batal` atau ketik `batal`).
 - `.duolingo auto [1-3]` — AI menyelesaikan 1-3 sesi untuk kejar

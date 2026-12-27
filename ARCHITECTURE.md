@@ -159,17 +159,22 @@ Learn (`.duolingo learn`, user-approved submit like Busuu) starts a
 lesson session via `POST /2017-06-30/sessions`
 `{challengeTypes,fromLanguage,learningLanguage,type:'GLOBAL_PRACTICE',
 isFinalLevel,isV2,juicy,smartTipsVersion}` and submits the finished
-session via `PUT /2017-06-30/sessions/{id}` with start/end times and
-the user's own locally graded answers — endpoint shapes verified from
-public community wrappers (KartikTalwar/duolingo, udondan/duolingo),
-not invented; XP is reported only from the server response
-(`xpGained`), submit failure refunds the limit, keeps the finished
+session via `PUT /2017-06-30/sessions/{id}` echoing the POST session
+unchanged (no per-challenge correct/userAnswer/skipped mutation)
+plus `heartsLeft:0`, start/end epoch seconds, `failed:false`,
+`maxInLessonStreak`, `shouldLearnThings:true` — the exact shape
+verified from community XP tools (rfoel gist, kenzn2/Duolingo-Lazy);
+mutating challenges and omitting heartsLeft made live XP not credit
+(2026-12-28). XP is reported only from the server response
+(`xpGain`, not `xpGained`), submit failure refunds the limit, keeps the finished
 state for `.duolingo submit` retry, and never claims XP rose. Only
 chat-answerable challenge types are requested (select/assist/form/
 judge/characterSelect/readComprehension/selectTranscription choice;
 translate/listenTap/listen/name/completeReverseTranslation/
 listenComplete typing with loose normalization and word bank);
-unsupported types (speak, match, …) are skipped honestly, wrong
+match/extendedMatch/characterMatch pairs (`pairs[{learningToken,
+fromToken}]`, Cerolingo solveMatch) are typed as pairs in learn and
+solved from payload in auto; unsupported types (speak, …) are skipped honestly, wrong
 answers repeat once at the end like the real lesson, and hearts are
 reported only when the submit response carries them. Question media
 is allowlisted to Duolingo/CloudFront HTTPS hosts, bounded, and

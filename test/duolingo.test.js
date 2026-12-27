@@ -518,7 +518,7 @@ test('learn scraper: POST sessions + PUT submit bentuk komunitas', async () => {
       if (init.method === 'POST')
          return new Response(JSON.stringify(sessionFixture()),
             { status: 200, headers: { 'content-type': 'application/json' } })
-      return new Response(JSON.stringify({ xpGained: 10, heartsLeft: 4 }),
+      return new Response(JSON.stringify({ xpGain: 25, heartsLeft: 4 }),
          { status: 200, headers: { 'content-type': 'application/json' } })
    }
    const session = await startDuolingoSession(COOKIE,
@@ -529,13 +529,16 @@ test('learn scraper: POST sessions + PUT submit bentuk komunitas', async () => {
    assert.equal(postBody.fromLanguage, 'tl')
    assert.equal(postBody.learningLanguage, 'en')
    assert.ok(postBody.challengeTypes.includes('select'))
+   assert.ok(postBody.challengeTypes.includes('match'))
+   assert.ok(postBody.challengeTypes.includes('extendedMatch'))
    assert.ok(!postBody.challengeTypes.includes('speak'))
+   assert.equal(postBody.enableBonusPoints, false)
 
    const result = await submitDuolingoSession(COOKIE, session, {
       answers: [{ correct: true, answerText: 'the weather' }, { correct: false, answerText: 'salah' }],
       startedAt: 1700000000000, endedAt: 1700000060000
    }, { fetchImpl })
-   assert.equal(result.xpGained, 10)
+   assert.equal(result.xpGained, 25) // respons server: xpGain
    assert.equal(result.heartsLeft, 4)
    assert.equal(capture[1].url, 'https://www.duolingo.com/2017-06-30/sessions/sesi-123')
    assert.equal(capture[1].init.method, 'PUT')
@@ -543,13 +546,50 @@ test('learn scraper: POST sessions + PUT submit bentuk komunitas', async () => {
    assert.equal(putBody.startTime, 1700000000)
    assert.equal(putBody.endTime, 1700000060)
    assert.equal(putBody.failed, false)
-   assert.equal(putBody.challenges[0].correct, true)
-   assert.equal(putBody.challenges[1].userAnswer, 'salah')
+   assert.equal(putBody.heartsLeft, 0)
+   assert.equal(putBody.enableBonusPoints, false)
+   assert.equal(putBody.shouldLearnThings, true)
+   assert.ok(putBody.maxInLessonStreak >= 1)
+   // Challenges dikembalikan utuh persis respons POST, tanpa mutasi
+   // correct/userAnswer/skipped (bentuk terverifikasi komunitas).
+   assert.deepEqual(putBody.challenges, session.challenges)
 
    const rejected = async () => new Response('{}', { status: 400 })
    await assert.rejects(
       submitDuolingoSession(COOKIE, session, { answers: [] }, { fetchImpl: rejected }),
       error => error instanceof DuolingoError && error.status === 400)
+})
+
+test('match: normalisasi pairs, grading pasangan, solver payload', () => {
+   // Bentuk screenshot user 2026-12-28: Pindutin ang magkapares.
+   const raw = {
+      type: 'match', prompt: 'Pindutin ang magkapares',
+      pairs: [
+         { learningToken: 'baso ng tubig', fromToken: 'glass of water' },
+         { learningToken: 'maliit', fromToken: 'small' },
+         { learningToken: 'Ako', fromToken: 'I' },
+         { learningToken: 'bill', fromToken: 'check' },
+         { learningToken: 'mahal', fromToken: 'expensive' }
+      ]
+   }
+   const challenge = normalizeDuolingoChallenge(raw, 0)
+   assert.equal(challenge.kind, 'match')
+   assert.equal(challenge.pairs.length, 5)
+   assert.match(challenge.correctText, /mahal = expensive/)
+   assert.equal(gradeDuolingoAnswer(challenge,
+      'mahal = expensive, Ako = I, bill = check, maliit = small, baso ng tubig = glass of water').correct, true)
+   // Kolom kanan ditampilkan terotasi: 1=b? kanan tampil [small,I,check,expensive,glass of water]
+   assert.equal(gradeDuolingoAnswer(challenge, '1=e, 2=a, 3=b, 4=c, 5=d').correct, true)
+   assert.equal(gradeDuolingoAnswer(challenge, 'mahal = small').correct, false)
+   assert.equal(gradeDuolingoAnswer(challenge, 'ngawur').recognized, false)
+   const solved = solveDuolingoChallengePayload(challenge)
+   assert.equal(solved.correct, true)
+   assert.match(solved.answerText, /baso ng tubig = glass of water/)
+   const ext = normalizeDuolingoChallenge(
+      { type: 'extendedMatch', pairs: raw.pairs }, 1)
+   assert.equal(ext.kind, 'match')
+   assert.equal(normalizeDuolingoChallenge({ type: 'match', pairs: [] }, 2).kind,
+      'unsupported')
 })
 
 const learnHarness = (overrides = {}) => {
