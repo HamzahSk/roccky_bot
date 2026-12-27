@@ -5,7 +5,9 @@ import {
    verifyDuolingoCookie, loginDuolingoWithPassword, getDuolingoProfile,
    getDuolingoLeaderboard, getDuolingoStories, DuolingoError,
    startDuolingoSession, submitDuolingoSession,
-   normalizeDuolingoChallenge, gradeDuolingoAnswer, isDuolingoMediaUrl
+   normalizeDuolingoChallenge, gradeDuolingoAnswer, isDuolingoMediaUrl,
+   solveDuolingoChallengePayload, buildDuolingoAiPrompt,
+   parseDuolingoAiAnswer, DUOLINGO_PRACTICE_LABEL
 } from '../lib/scrapers/duolingo-v2.js'
 import {
    setDuolingoSession, getDuolingoSession, clearDuolingoSession,
@@ -229,7 +231,14 @@ const harness = (overrides = {}) => {
    }
    const plugin = createDuolingoPlugin(api)
    const sock = {
-      sendText: async (chat, text) => { sent.push({ kind: 'text', text: String(text) }) },
+      sendText: async (chat, text) => {
+         sent.push({ kind: 'text', text: String(text) })
+         return { key: { id: 'progress-1', remoteJid: chat } }
+      },
+      sendMessage: async (chat, content) => {
+         sent.push({ kind: 'edit', text: String(content?.text ?? ''), edit: content?.edit })
+         return { key: content?.edit }
+      },
       sendMedia: async (chat, buffer, caption, quoted, options) => {
          sent.push({ kind: 'media', caption: String(caption ?? ''), options })
       },
@@ -560,7 +569,8 @@ const learnHarness = (overrides = {}) => {
             return { xpGained: 10, heartsLeft: 5, streak: null }
          },
          fetchMedia: async () => Buffer.concat([
-            Buffer.from('ID3'), Buffer.alloc(32)])
+            Buffer.from('ID3'), Buffer.alloc(32)]),
+         ...(overrides.api || {})
       }
    })
    return { ...harnessResult, capture }
@@ -651,4 +661,199 @@ test('plugin learn: submit gagal jujur + refund + bisa submit lagi', async () =>
    assert.equal(capture.submit.length, 2)
    await run('batal')
    assert.equal(user.duolingoLearn, undefined)
+})
+
+// ---- Auto learn: solver payload -> AI gateway ----
+const waitFor = async (fn, label) => {
+   for (let i = 0; i < 200; i++) {
+      if (fn()) return
+      await new Promise(resolve => setTimeout(resolve, 5))
+   }
+   throw new Error(`timeout menunggu ${label}`)
+}
+
+test('auto solver: payload pasti, prompt AI, parse ketat', () => {
+   const challenges = sessionFixture().challenges
+      .map((raw, i) => normalizeDuolingoChallenge(raw, i, { allowUnknownAnswer: true }))
+   assert.equal(solveDuolingoChallengePayload(challenges[0]).answerText, 'the weather')
+   assert.equal(solveDuolingoChallengePayload(challenges[1]).answerText, 'The weather is nice.')
+   assert.equal(solveDuolingoChallengePayload(challenges[2]), null) // speak unsupported
+
+   const unknown = normalizeDuolingoChallenge({
+      type: 'select', prompt: "Alin dito ang 'the city'?",
+      choices: [{ text: 'the weather' }, { text: 'the city' }, { text: 'the park' }]
+   }, 0, { allowUnknownAnswer: true })
+   assert.equal(unknown.kind, 'choice')
+   assert.equal(unknown.correctIndex, null)
+   assert.equal(solveDuolingoChallengePayload(unknown), null)
+   const prompt = buildDuolingoAiPrompt(unknown, { learningLanguage: 'en', fromLanguage: 'tl' })
+   assert.match(prompt[1].content, /1\. the weather/)
+   assert.match(prompt[1].content, /HANYA nomor/)
+   assert.deepEqual(parseDuolingoAiAnswer(unknown, '2'), { pickedIndex: 1, answerText: 'the city' })
+   assert.deepEqual(parseDuolingoAiAnswer(unknown, 'Jawaban: 2'), { pickedIndex: 1, answerText: 'the city' })
+   assert.deepEqual(parseDuolingoAiAnswer(unknown, 'the city'), { pickedIndex: 1, answerText: 'the city' })
+   assert.equal(parseDuolingoAiAnswer(unknown, '2 atau 3'), null) // ambigu ditolak
+   assert.equal(parseDuolingoAiAnswer(unknown, '9'), null) // di luar pilihan
+   assert.equal(parseDuolingoAiAnswer(unknown, 'mungkin the city'), null)
+
+   const typing = normalizeDuolingoChallenge({
+      type: 'translate', prompt: 'Ang panahon ay maganda.',
+      choices: [{ text: 'The' }, { text: 'weather' }, { text: 'is' }, { text: 'nice' }]
+   }, 0, { allowUnknownAnswer: true })
+   assert.equal(typing.kind, 'typing')
+   assert.deepEqual(parseDuolingoAiAnswer(typing, 'The weather is nice'),
+      { pickedIndex: null, answerText: 'The weather is nice' })
+   assert.equal(parseDuolingoAiAnswer(typing, 'The banana is nice'), null) // di luar bank kata
+   assert.match(DUOLINGO_PRACTICE_LABEL, /bukan jaminan node path terbaru/)
+})
+
+const autoHarness = (overrides = {}) => {
+   const aiCalls = []
+   const result = learnHarness({
+      ...overrides,
+      api: {
+         ...(overrides.api || {}),
+         askAiGateway: async messages => {
+            aiCalls.push(messages)
+            if (overrides.aiReply) return overrides.aiReply(messages, aiCalls.length)
+            throw new Error('AI tidak boleh dipanggil untuk payload pasti')
+         },
+         isAiGatewayConfigured: () => overrides.aiConfigured !== false
+      }
+   })
+   return { ...result, aiCalls }
+}
+
+test('plugin auto: payload pasti tanpa AI, submit XP, label jujur', async () => {
+   const { sent, run, user, capture, aiCalls } = autoHarness()
+   await run(`login ${COOKIE}`)
+   sent.length = 0
+   await run('auto')
+   await waitFor(() => /Auto learn selesai/.test(allText(sent)), 'auto selesai')
+   assert.equal(aiCalls.length, 0)
+   assert.equal(capture.submit.length, 1)
+   assert.equal(capture.submit[0].answers[0].answerText, 'the weather')
+   assert.equal(capture.submit[0].answers[2].skipped, true) // speak
+   assert.match(allText(sent), /Total XP dari server: \+10/)
+   assert.match(allText(sent), /bukan jaminan node path terbaru/)
+   assert.ok(sent.some(item => item.kind === 'edit')) // progres satu pesan diedit
+   assert.equal(user.limit, 4)
+   assert.equal(user.duolingoAuto, undefined)
+})
+
+test('plugin auto: AI mock menjawab soal tanpa payload, format salah berhenti', async () => {
+   const unknownSession = () => ({
+      id: 'sesi-ai',
+      challenges: [
+         {
+            type: 'select', prompt: "Alin dito ang 'the city'?",
+            choices: [{ text: 'the weather' }, { text: 'the city' }]
+         },
+         {
+            type: 'translate', prompt: 'Ang panahon ay maganda.',
+            choices: [{ text: 'The' }, { text: 'weather' }, { text: 'is' }, { text: 'nice' }]
+         }
+      ]
+   })
+   const replies = ['2', 'The weather is nice']
+   const ok = autoHarness({
+      aiReply: () => replies.shift(),
+      api: { startDuolingoSession: async () => unknownSession() }
+   })
+   // learnHarness menimpa start/submit; pakai capture dari sana tidak
+   // tersedia untuk sesi kustom, jadi verifikasi lewat teks + limit.
+   await ok.run(`login ${COOKIE}`)
+   await ok.run('auto')
+   await waitFor(() => /Auto learn selesai/.test(allText(ok.sent)), 'auto AI selesai')
+   assert.equal(ok.aiCalls.length, 2)
+   assert.match(allText(ok.sent), /the city \(AI, belum terverifikasi\)/)
+   assert.match(allText(ok.sent), /Total XP dari server: \+10/)
+
+   const bad = autoHarness({
+      aiReply: () => 'entahlah, mungkin nomor dua atau tiga',
+      api: { startDuolingoSession: async () => unknownSession() }
+   })
+   await bad.run(`login ${COOKIE}`)
+   await bad.run('auto')
+   await waitFor(() => /Auto learn berhenti/.test(allText(bad.sent)), 'auto format salah berhenti')
+   assert.match(allText(bad.sent), /Jawaban AI tidak valid/)
+   assert.match(allText(bad.sent), /duolingo learn/)
+   assert.equal(bad.user.limit, 5) // refund penuh
+})
+
+test('plugin auto: gateway mati jujur + refund, arahkan learn manual', async () => {
+   const unknownSession = () => ({
+      id: 'sesi-ai',
+      challenges: [{
+         type: 'select', prompt: "Alin dito ang 'the city'?",
+         choices: [{ text: 'the weather' }, { text: 'the city' }]
+      }]
+   })
+   const { sent, run, user, aiCalls } = autoHarness({
+      aiConfigured: false,
+      api: { startDuolingoSession: async () => unknownSession() }
+   })
+   await run(`login ${COOKIE}`)
+   await run('auto 2')
+   await waitFor(() => /Auto learn berhenti/.test(allText(sent)), 'auto gateway mati berhenti')
+   assert.equal(aiCalls.length, 0)
+   assert.match(allText(sent), /AI gateway bot belum dikonfigurasi/)
+   assert.match(allText(sent), /duolingo learn/)
+   assert.equal(user.limit, 5) // 2 sesi direservasi, semua kembali
+})
+
+test('plugin auto: 2 sesi submit dua kali, XP dijumlah dari respons', async () => {
+   const { sent, run, user, capture } = autoHarness()
+   await run(`login ${COOKIE}`)
+   await run('auto 2')
+   await waitFor(() => /Auto learn selesai/.test(allText(sent)), 'auto 2 sesi selesai')
+   assert.equal(capture.start.length, 2)
+   assert.equal(capture.submit.length, 2)
+   assert.match(allText(sent), /Sesi selesai disubmit: 2\/2/)
+   assert.match(allText(sent), /Total XP dari server: \+20/)
+   assert.equal(user.limit, 3) // 1 limit per sesi
+})
+
+test('plugin auto: batal di tengah menghentikan sebelum submit + refund', async () => {
+   let releaseAi
+   const gate = new Promise(resolve => { releaseAi = resolve })
+   const unknownSession = () => ({
+      id: 'sesi-ai',
+      challenges: [{
+         type: 'select', prompt: "Alin dito ang 'the city'?",
+         choices: [{ text: 'the weather' }, { text: 'the city' }]
+      }]
+   })
+   let submits = 0
+   const { sent, run, user } = autoHarness({
+      aiReply: async () => { await gate; return '2' },
+      api: {
+         startDuolingoSession: async () => unknownSession(),
+         submitDuolingoSession: async () => { submits += 1; return { xpGained: 10 } }
+      }
+   })
+   await run(`login ${COOKIE}`)
+   await run('auto')
+   await waitFor(() => user.duolingoAuto?.active, 'auto aktif')
+   await run('batal')
+   assert.match(allText(sent), /Membatalkan auto learn/)
+   releaseAi()
+   await waitFor(() => /Auto learn dibatalkan/.test(allText(sent)), 'auto dibatalkan')
+   assert.equal(submits, 0)
+   assert.equal(user.limit, 5)
+   assert.equal(user.duolingoAuto, undefined)
+})
+
+test('plugin learn/auto: label sesi practice jujur, bukan lesson terbaru', async () => {
+   const { sent, run } = learnHarness()
+   await run(`login ${COOKIE}`)
+   sent.length = 0
+   await run('learn')
+   assert.match(allText(sent), /sesi latihan berikutnya dari server/)
+   assert.match(allText(sent), /bukan jaminan node path terbaru/)
+   await run('batal')
+   sent.length = 0
+   await run('help')
+   assert.match(allText(sent), /duolingo auto \[1-3\]/)
+   assert.match(allText(sent), /bukan jaminan node path terbaru/)
 })

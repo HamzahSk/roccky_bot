@@ -183,6 +183,25 @@ fails honestly. Learn state lives on the user record
 typed-answer handler) like Busuu, so it survives bot restarts without
 a job-recovery record; learn reserves 1 limit manually (refund on
 start failure, cancel before answering, or total submit failure).
+The session target is honestly labelled in the UI: GLOBAL_PRACTICE is
+the server's next practice session (material may repeat), not a
+guaranteed latest path node — the only per-skill session type in
+community wrappers is legacy SKILL_PRACTICE + skillId, path courses no
+longer fill the legacy skill tree, and the profile API returns no
+path/active node (live mapping 2026-12-27). Auto learn
+(`.duolingo auto [1-3]`, user-requested streak chasing) solves each
+challenge layered: certain payload answers
+(correctIndex/correctSolutions/correctTokens) first, otherwise the
+bot AI gateway (`lib/ai-gateway.js`, never another user's `.chatgpt`
+cookie session) with a strict reply parser validated against the
+options/word bank; unconfigured/failing gateway or an invalid AI
+answer stops honestly, refunds unfinished sessions, and points to
+manual learn. It runs detached in the background (per-chat queue
+stays free) with one edited progress message, `user.duolingoAuto`
+state, typed `batal` cancelling before submit, course choice shared
+with learn, and 1 limit per session (partner/owner free, 5 s
+cooldown, max 3 sessions per command); XP is summed only from submit
+responses.
 Pinterest is split by responsibility: downloader `.pin`
 (`plugins/download/pin.js`, ID/URL, carousel/story albums, HLS-only pins
 reported honestly instead of sending `.m3u8`) and search

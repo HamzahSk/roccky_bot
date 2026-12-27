@@ -358,12 +358,21 @@ Dashboard Duolingo, kategori `tools`, memakai cookie sesi pengguna sendiri:
   dan XP yang dilaporkan server ditampilkan; submit gagal = pesan
   jujur XP belum naik + limit dikembalikan + tombol submit lagi.
   Batal kapan saja (`.duolingo batal` atau ketik `batal`).
+- `.duolingo auto [1-3]` — AI menyelesaikan 1-3 sesi untuk kejar
+  streak: jawaban pasti dari payload soal dipakai dulu, sisanya
+  ditanyakan ke AI gateway bot (bukan sesi `.chatgpt` cookie);
+  gateway belum dikonfigurasi/gagal = berhenti jujur + limit sesi
+  sisa kembali, arahkan learn manual. Progres satu pesan diedit,
+  ketik `batal` menghentikan sebelum submit. Limit 1 per sesi.
+  Learn/auto mengambil sesi latihan berikutnya dari server
+  (GLOBAL_PRACTICE; materi bisa pengulangan, bukan jaminan node
+  path terbaru — node aktif tidak bisa dipastikan dari API profil).
 - `.duolingo kursus` — daftar kursus akun; ketuk/ketik nomor untuk
   memilih kursus learn berikutnya (tersimpan per pengguna, kursus
   aktif akun tidak diubah; bila Duolingo menolak sesi bahasa non-aktif,
   ganti kursus aktif di aplikasi dulu). Default learn = kursus aktif
   akun; `.duolingo kursus default` kembali ke default.
-- Ambil data/learn 1 limit (refund bila gagal mulai/submit gagal);
+- Ambil data/learn 1 limit, auto 1 limit per sesi (refund bila gagal mulai/submit gagal);
   menu/login/status/pilih kursus gratis.
   Owner: isi `sessionSecret` di `config.js` (string acak minimal 32
   karakter) agar login bisa disimpan; tanpa itu login ditolak.

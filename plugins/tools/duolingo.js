@@ -15,7 +15,17 @@
 // dinilai/disubmit selalu jawaban pengguna; soal salah diulang sekali
 // di akhir seperti lesson asli, tipe tak didukung dilewati jujur.
 // State learn di record pengguna (user.duolingoLearn, kedaluwarsa 30
-// menit) sehingga tahan restart bot seperti busuu.
+// menit) sehingga tahan restart bot seperti busuu. Sesi yang diambil
+// adalah GLOBAL_PRACTICE (sesi latihan berikutnya dari server, materi
+// bisa pengulangan) — node path terbaru tidak bisa dipastikan dari
+// API profil terverifikasi, UI menyebutnya jujur begitu.
+//
+// `.duolingo auto [1-3]`: AI menyelesaikan sesi untuk kejar streak.
+// Solver berlapis: jawaban pasti payload dulu, baru AI gateway bot
+// (lib/ai-gateway.js; bukan sesi .chatgpt cookie pengguna lain).
+// Berjalan di latar belakang (antrean per-chat tetap bebas) agar
+// ketik batal bisa menghentikan sebelum submit; progres satu pesan
+// diedit, limit 1 per sesi refund bila gagal/batal.
 //
 // Limit manual (limit: false): ambil data/learn 1 limit, refund bila
 // gagal mulai, data tidak tersedia, atau submit gagal total;
@@ -25,8 +35,11 @@ import {
    getDuolingoLeaderboard, getDuolingoStories, getDuolingoAchievements,
    startDuolingoSession, submitDuolingoSession,
    normalizeDuolingoChallenge, gradeDuolingoAnswer, isDuolingoMediaUrl,
+   solveDuolingoChallengePayload, duolingoChallengeNeedsAudio,
+   buildDuolingoAiPrompt, parseDuolingoAiAnswer, DUOLINGO_PRACTICE_LABEL,
    DuolingoError
 } from '../../lib/scrapers/duolingo-v2.js'
+import { askAiGateway, isAiGatewayConfigured } from '../../lib/ai-gateway.js'
 import { fetchBuffer } from '../../lib/http.js'
 import {
    setDuolingoSession, getDuolingoSession, clearDuolingoSession,
@@ -113,6 +126,8 @@ const helpText = prefix => [
    '',
    `${prefix}duolingo — dashboard akun`,
    `${prefix}duolingo learn — kerjakan lesson (jawabanmu disubmit ke Duolingo, XP naik)`,
+   `${prefix}duolingo auto [1-3] — AI menyelesaikan sesi untuk kejar streak (maks 3 sesi)`,
+   `ℹ️ Learn/auto mengambil ${DUOLINGO_PRACTICE_LABEL}.`,
    `${prefix}duolingo kursus — daftar kursus + pilih kursus learn (default kursus aktif akun)`,
    `${prefix}duolingo progress — progress & streak belajar`,
    `${prefix}duolingo achievements — prestasi kamu`,
@@ -128,7 +143,7 @@ const helpText = prefix => [
    '⚠️ Cookie/password Duolingo adalah kunci akunmu: kirim hanya di chat pribadi, jangan bagikan ke siapa pun, hapus pesan login setelah berhasil. Sesi disimpan terenkripsi per pengguna; password tidak pernah disimpan.',
    'Cara ambil cookie: buka duolingo.com di browser (sudah login), DevTools → Application → Cookies → duolingo.com, salin semua cookie sebagai nama=nilai; nama2=nilai2 (harus ada jwt_token).',
    '',
-   'Ambil data/learn: limit 1 (refund bila gagal mulai/submit gagal). Menu/login/status gratis.',
+   'Ambil data/learn: limit 1; auto: limit 1 per sesi (refund bila gagal mulai/submit gagal). Menu/login/status gratis.',
    'Saat learn: ketuk tombol atau ketik jawaban/nomornya di chat ini; batal kapan saja dengan kata batal.'
 ].join('\n')
 
@@ -138,6 +153,10 @@ export const createDuolingoPlugin = (deps = {}) => {
       getDuolingoLeaderboard, getDuolingoStories, getDuolingoAchievements,
       startDuolingoSession, submitDuolingoSession,
       normalizeDuolingoChallenge, gradeDuolingoAnswer,
+      solveDuolingoChallengePayload, duolingoChallengeNeedsAudio,
+      buildDuolingoAiPrompt, parseDuolingoAiAnswer,
+      // Auto learn memakai AI gateway bot (bukan sesi .chatgpt cookie).
+      askAiGateway, isAiGatewayConfigured,
       setDuolingoSession, getDuolingoSession, clearDuolingoSession,
       duolingoSessionStatus, assertDuolingoSessionSecret, validateDuolingoCookie,
       // Media soal hanya host Duolingo/CDN terverifikasi, bounded.
@@ -156,6 +175,10 @@ export const createDuolingoPlugin = (deps = {}) => {
       ...deps
    }
    const lastUse = new Map()
+   // Auto learn berjalan di latar belakang: registry per chat+sender
+   // agar perintah batal (antrean per-chat bebas) bisa menghentikannya
+   // sebelum submit sesi yang sedang berjalan.
+   const autoRuns = new Map()
 
    const run = async (m, ctx) => {
       const { sock, db, user, isPrefix, text, setting } = ctx
@@ -213,6 +236,7 @@ export const createDuolingoPlugin = (deps = {}) => {
       }
       const menuButtons = () => [
          { type: 'reply', displayText: '▶️ Learn', id: `${prefix}duolingo learn` },
+         { type: 'reply', displayText: '🤖 Auto Learn', id: `${prefix}duolingo auto` },
          { type: 'reply', displayText: '📊 Progress', id: `${prefix}duolingo progress` },
          { type: 'reply', displayText: '📚 Kursus', id: `${prefix}duolingo kursus` },
          { type: 'reply', displayText: '🏅 Achievements', id: `${prefix}duolingo achievements` },
@@ -236,20 +260,23 @@ export const createDuolingoPlugin = (deps = {}) => {
       const loggedIn = () => api.duolingoSessionStatus(user).loggedIn ||
          typeof user?.duolingoAuth === 'string'
 
-      const reserveLimit = () => {
+      const reserveLimit = (amount = LIMIT_COST) => {
          if (ctx.isOwner || ctx.isPartner) return { ok: true, refund: () => {} }
-         if (!user || !(Number(user.limit) >= LIMIT_COST)) return { ok: false, refund: () => {} }
-         user.limit -= LIMIT_COST
+         if (!user || !(Number(user.limit) >= amount)) return { ok: false, refund: () => {} }
+         user.limit -= amount
          const resetDate = user.limitResetDate
          requestWrite()
-         let refunded = false
+         let refunded = 0
          return {
             ok: true,
-            refund: () => {
-               if (refunded) return
-               refunded = true
+            // refund(n): kembalikan n limit (auto per sesi), maks total
+            // yang direservasi; tanpa argumen = semua.
+            refund: (n = amount) => {
+               const give = Math.min(Math.max(0, n), amount - refunded)
+               if (!give) return
+               refunded += give
                if (user.limitResetDate === resetDate) {
-                  user.limit += LIMIT_COST
+                  user.limit += give
                   requestWrite()
                }
             }
@@ -512,6 +539,31 @@ export const createDuolingoPlugin = (deps = {}) => {
          return sendQuestion(state, feedback)
       }
 
+      // Kursus learn/auto: default kursus aktif akun; pilihan tersimpan
+      // (.duolingo kursus) atau kode eksplisit hanya dipakai bila kursus
+      // itu ada di akun. Kursus aktif akun tidak pernah diubah.
+      const resolveCourse = (profile, courseCode = '') => {
+         let course = null
+         if (courseCode) {
+            course = profile.courses.find(item =>
+               item.learningLanguage === courseCode.toLowerCase()) || null
+            if (!course) return { error: 'not-found' }
+         } else if (user.duolingoCourse) {
+            course = profile.courses.find(item =>
+               item.learningLanguage === user.duolingoCourse.learningLanguage &&
+               item.fromLanguage === user.duolingoCourse.fromLanguage) || null
+         }
+         const learningLanguage = course?.learningLanguage || profile.learningLanguage
+         const fromLanguage = course?.fromLanguage || profile.fromLanguage
+         if (!learningLanguage || !fromLanguage) return { error: 'unreadable' }
+         return {
+            course, learningLanguage, fromLanguage,
+            courseTitle: course?.title || languageName(learningLanguage),
+            nonActive: learningLanguage !== profile.learningLanguage ||
+               fromLanguage !== profile.fromLanguage
+         }
+      }
+
       const startLearn = async courseCode => {
          let cookie
          try { cookie = storedCookie() } catch (error) {
@@ -530,27 +582,16 @@ export const createDuolingoPlugin = (deps = {}) => {
          try {
             const profile = await api.getDuolingoProfile(cookie)
             if (profile.username) user.duolingoUsername = profile.username
-            // Default kursus aktif akun; pilihan tersimpan/kode eksplisit
-            // hanya dipakai bila kursus itu ada di akun.
-            let course = null
-            if (courseCode) {
-               course = profile.courses.find(item =>
-                  item.learningLanguage === courseCode.toLowerCase()) || null
-               if (!course) {
-                  reservation.refund()
-                  return m.reply(`❌ Kursus bahasa "${truncate(courseCode, 20)}" tidak ada di akunmu. Lihat daftarnya: ${prefix}duolingo kursus\nLimit tidak terpotong.`)
-               }
-            } else if (user.duolingoCourse) {
-               course = profile.courses.find(item =>
-                  item.learningLanguage === user.duolingoCourse.learningLanguage &&
-                  item.fromLanguage === user.duolingoCourse.fromLanguage) || null
+            const resolved = resolveCourse(profile, courseCode)
+            if (resolved.error === 'not-found') {
+               reservation.refund()
+               return m.reply(`❌ Kursus bahasa "${truncate(courseCode, 20)}" tidak ada di akunmu. Lihat daftarnya: ${prefix}duolingo kursus\nLimit tidak terpotong.`)
             }
-            const learningLanguage = course?.learningLanguage || profile.learningLanguage
-            const fromLanguage = course?.fromLanguage || profile.fromLanguage
-            if (!learningLanguage || !fromLanguage) {
+            if (resolved.error) {
                reservation.refund()
                return m.reply('❌ Kursus aktif akunmu tidak terbaca dari profil Duolingo. Buka aplikasi Duolingo sekali, lalu coba lagi.\nLimit tidak terpotong.')
             }
+            const { course, learningLanguage, fromLanguage } = resolved
             const session = await api.startDuolingoSession(cookie,
                { fromLanguage, learningLanguage })
             const state = {
@@ -574,10 +615,10 @@ export const createDuolingoPlugin = (deps = {}) => {
             }
             saveLearn(state)
             await react('✅')
-            const nonActive = learningLanguage !== profile.learningLanguage ||
-               fromLanguage !== profile.fromLanguage
+            const nonActive = resolved.nonActive
             return sendQuestion(state,
                `🦉 *Lesson ${state.courseTitle}* dimulai.\n` +
+               `ℹ️ Ini ${DUOLINGO_PRACTICE_LABEL}.\n` +
                'Jawabanmu dinilai di sini lalu disubmit ke Duolingo agar XP naik. ' +
                `Batal kapan saja: ${prefix}duolingo batal\n` +
                (nonActive
@@ -591,6 +632,224 @@ export const createDuolingoPlugin = (deps = {}) => {
             reportError('Plugin tools/duolingo learn', error)
             return m.reply('❌ Gagal memulai lesson Duolingo. Coba lagi nanti.\nLimit tidak terpotong.')
          }
+      }
+
+      // ---------- AUTO LEARN ----------
+      // AI menyelesaikan 1-3 sesi untuk kejar streak. Berjalan di latar
+      // belakang agar antrean per-chat bebas dan ketik batal bisa
+      // menghentikan sebelum submit sesi yang sedang berjalan.
+      // Solver: jawaban pasti payload dulu; bila tidak ada, AI gateway
+      // bot (bukan sesi .chatgpt cookie). Gateway mati/gagal/format
+      // jawaban AI tidak valid = berhenti jujur + refund sesi sisa.
+      const autoKey = () => `${m.chat}:${m.sender}`
+      const startAuto = async rawCount => {
+         const countText = String(rawCount ?? '').trim()
+         const total = countText === '' ? 1 : Number(countText)
+         if (!Number.isInteger(total) || total < 1 || total > 3)
+            return m.reply(`❌ Jumlah sesi auto harus 1-3. Contoh: ${prefix}duolingo auto 2`)
+         let cookie
+         try { cookie = storedCookie() } catch (error) {
+            return m.reply(`❌ ${error.message}`)
+         }
+         if (!cookie)
+            return m.reply(`❌ Belum login ke Duolingo. Login dulu di chat pribadi:\n${prefix}duolingo login <cookie>\natau ${prefix}duolingo login <email/username> <password>`)
+         if (autoRuns.has(autoKey()) || user?.duolingoAuto?.active)
+            return m.reply(`🤖 Auto learn sedang berjalan. Batalkan dulu dengan ketik batal atau ${prefix}duolingo batal`)
+         const existing = learnState()
+         if (existing && !existing.finished)
+            return m.reply(`▶️ Masih ada sesi learn manual berjalan. Selesaikan atau batalkan dulu (${prefix}duolingo batal), baru auto.`)
+         const now = Date.now()
+         if (now - (lastUse.get(m.sender) || 0) < COOLDOWN_MS)
+            return m.reply('⏳ Tunggu sebentar sebelum auto learn lagi.')
+         lastUse.set(m.sender, now)
+         const reservation = reserveLimit(total * LIMIT_COST)
+         if (!reservation.ok)
+            return m.reply(`⚠️ Limit tidak cukup (perlu ${total * LIMIT_COST} untuk ${total} sesi auto). Reset pukul 00.00 (${global.localTimezone || 'Asia/Jakarta'}), atau gunakan \`${prefix}claim\`.`)
+         const runState = { cancelled: false }
+         autoRuns.set(autoKey(), runState)
+         user.duolingoAuto = {
+            chatJid: m.chat, active: true, cancelled: false,
+            total, done: 0, startedAt: now, expiresAt: now + LEARN_TTL_MS
+         }
+         requestWrite()
+         await react('🤖')
+
+         // Satu pesan progres yang diedit di tempat (pola capcut/amrender);
+         // edit tidak tersedia/gagal -> pesan akhir baru.
+         let progressKey = null, progressBroken = false, lastProgress = ''
+         const sendProgress = async (text, { final = false } = {}) => {
+            if (text === lastProgress) return
+            lastProgress = text
+            if (progressKey && !progressBroken &&
+               typeof sock?.sendMessage === 'function') {
+               try {
+                  await sock.sendMessage(m.chat, { text, edit: progressKey })
+                  return
+               } catch (error) {
+                  progressBroken = true
+                  reportError('duolingo-auto-progress', error)
+                  if (!final) return
+               }
+            }
+            if (progressKey && !final) return
+            try {
+               const sent = typeof sock?.sendText === 'function'
+                  ? await sock.sendText(m.chat, text, m) : await m.reply(text)
+               progressKey = sent?.key || progressKey
+            } catch (error) { reportError('duolingo-auto-progress', error) }
+         }
+
+         const task = (async () => {
+            let done = 0, xpTotal = 0, xpUnknown = 0
+            const summaries = []
+            let stopReason = null
+            try {
+               const profile = await api.getDuolingoProfile(cookie)
+               if (profile.username) user.duolingoUsername = profile.username
+               const resolved = resolveCourse(profile)
+               if (resolved.error)
+                  throw new DuolingoError('API_ERROR',
+                     'Kursus aktif akunmu tidak terbaca dari profil Duolingo. Buka aplikasi Duolingo sekali, lalu coba lagi.')
+               const { learningLanguage, fromLanguage, courseTitle } = resolved
+               await sendProgress(
+                  `🤖 *Auto learn ${courseTitle}* — ${total} sesi\n` +
+                  `ℹ️ Ini ${DUOLINGO_PRACTICE_LABEL}.\n` +
+                  `AI menjawab soal lalu sesi disubmit ke Duolingo. Batal: ketik batal`)
+               for (let sessionNo = 1; sessionNo <= total; sessionNo++) {
+                  if (runState.cancelled) { stopReason = 'cancelled'; break }
+                  const startedAt = Date.now()
+                  const session = await api.startDuolingoSession(cookie,
+                     { fromLanguage, learningLanguage })
+                  const challenges = session.challenges.map((raw, i) =>
+                     api.normalizeDuolingoChallenge(raw, i, { allowUnknownAnswer: true }))
+                  const supported = challenges.filter(item => item.kind !== 'unsupported')
+                  if (!supported.length)
+                     throw new DuolingoError('API_ERROR',
+                        'Sesi dari Duolingo tidak memuat soal yang bisa dikerjakan AI di chat.')
+                  const answers = []
+                  const lines = []
+                  let correct = 0, wrong = 0, skipped = 0, aiUsed = 0
+                  for (const challenge of challenges) {
+                     if (runState.cancelled) break
+                     if (challenge.kind === 'unsupported') {
+                        answers[challenge.index] = { correct: false, answerText: '', skipped: true }
+                        skipped += 1
+                        lines.push(`⏭️ ${challenge.type}: dilewati (tidak didukung di chat)`)
+                        continue
+                     }
+                     let solved = api.solveDuolingoChallengePayload(challenge)
+                     if (!solved) {
+                        if (api.duolingoChallengeNeedsAudio(challenge))
+                           throw new DuolingoError('AI_UNAVAILABLE',
+                              'Soal dengarkan tanpa transkrip tidak bisa dijawab AI teks (audio tidak dikirim ke AI).')
+                        if (!api.isAiGatewayConfigured())
+                           throw new DuolingoError('AI_UNAVAILABLE',
+                              'AI gateway bot belum dikonfigurasi owner, jadi soal tanpa jawaban payload tidak bisa diselesaikan auto.')
+                        let reply
+                        try {
+                           reply = await api.askAiGateway(
+                              api.buildDuolingoAiPrompt(challenge,
+                                 { learningLanguage, fromLanguage }))
+                        } catch (error) {
+                           reportError('duolingo-auto-ai', error)
+                           throw new DuolingoError('AI_UNAVAILABLE',
+                              'AI gateway bot gagal menjawab soal ini.')
+                        }
+                        const parsed = api.parseDuolingoAiAnswer(challenge, reply)
+                        if (!parsed)
+                           throw new DuolingoError('AI_UNAVAILABLE',
+                              'Jawaban AI tidak valid untuk soal ini (di luar pilihan/format salah), auto dihentikan daripada menebak.')
+                        aiUsed += 1
+                        const graded = api.gradeDuolingoAnswer(challenge, parsed.answerText)
+                        solved = {
+                           source: 'ai', pickedIndex: parsed.pickedIndex,
+                           answerText: parsed.answerText,
+                           // Kebenaran hanya diketahui bila payload memuat
+                           // jawaban; selain itu belum terverifikasi lokal.
+                           correct: challenge.correctText || challenge.correctIndex != null
+                              ? graded.correct : null
+                        }
+                     }
+                     answers[challenge.index] = {
+                        correct: solved.correct !== false,
+                        answerText: solved.answerText, skipped: false
+                     }
+                     if (solved.correct === false) wrong += 1
+                     else correct += 1
+                     lines.push(
+                        `${solved.correct === false ? '❌' : '✅'} ${truncate(challenge.prompt, 60)} → ` +
+                        `${truncate(solved.answerText, 60)}` +
+                        `${solved.source === 'ai'
+                           ? solved.correct == null ? ' (AI, belum terverifikasi)' : ' (AI)'
+                           : ''}`)
+                     await sendProgress(
+                        `🤖 *Auto learn ${courseTitle}* — sesi ${sessionNo}/${total}, ` +
+                        `soal ${correct + wrong + skipped}/${challenges.length}\n` +
+                        `✅ ${correct} • ❌ ${wrong}${skipped ? ` • ⏭️ ${skipped}` : ''}` +
+                        `${aiUsed ? ` • AI dipakai ${aiUsed}x` : ''}\n` +
+                        `ℹ️ ${DUOLINGO_PRACTICE_LABEL}.\nBatal: ketik batal`)
+                  }
+                  if (runState.cancelled) { stopReason = 'cancelled'; break }
+                  const result = await api.submitDuolingoSession(cookie, session, {
+                     answers, startedAt, endedAt: Date.now()
+                  })
+                  done += 1
+                  if (user.duolingoAuto) { user.duolingoAuto.done = done; requestWrite() }
+                  if (result.xpGained != null) xpTotal += result.xpGained
+                  else xpUnknown += 1
+                  summaries.push([
+                     `*Sesi ${sessionNo}* — ✅ ${correct} ❌ ${wrong}` +
+                        `${skipped ? ` ⏭️ ${skipped}` : ''}` +
+                        `${result.xpGained != null ? ` • ⭐ +${result.xpGained} XP` : ' • ⭐ XP tidak dilaporkan server'}`,
+                     ...lines.slice(0, 12),
+                     ...(lines.length > 12 ? [`…dan ${lines.length - 12} soal lain`] : [])
+                  ].join('\n'))
+                  await sendProgress(
+                     `🤖 *Auto learn ${courseTitle}* — sesi ${done}/${total} selesai\n` +
+                     `⭐ XP dari server sejauh ini: +${xpTotal}` +
+                     `${xpUnknown ? ` (+${xpUnknown} sesi tanpa laporan XP)` : ''}\n` +
+                     'Batal: ketik batal')
+               }
+            } catch (error) {
+               stopReason = error
+            } finally {
+               const remaining = total - done
+               if (remaining > 0) reservation.refund(remaining * LIMIT_COST)
+               autoRuns.delete(autoKey())
+               if (user?.duolingoAuto) { delete user.duolingoAuto; requestWrite() }
+            }
+            const header = stopReason === 'cancelled'
+               ? '🛑 *Auto learn dibatalkan*'
+               : stopReason ? '⚠️ *Auto learn berhenti*' : '🎉 *Auto learn selesai!*'
+            const reason = stopReason === 'cancelled'
+               ? 'Sesi yang sedang berjalan tidak disubmit. Limit sesi yang belum selesai dikembalikan.'
+               : stopReason instanceof DuolingoError
+                  ? `${stopReason.message}\nLimit sesi yang belum selesai dikembalikan. ` +
+                    `Kerjakan manual saja: ${prefix}duolingo learn`
+                  : stopReason
+                     ? `Auto learn gagal di tengah jalan. Limit sesi yang belum selesai dikembalikan. ` +
+                       `Kerjakan manual saja: ${prefix}duolingo learn`
+                     : null
+            if (stopReason && !(stopReason instanceof DuolingoError) &&
+               stopReason !== 'cancelled')
+               reportError('Plugin tools/duolingo auto', stopReason)
+            await react(stopReason ? '❌' : '✅')
+            await sendProgress([
+               header,
+               `🦉 Sesi selesai disubmit: ${done}/${total}`,
+               `⭐ Total XP dari server: +${xpTotal}` +
+                  `${xpUnknown ? ` (${xpUnknown} sesi XP tidak dilaporkan server, cek dashboard)` : ''}`,
+               `ℹ️ Ini ${DUOLINGO_PRACTICE_LABEL}.`,
+               ...(summaries.length ? ['', ...summaries] : []),
+               ...(reason ? ['', reason] : []),
+               '',
+               `Lagi: ${prefix}duolingo auto • Manual: ${prefix}duolingo learn • Progress: ${prefix}duolingo progress`
+            ].join('\n'), { final: true })
+         })()
+         // Latar belakang: handler selesai sekarang agar batal bisa masuk;
+         // kegagalan tak terduga di task tidak boleh jadi unhandled.
+         task.catch(error => reportError('Plugin tools/duolingo auto task', error))
+         return undefined
       }
 
       // ---------- HELP / MENU ----------
@@ -668,7 +927,10 @@ export const createDuolingoPlugin = (deps = {}) => {
          if (!removed && !hadLegacy)
             return m.reply('❌ Belum ada sesi Duolingo yang tersimpan.')
          user.duolingoUsername = null
+         const autoRun = autoRuns.get(autoKey())
+         if (autoRun) autoRun.cancelled = true
          delete user.duolingoLearn
+         delete user.duolingoAuto
          delete user.duolingoCourse
          requestWrite()
          await react('✅')
@@ -691,10 +953,18 @@ export const createDuolingoPlugin = (deps = {}) => {
       // ---------- LEARN / JAWAB / BATAL / SUBMIT ----------
       if (sub === 'learn' || sub === 'belajar')
          return startLearn(rest.split(/\s+/)[0] || '')
+      if (sub === 'auto') return startAuto(rest)
       if (sub === 'jawab') return answerLearn(rest)
       if (sub === 'batal' || sub === 'stop' || sub === 'cancel') {
+         const autoRun = autoRuns.get(autoKey())
+         if (autoRun) {
+            autoRun.cancelled = true
+            if (user?.duolingoAuto) user.duolingoAuto.cancelled = true
+            requestWrite()
+            return m.reply('🛑 Membatalkan auto learn… sesi yang sedang berjalan tidak akan disubmit.')
+         }
          const state = learnState()
-         if (!state) return m.reply('Tidak ada sesi learn aktif.')
+         if (!state) return m.reply('Tidak ada sesi learn/auto aktif.')
          // Belum menjawab apa pun / submit sudah gagal: limit kembali.
          if (!state.answered || state.finished) refundLearn(state)
          clearLearn()
@@ -815,6 +1085,12 @@ export const createDuolingoPlugin = (deps = {}) => {
    // non-command m.prefix adalah huruf pertama body itu sendiri.
    const passive = {
       async run(m, ctx) {
+         const body0 = String(ctx.body ?? m.body ?? m.text ?? '').trim()
+         const prefixes0 = Array.isArray(ctx.setting?.prefixes) && ctx.setting.prefixes.length
+            ? ctx.setting.prefixes : ['.']
+         if (ctx.user?.duolingoAuto?.active && ctx.user.duolingoAuto.chatJid === m.chat &&
+            /^(batal|stop|cancel)$/i.test(body0) && !m.isHasPrefix)
+            return run(m, { ...ctx, isPrefix: prefixes0[0], text: 'batal' })
          const state = ctx.user?.duolingoLearn
          if (!state || state.chatJid !== m.chat || state.finished ||
             !state.expiresAt || state.expiresAt < Date.now()) return
