@@ -347,7 +347,24 @@ Dashboard Duolingo, kategori `tools`, memakai cookie sesi pengguna sendiri:
   captcha/blokir IP, bot mengarahkan login cookie). Sesi diverifikasi
   sebelum disimpan terenkripsi (AES-256-GCM) per pengguna, hanya
   dikirim ke `www.duolingo.com`. `.duolingo status`, `.duolingo logout`.
-- Ambil data 1 limit (refund bila gagal); menu/login/status gratis.
+- `.duolingo learn` — kerjakan lesson seperti `.busuu learn`: soal
+  satu-satu interaktif (pilihan ganda tombol/list + fallback ketik
+  nomor/teks, translate/listenTap/name/completeReverseTranslation
+  ketik dengan bank kata, audio soal sebagai voice note, gambar soal
+  sebagai header tombol), jawaban dinilai di chat, soal salah diulang
+  sekali di akhir, tipe tak didukung (mis. speak) dilewati jujur.
+  Selesai → sesi disubmit ke Duolingo (`POST`/`PUT
+  /2017-06-30/sessions`, bentuk endpoint dari wrapper komunitas)
+  dan XP yang dilaporkan server ditampilkan; submit gagal = pesan
+  jujur XP belum naik + limit dikembalikan + tombol submit lagi.
+  Batal kapan saja (`.duolingo batal` atau ketik `batal`).
+- `.duolingo kursus` — daftar kursus akun; ketuk/ketik nomor untuk
+  memilih kursus learn berikutnya (tersimpan per pengguna, kursus
+  aktif akun tidak diubah; bila Duolingo menolak sesi bahasa non-aktif,
+  ganti kursus aktif di aplikasi dulu). Default learn = kursus aktif
+  akun; `.duolingo kursus default` kembali ke default.
+- Ambil data/learn 1 limit (refund bila gagal mulai/submit gagal);
+  menu/login/status/pilih kursus gratis.
   Owner: isi `sessionSecret` di `config.js` (string acak minimal 32
   karakter) agar login bisa disimpan; tanpa itu login ditolak.
 

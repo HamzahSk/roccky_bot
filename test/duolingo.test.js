@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import {
    parseDuolingoCookie, duolingoUserId, normalizeDuolingoProfile,
    verifyDuolingoCookie, loginDuolingoWithPassword, getDuolingoProfile,
-   getDuolingoLeaderboard, getDuolingoStories, DuolingoError
+   getDuolingoLeaderboard, getDuolingoStories, DuolingoError,
+   startDuolingoSession, submitDuolingoSession,
+   normalizeDuolingoChallenge, gradeDuolingoAnswer, isDuolingoMediaUrl
 } from '../lib/scrapers/duolingo-v2.js'
 import {
    setDuolingoSession, getDuolingoSession, clearDuolingoSession,
@@ -123,7 +125,7 @@ test('fixture bentuk live: dashboard/progress/courses render, achievements koson
    assert.match(dashboard, /\*Courses\*: 8 aktif/)
    assert.doesNotMatch(dashboard, /123456|DUOLINGO_EN_TL/)
    const courses = formatDuolingoCourses(profile)
-   assert.match(courses, /1\. Inggris \(dari TL\) — XP 8000, crowns 20/)
+   assert.match(courses, /1\. Inggris \(dari Tagalog\) — XP 8000, crowns 20/)
    assert.match(courses, /8\. Kursus 7/)
    assert.match(formatDuolingoAchievements(profile.achievements), /daftar achievements kosong/)
    // Streak utama kosong -> currentStreak.length.
@@ -228,6 +230,9 @@ const harness = (overrides = {}) => {
    const plugin = createDuolingoPlugin(api)
    const sock = {
       sendText: async (chat, text) => { sent.push({ kind: 'text', text: String(text) }) },
+      sendMedia: async (chat, buffer, caption, quoted, options) => {
+         sent.push({ kind: 'media', caption: String(caption ?? ''), options })
+      },
       ...(overrides.noButtons ? {} : {
          sendButton: async (chat, options) => { sent.push({ kind: 'button', options }) }
       })
@@ -267,7 +272,8 @@ test('plugin: login pribadi menyimpan terenkripsi, dashboard tombol + limit', as
    assert.equal(user.limit, 4)
    assert.match(allText(sent), /Progress Duolingo/)
    const button = sent.find(item => item.kind === 'button')
-   assert.ok(button.options.buttons.some(item => item.id === '.duolingo courses'))
+   assert.ok(button.options.buttons.some(item => item.id === '.duolingo kursus'))
+   assert.ok(button.options.buttons.some(item => item.id === '.duolingo learn'))
    assert.equal(button.options.fallbackText, button.options.text)
 })
 
@@ -436,4 +442,213 @@ test('scraper login password: failure 200 = kredensial salah, captcha jujur, fal
    const result = await loginDuolingoWithPassword('rocky', 'sandi', { fetchImpl: fallback })
    assert.equal(result.username, 'rocky')
    assert.equal(urls[1], 'https://www.duolingo.com/login')
+})
+
+// ---- Learn: fixture bentuk challenges komunitas ----
+const sessionFixture = () => ({
+   id: 'sesi-123',
+   challenges: [
+      { // select bergambar seperti inspect live 2026-12-27
+         type: 'select', prompt: "Alin dito ang 'the weather'?",
+         choices: [
+            { text: 'the weather', image: 'https://d35aaqx5ub95lt.cloudfront.net/weather.png' },
+            { text: 'the city', image: 'https://d35aaqx5ub95lt.cloudfront.net/city.png' },
+            { text: 'the park', image: 'https://evil.example.com/park.png' }
+         ],
+         correctIndex: 0
+      },
+      {
+         type: 'translate', prompt: 'Ang panahon ay maganda.',
+         correctSolutions: ['The weather is nice.'],
+         choices: [{ text: 'The' }, { text: 'weather' }, { text: 'is' }, { text: 'nice' }]
+      },
+      { type: 'speak', prompt: 'Ulitin: maganda', correctSolutions: ['maganda'] },
+      {
+         type: 'listenTap', prompt: 'Pakinggan at ayusin',
+         tts: 'https://d1vq87e9lcf771.cloudfront.net/audio.mp3',
+         correctTokens: ['the', 'city'],
+         choices: [{ text: 'the' }, { text: 'city' }, { text: 'park' }]
+      },
+      {
+         type: 'completeReverseTranslation',
+         displayTokens: [
+            { text: 'The' }, { text: 'weather', isBlank: true }, { text: 'is nice.' }
+         ],
+         correctSolutions: ['weather']
+      }
+   ]
+})
+
+test('learn scraper: normalisasi challenge + grading longgar', () => {
+   const challenges = sessionFixture().challenges
+      .map((raw, i) => normalizeDuolingoChallenge(raw, i))
+   assert.equal(challenges[0].kind, 'choice')
+   assert.equal(challenges[0].correctText, 'the weather')
+   assert.equal(challenges[0].options[2].image, null) // host asing dibuang
+   assert.equal(challenges[1].kind, 'typing')
+   assert.deepEqual(challenges[1].bank, ['The', 'weather', 'is', 'nice'])
+   assert.equal(challenges[2].kind, 'unsupported') // speak dilewati
+   assert.equal(challenges[3].kind, 'typing')
+   assert.equal(challenges[3].correctText, 'the city')
+   assert.ok(challenges[3].audioUrl.includes('cloudfront.net'))
+   assert.equal(challenges[4].prompt, 'The _____ is nice.')
+   assert.equal(gradeDuolingoAnswer(challenges[0], '1').correct, true)
+   assert.equal(gradeDuolingoAnswer(challenges[0], 'the city').correct, false)
+   assert.equal(gradeDuolingoAnswer(challenges[0], 'ngawur').recognized, false)
+   assert.equal(gradeDuolingoAnswer(challenges[1], 'the weather is nice').correct, true)
+   assert.equal(gradeDuolingoAnswer(challenges[1], 'The city is nice').correct, false)
+   assert.equal(isDuolingoMediaUrl('https://www.duolingo.com/x.mp3'), true)
+   assert.equal(isDuolingoMediaUrl('http://d1.cloudfront.net/x.mp3'), false)
+   assert.equal(isDuolingoMediaUrl('https://cloudfront.net.evil.com/x.mp3'), false)
+})
+
+test('learn scraper: POST sessions + PUT submit bentuk komunitas', async () => {
+   const capture = []
+   const fetchImpl = async (url, init) => {
+      capture.push({ url: String(url), init })
+      if (init.method === 'POST')
+         return new Response(JSON.stringify(sessionFixture()),
+            { status: 200, headers: { 'content-type': 'application/json' } })
+      return new Response(JSON.stringify({ xpGained: 10, heartsLeft: 4 }),
+         { status: 200, headers: { 'content-type': 'application/json' } })
+   }
+   const session = await startDuolingoSession(COOKIE,
+      { fromLanguage: 'tl', learningLanguage: 'en' }, { fetchImpl })
+   assert.equal(capture[0].url, 'https://www.duolingo.com/2017-06-30/sessions')
+   const postBody = JSON.parse(capture[0].init.body)
+   assert.equal(postBody.type, 'GLOBAL_PRACTICE')
+   assert.equal(postBody.fromLanguage, 'tl')
+   assert.equal(postBody.learningLanguage, 'en')
+   assert.ok(postBody.challengeTypes.includes('select'))
+   assert.ok(!postBody.challengeTypes.includes('speak'))
+
+   const result = await submitDuolingoSession(COOKIE, session, {
+      answers: [{ correct: true, answerText: 'the weather' }, { correct: false, answerText: 'salah' }],
+      startedAt: 1700000000000, endedAt: 1700000060000
+   }, { fetchImpl })
+   assert.equal(result.xpGained, 10)
+   assert.equal(result.heartsLeft, 4)
+   assert.equal(capture[1].url, 'https://www.duolingo.com/2017-06-30/sessions/sesi-123')
+   assert.equal(capture[1].init.method, 'PUT')
+   const putBody = JSON.parse(capture[1].init.body)
+   assert.equal(putBody.startTime, 1700000000)
+   assert.equal(putBody.endTime, 1700000060)
+   assert.equal(putBody.failed, false)
+   assert.equal(putBody.challenges[0].correct, true)
+   assert.equal(putBody.challenges[1].userAnswer, 'salah')
+
+   const rejected = async () => new Response('{}', { status: 400 })
+   await assert.rejects(
+      submitDuolingoSession(COOKIE, session, { answers: [] }, { fetchImpl: rejected }),
+      error => error instanceof DuolingoError && error.status === 400)
+})
+
+const learnHarness = (overrides = {}) => {
+   const capture = { start: [], submit: [] }
+   const harnessResult = harness({
+      ...overrides,
+      api: {
+         getDuolingoProfile: async () => normalizeDuolingoProfile(liveFixture),
+         startDuolingoSession: async (cookie, course) => {
+            capture.start.push(course)
+            if (overrides.startError) throw overrides.startError
+            return sessionFixture()
+         },
+         submitDuolingoSession: async (cookie, session, options) => {
+            capture.submit.push(options)
+            if (overrides.submitError) throw overrides.submitError
+            return { xpGained: 10, heartsLeft: 5, streak: null }
+         },
+         fetchMedia: async () => Buffer.concat([
+            Buffer.from('ID3'), Buffer.alloc(32)])
+      }
+   })
+   return { ...harnessResult, capture }
+}
+
+test('plugin learn: mulai default kursus aktif, jawab, ulangan, submit XP', async () => {
+   const { sent, run, user, capture, plugin } = learnHarness()
+   await run(`login ${COOKIE}`)
+   sent.length = 0
+   await run('learn')
+   // Default = kursus aktif profil live (en dari tl).
+   assert.deepEqual(capture.start, [{ fromLanguage: 'tl', learningLanguage: 'en' }])
+   assert.match(allText(sent), /the weather/)
+   assert.equal(user.limit, 4)
+
+   await run('jawab 2') // salah -> diulang di akhir
+   assert.match(allText(sent), /Kurang tepat/)
+   await run('jawab the weather is nice') // translate benar; speak dilewati
+   assert.match(allText(sent), /dilewati \(tidak didukung/)
+   // Jawaban ketik tanpa prefix lewat passive handler (listenTap).
+   await plugin.passiveHandler.run(
+      { chat: '6281@s.whatsapp.net', sender: '6281@s.whatsapp.net', body: 'the city', text: 'the city', reply: async () => {}, react: async () => {} },
+      { sock: { sendText: async () => {}, sendButton: async (chat, options) => sent.push({ kind: 'button', options }), sendMedia: async () => {} },
+        db: { requestWrite: () => {} }, user, isPrefix: '.', text: '', body: 'the city',
+        setting: { prefixes: ['.'] }, isOwner: false, isPartner: false })
+   await run('jawab weather') // completeReverseTranslation benar
+   await run('jawab 1') // ulangan select benar -> selesai + submit
+   assert.match(allText(sent), /Lesson selesai/)
+   assert.match(allText(sent), /XP naik \+10/)
+   assert.equal(capture.submit.length, 1)
+   assert.equal(capture.submit[0].answers[0].correct, false)
+   assert.equal(user.duolingoLearn, undefined)
+   assert.equal(user.limit, 4) // submit sukses: limit tetap terpakai
+})
+
+test('plugin learn: ganti kursus tersimpan, default kembali aktif', async () => {
+   const { sent, run, user, capture } = learnHarness()
+   await run(`login ${COOKIE}`)
+   await run('kursus')
+   assert.match(allText(sent), /aktif di akun/)
+   await run('kursus 2') // kursus fixture ke-2: es dari id
+   assert.match(allText(sent), /Kursus learn dipilih/)
+   assert.match(allText(sent), /tidak diubah/)
+   assert.equal(user.duolingoCourse.learningLanguage, 'es')
+   await run('learn')
+   assert.deepEqual(capture.start.at(-1), { fromLanguage: 'id', learningLanguage: 'es' })
+   await run('batal')
+   await run('kursus default')
+   assert.equal(user.duolingoCourse, undefined)
+   await run('learn')
+   assert.deepEqual(capture.start.at(-1), { fromLanguage: 'tl', learningLanguage: 'en' })
+})
+
+test('plugin learn: batal refund sebelum jawab, gagal mulai refund', async () => {
+   const { sent, run, user } = learnHarness()
+   await run(`login ${COOKIE}`)
+   await run('learn')
+   assert.equal(user.limit, 4)
+   await run('batal')
+   assert.match(allText(sent), /Limit dikembalikan/)
+   assert.equal(user.limit, 5)
+   assert.equal(user.duolingoLearn, undefined)
+
+   const failing = learnHarness({
+      startError: new DuolingoError('API_ERROR', 'Duolingo menolak permintaan (HTTP 400).', { status: 400 })
+   })
+   await failing.run(`login ${COOKIE}`)
+   await failing.run('learn')
+   assert.match(allText(failing.sent), /Limit tidak terpotong/)
+   assert.equal(failing.user.limit, 5)
+})
+
+test('plugin learn: submit gagal jujur + refund + bisa submit lagi', async () => {
+   const { sent, run, user, capture } = learnHarness({
+      submitError: new DuolingoError('API_ERROR', 'Duolingo menolak permintaan (HTTP 400).', { status: 400 })
+   })
+   await run(`login ${COOKIE}`)
+   await run('learn')
+   await run('jawab 1')
+   await run('jawab the weather is nice')
+   await run('jawab the city')
+   await run('jawab weather')
+   assert.match(allText(sent), /XP belum naik/)
+   assert.match(allText(sent), /Limit dikembalikan/)
+   assert.equal(user.limit, 5)
+   assert.ok(user.duolingoLearn?.finished)
+   await run('submit') // masih gagal, tetap jujur
+   assert.equal(capture.submit.length, 2)
+   await run('batal')
+   assert.equal(user.duolingoLearn, undefined)
 })

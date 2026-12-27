@@ -1,19 +1,33 @@
 // plugins/tools/duolingo.js — .duolingo: dashboard/progress/courses/
-// achievements Duolingo memakai sesi pengguna sendiri (terenkripsi per
-// pengguna, lib/duolingo-session.js; pola busuu). Login hanya di chat
-// pribadi, dua cara: cookie browser atau email/username + password
-// (password tidak disimpan/di-echo; sesi hasil login yang disimpan).
-// Sesi plaintext lama (user.duolingoAuth dari versi sebelumnya) dimigrasi
-// ke record terenkripsi saat pertama dipakai lalu dihapus.
+// achievements + learn interaktif Duolingo memakai sesi pengguna sendiri
+// (terenkripsi per pengguna, lib/duolingo-session.js; pola busuu). Login
+// hanya di chat pribadi, dua cara: cookie browser atau email/username +
+// password (password tidak disimpan/di-echo; sesi hasil login yang
+// disimpan). Sesi plaintext lama (user.duolingoAuth dari versi
+// sebelumnya) dimigrasi ke record terenkripsi saat pertama dipakai lalu
+// dihapus.
 //
-// Limit manual (limit: false): ambil data 1 limit, refund bila gagal
-// atau data tidak tersedia; menu/help/login/status/logout gratis.
-// Partner/owner bebas limit.
+// `.duolingo learn` mengambil sesi lesson kursus terpilih (default
+// kursus aktif akun; `.duolingo kursus <nomor>` memilih kursus learn
+// berikutnya tanpa mengubah kursus aktif akun), mengirim soal satu-satu
+// sebagai tombol/teks WhatsApp, menilai jawaban pengguna, lalu
+// mensubmit sesi itu ke Duolingo agar XP naik. Bukan auto-answer: yang
+// dinilai/disubmit selalu jawaban pengguna; soal salah diulang sekali
+// di akhir seperti lesson asli, tipe tak didukung dilewati jujur.
+// State learn di record pengguna (user.duolingoLearn, kedaluwarsa 30
+// menit) sehingga tahan restart bot seperti busuu.
+//
+// Limit manual (limit: false): ambil data/learn 1 limit, refund bila
+// gagal mulai, data tidak tersedia, atau submit gagal total;
+// menu/help/login/status/logout/kursus-pilih gratis. Partner/owner bebas.
 import {
    verifyDuolingoCookie, loginDuolingoWithPassword, getDuolingoProfile,
    getDuolingoLeaderboard, getDuolingoStories, getDuolingoAchievements,
+   startDuolingoSession, submitDuolingoSession,
+   normalizeDuolingoChallenge, gradeDuolingoAnswer, isDuolingoMediaUrl,
    DuolingoError
 } from '../../lib/scrapers/duolingo-v2.js'
+import { fetchBuffer } from '../../lib/http.js'
 import {
    setDuolingoSession, getDuolingoSession, clearDuolingoSession,
    duolingoSessionStatus, assertDuolingoSessionSecret, validateDuolingoCookie,
@@ -24,12 +38,15 @@ import { reportError } from '../../lib/runtime.js'
 const LIMIT_COST = 1
 const COOLDOWN_MS = 5000
 const MAX_COOKIE_CHARS = 16384
+const LEARN_TTL_MS = 30 * 60 * 1000
+const MEDIA_LIMIT = 8 * 1024 * 1024
 
 const LANGUAGE_NAMES = {
    en: 'Inggris', es: 'Spanyol', fr: 'Prancis', de: 'Jerman', it: 'Italia',
    pt: 'Portugis', ru: 'Rusia', ja: 'Jepang', zh: 'Mandarin', ar: 'Arab',
    ko: 'Korea', tr: 'Turki', pl: 'Polandia', id: 'Indonesia', nl: 'Belanda',
-   sv: 'Swedia', uk: 'Ukraina', hi: 'Hindi', vi: 'Vietnam', th: 'Thailand'
+   sv: 'Swedia', uk: 'Ukraina', hi: 'Hindi', vi: 'Vietnam', th: 'Thailand',
+   tl: 'Tagalog', fil: 'Filipino'
 }
 const languageName = code => LANGUAGE_NAMES[code] || (code ? String(code).toUpperCase() : '—')
 const show = value => value == null || value === '' ? '—' : String(value)
@@ -57,16 +74,24 @@ export const formatDuolingoProfile = (profile, prefix, title = '🦉 *Dashboard 
    `${prefix}duolingo progress • ${prefix}duolingo courses • ${prefix}duolingo achievements`
 ].join('\n')
 
-export const formatDuolingoCourses = profile => {
+export const formatDuolingoCourses = (profile, selected = null) => {
    const courses = Array.isArray(profile?.courses) ? profile.courses : []
    if (!courses.length)
       return '📚 *Courses Duolingo*\n\nDaftar course tidak dikembalikan API profil untuk akun ini. Dashboard/progress tetap bisa dilihat.'
+   const isActive = course =>
+      course.learningLanguage === profile.learningLanguage &&
+      course.fromLanguage === profile.fromLanguage
+   const isSelected = course => selected &&
+      course.learningLanguage === selected.learningLanguage &&
+      course.fromLanguage === selected.fromLanguage
    return [
       '📚 *Courses Duolingo*', '',
       ...courses.slice(0, 15).map((course, i) =>
          `${i + 1}. ${truncate(course.title || languageName(course.learningLanguage), 60)}` +
          `${course.fromLanguage ? ` (dari ${languageName(course.fromLanguage)})` : ''}` +
-         ` — XP ${show(course.xp)}, crowns ${show(course.crowns)}`)
+         ` — XP ${show(course.xp)}, crowns ${show(course.crowns)}` +
+         `${isActive(course) ? ' ⭐ aktif di akun' : ''}` +
+         `${isSelected(course) ? ' 🎯 dipilih untuk learn' : ''}`)
    ].join('\n')
 }
 
@@ -87,8 +112,9 @@ const helpText = prefix => [
    '🦉 *Duolingo — Belajar Bahasa*',
    '',
    `${prefix}duolingo — dashboard akun`,
+   `${prefix}duolingo learn — kerjakan lesson (jawabanmu disubmit ke Duolingo, XP naik)`,
+   `${prefix}duolingo kursus — daftar kursus + pilih kursus learn (default kursus aktif akun)`,
    `${prefix}duolingo progress — progress & streak belajar`,
-   `${prefix}duolingo courses — daftar course kamu`,
    `${prefix}duolingo achievements — prestasi kamu`,
    `${prefix}duolingo leaderboard — liga (tidak tersedia via API profil; lihat web setelah gabung minggu berjalan)`,
    `${prefix}duolingo stories — cerita (tidak tersedia via API profil/web)`,
@@ -102,15 +128,31 @@ const helpText = prefix => [
    '⚠️ Cookie/password Duolingo adalah kunci akunmu: kirim hanya di chat pribadi, jangan bagikan ke siapa pun, hapus pesan login setelah berhasil. Sesi disimpan terenkripsi per pengguna; password tidak pernah disimpan.',
    'Cara ambil cookie: buka duolingo.com di browser (sudah login), DevTools → Application → Cookies → duolingo.com, salin semua cookie sebagai nama=nilai; nama2=nilai2 (harus ada jwt_token).',
    '',
-   'Ambil data: limit 1 (refund bila gagal). Menu/login/status gratis.'
+   'Ambil data/learn: limit 1 (refund bila gagal mulai/submit gagal). Menu/login/status gratis.',
+   'Saat learn: ketuk tombol atau ketik jawaban/nomornya di chat ini; batal kapan saja dengan kata batal.'
 ].join('\n')
 
 export const createDuolingoPlugin = (deps = {}) => {
    const api = {
       verifyDuolingoCookie, loginDuolingoWithPassword, getDuolingoProfile,
       getDuolingoLeaderboard, getDuolingoStories, getDuolingoAchievements,
+      startDuolingoSession, submitDuolingoSession,
+      normalizeDuolingoChallenge, gradeDuolingoAnswer,
       setDuolingoSession, getDuolingoSession, clearDuolingoSession,
       duolingoSessionStatus, assertDuolingoSessionSecret, validateDuolingoCookie,
+      // Media soal hanya host Duolingo/CDN terverifikasi, bounded.
+      fetchMedia: async url => {
+         if (!isDuolingoMediaUrl(url)) throw new Error('Host media Duolingo tidak diizinkan')
+         const { buffer } = await fetchBuffer(url, {
+            maxBytes: MEDIA_LIMIT, timeoutMs: 30000,
+            validateRedirect: next => {
+               if (!isDuolingoMediaUrl(next.href))
+                  throw new Error(`Redirect media ke host tak terduga (${next.hostname})`)
+               return next
+            }
+         })
+         return buffer
+      },
       ...deps
    }
    const lastUse = new Map()
@@ -130,22 +172,49 @@ export const createDuolingoPlugin = (deps = {}) => {
       const requestWrite = () => { if (typeof db?.requestWrite === 'function') db.requestWrite() }
       const react = async emoji => { try { await m.react?.(emoji) } catch { /* reaksi opsional */ } }
 
-      const sendButtons = async (bodyText, buttons) => {
+      // header opsional {buffer, mimetype}: gambar soal menyatu dengan
+      // tombol (pola busuu); gagal header -> media caption + tombol
+      // terpisah, soal teks tidak hilang.
+      const sendButtons = async (bodyText, buttons, header = null) => {
          if (typeof sock?.sendButton === 'function' && buttons?.length) {
             try {
                return await sock.sendButton(m.chat, {
                   text: bodyText, header: '🦉 Duolingo',
-                  footer: 'Dashboard • Progress • Courses • Achievements',
-                  buttons, fallbackText: bodyText, quoted: m
+                  footer: 'Learn • Dashboard • Progress • Kursus',
+                  buttons, fallbackText: bodyText, quoted: m,
+                  ...(header ? {
+                     image: header.buffer, mimetype: header.mimetype,
+                     fallback: false
+                  } : {})
                })
-            } catch { /* jatuh ke teks biasa */ }
+            } catch (error) {
+               if (!header) { /* jatuh ke teks biasa */ }
+               else {
+                  reportError('duolingo-media-header', error)
+                  try {
+                     await sock.sendMedia(m.chat, header.buffer, bodyText, m, {
+                        type: 'image', mimetype: header.mimetype,
+                        fileName: 'duolingo-soal.jpg'
+                     })
+                     return sendButtons('👆 Soal di atas — ketuk tombol atau ketik jawabanmu di chat ini.', buttons)
+                  } catch (mediaError) { reportError('duolingo-media-fallback', mediaError) }
+               }
+            }
+         } else if (header && typeof sock?.sendMedia === 'function') {
+            try {
+               return await sock.sendMedia(m.chat, header.buffer, bodyText, m, {
+                  type: 'image', mimetype: header.mimetype,
+                  fileName: 'duolingo-soal.jpg'
+               })
+            } catch (error) { reportError('duolingo-media-fallback', error) }
          }
          return typeof sock?.sendText === 'function'
             ? sock.sendText(m.chat, bodyText, m) : m.reply(bodyText)
       }
       const menuButtons = () => [
+         { type: 'reply', displayText: '▶️ Learn', id: `${prefix}duolingo learn` },
          { type: 'reply', displayText: '📊 Progress', id: `${prefix}duolingo progress` },
-         { type: 'reply', displayText: '📚 Courses', id: `${prefix}duolingo courses` },
+         { type: 'reply', displayText: '📚 Kursus', id: `${prefix}duolingo kursus` },
          { type: 'reply', displayText: '🏅 Achievements', id: `${prefix}duolingo achievements` },
          { type: 'reply', displayText: '❓ Cara pakai', id: `${prefix}duolingo help` }
       ]
@@ -189,7 +258,7 @@ export const createDuolingoPlugin = (deps = {}) => {
 
       // Ambil data berbayar limit: cooldown, reservasi, refund bila
       // gagal/tidak tersedia, pesan error jujur tanpa cookie.
-      const withData = async (feature, work) => {
+      const withData = async (feature, work, { free = false } = {}) => {
          let cookie
          try { cookie = storedCookie() } catch (error) {
             return m.reply(`❌ ${error.message}`)
@@ -197,10 +266,10 @@ export const createDuolingoPlugin = (deps = {}) => {
          if (!cookie)
             return m.reply(`❌ Belum login ke Duolingo. Login dulu di chat pribadi:\n${prefix}duolingo login <cookie>\natau ${prefix}duolingo login <email/username> <password>\nKetik ${prefix}duolingo help untuk caranya.`)
          const now = Date.now()
-         if (now - (lastUse.get(m.sender) || 0) < COOLDOWN_MS)
+         if (!free && now - (lastUse.get(m.sender) || 0) < COOLDOWN_MS)
             return m.reply('⏳ Tunggu sebentar sebelum mengambil data Duolingo lagi.')
-         lastUse.set(m.sender, now)
-         const reservation = reserveLimit()
+         if (!free) lastUse.set(m.sender, now)
+         const reservation = free ? { ok: true, refund: () => {} } : reserveLimit()
          if (!reservation.ok)
             return m.reply(`⚠️ Limit tidak cukup (perlu ${LIMIT_COST}) untuk ${feature}. Reset pukul 00.00 (${global.localTimezone || 'Asia/Jakarta'}), atau gunakan \`${prefix}claim\`.`)
          await react('🕒')
@@ -220,6 +289,307 @@ export const createDuolingoPlugin = (deps = {}) => {
                return m.reply(`❌ ${error.message}\nLimit tidak terpotong.`)
             reportError('Plugin tools/duolingo', error)
             return m.reply(`❌ Gagal mengambil ${feature} Duolingo. Coba lagi nanti.\nLimit tidak terpotong.`)
+         }
+      }
+
+      // ---------- LEARN ----------
+      const learnState = () => {
+         const state = user?.duolingoLearn
+         if (!state || state.chatJid !== m.chat) return null
+         if (!state.expiresAt || state.expiresAt < Date.now()) {
+            delete user.duolingoLearn; requestWrite()
+            return null
+         }
+         return state
+      }
+      const saveLearn = state => { user.duolingoLearn = state; requestWrite() }
+      const clearLearn = () => {
+         if (user?.duolingoLearn) { delete user.duolingoLearn; requestWrite() }
+      }
+      const refundLearn = state => {
+         if (!state?.limitReserved || state.limitRefunded) return
+         state.limitRefunded = true
+         if (user && user.limitResetDate === state.limitResetDate) {
+            user.limit += LIMIT_COST
+            requestWrite()
+         }
+      }
+      const challengesOf = state => state.session.challenges
+         .map((raw, i) => api.normalizeDuolingoChallenge(raw, i))
+
+      const imageMimetype = buffer => {
+         if (!Buffer.isBuffer(buffer) || buffer.length < 12) return null
+         if (buffer[0] === 0xff && buffer[1] === 0xd8) return 'image/jpeg'
+         if (buffer.toString('ascii', 1, 4) === 'PNG') return 'image/png'
+         if (buffer.toString('ascii', 0, 4) === 'RIFF' &&
+            buffer.toString('ascii', 8, 12) === 'WEBP') return 'image/webp'
+         if (buffer.toString('ascii', 0, 3) === 'GIF') return 'image/gif'
+         return null
+      }
+      const isAudioBuffer = buffer => Buffer.isBuffer(buffer) && buffer.length > 12 && (
+         buffer.toString('ascii', 0, 3) === 'ID3' ||
+         (buffer[0] === 0xff && (buffer[1] & 0xe0) === 0xe0) ||
+         buffer.toString('ascii', 0, 4) === 'OggS' ||
+         buffer.toString('ascii', 0, 4) === 'RIFF' ||
+         buffer.toString('ascii', 4, 8) === 'ftyp')
+
+      // Audio soal -> voice note terpisah; gambar soal -> header tombol.
+      // Kegagalan media tidak menggagalkan soal teksnya.
+      const prepareMedia = async challenge => {
+         let header = null
+         let note = ''
+         if (challenge.audioUrl) {
+            try {
+               const buffer = await api.fetchMedia(challenge.audioUrl)
+               if (!isAudioBuffer(buffer)) throw new Error('Buffer audio Duolingo tidak dikenali')
+               await sock.sendMedia(m.chat, buffer, '', m, { ptt: true })
+            } catch (error) {
+               reportError('duolingo-audio', error)
+               note += '\n⚠️ Audio soal tidak bisa dimuat; soal tetap bisa dikerjakan dari teksnya.'
+            }
+         }
+         if (challenge.imageUrl) {
+            try {
+               const buffer = await api.fetchMedia(challenge.imageUrl)
+               const mimetype = imageMimetype(buffer)
+               if (!mimetype) throw new Error('Buffer gambar Duolingo tidak dikenali')
+               header = { buffer, mimetype }
+            } catch (error) {
+               reportError('duolingo-image', error)
+               note += '\n⚠️ Gambar soal tidak bisa dimuat; soal tetap bisa dikerjakan dari teksnya.'
+            }
+         }
+         return { header, note }
+      }
+
+      const finishLearn = async state => {
+         state.finished = true
+         saveLearn(state)
+         let cookie
+         try { cookie = storedCookie() } catch { cookie = null }
+         const graded = state.graded
+         const score = graded ? Math.round((state.correct / graded) * 100) : 100
+         const summary = [
+            '🎉 *Lesson selesai!*',
+            `🦉 ${state.courseTitle || languageName(state.learningLanguage)}`,
+            `✅ Benar ${state.correct}/${graded} (${score}%)` +
+               `${state.wrong ? ` • salah ${state.wrong}` : ''}` +
+               `${state.skipped ? ` • dilewati ${state.skipped}` : ''}`
+         ]
+         if (!cookie) {
+            refundLearn(state)
+            clearLearn()
+            return m.reply([...summary,
+               '⚠️ Sesi Duolingo tidak tersedia, jadi hasil lesson tidak bisa disubmit dan XP tidak naik. Limit dikembalikan.'].join('\n'))
+         }
+         try {
+            const result = await api.submitDuolingoSession(cookie, state.session, {
+               answers: state.answers,
+               startedAt: state.startedAt,
+               endedAt: Date.now()
+            })
+            clearLearn()
+            await react('✅')
+            return sendButtons([...summary,
+               result.xpGained != null
+                  ? `⭐ XP naik +${result.xpGained} dari Duolingo.`
+                  : '⭐ Submit diterima Duolingo; jumlah XP tidak dilaporkan server, cek dashboard.',
+               ...(result.heartsLeft != null ? [`❤️ Hearts tersisa menurut server: ${result.heartsLeft}`] : []),
+               '',
+               `Lanjut lesson berikutnya: ${prefix}duolingo learn`
+            ].join('\n'), [
+               { type: 'reply', displayText: '▶️ Learn Lagi', id: `${prefix}duolingo learn` },
+               { type: 'reply', displayText: '📊 Progress', id: `${prefix}duolingo progress` }
+            ])
+         } catch (error) {
+            // Submit gagal total: refund, state disimpan untuk coba lagi.
+            refundLearn(state)
+            saveLearn(state)
+            await react('❌')
+            const reason = error instanceof DuolingoError
+               ? error.message : 'Submit ke Duolingo gagal.'
+            return sendButtons([...summary,
+               `⚠️ ${reason}`,
+               'XP belum naik dari lesson ini. Limit dikembalikan.',
+               `Coba submit lagi: ${prefix}duolingo submit • Batal: ${prefix}duolingo batal`
+            ].join('\n'), [
+               { type: 'reply', displayText: '🔁 Submit Lagi', id: `${prefix}duolingo submit` },
+               { type: 'reply', displayText: '🛑 Batal', id: `${prefix}duolingo batal` }
+            ])
+         }
+      }
+
+      const sendQuestion = async (state, prefixNote = '') => {
+         const challenges = challengesOf(state)
+         const skippedTypes = []
+         while (state.pos < state.queue.length &&
+            challenges[state.queue[state.pos]].kind === 'unsupported') {
+            skippedTypes.push(challenges[state.queue[state.pos]].type)
+            state.skipped += 1
+            state.pos += 1
+         }
+         if (state.pos >= state.queue.length) return finishLearn(state)
+         saveLearn(state)
+         const challenge = challenges[state.queue[state.pos]]
+         const supportedTotal = challenges.filter(item => item.kind !== 'unsupported').length
+         const shown = Math.min(state.answered + 1, supportedTotal + state.retried)
+         const heading = `🦉 *Lesson ${state.courseTitle || languageName(state.learningLanguage)}* ` +
+            `(soal ${shown}/${supportedTotal}${state.retried ? ` +${state.retried} ulangan` : ''})`
+         const skipNote = skippedTypes.length
+            ? `\n⏭️ ${skippedTypes.length} soal tipe ${[...new Set(skippedTypes)].join(', ')} dilewati (tidak didukung di chat).`
+            : ''
+         const { header, note } = await prepareMedia(challenge)
+         const view = `${prefixNote}${heading}\n\n${challenge.prompt}${skipNote}${note}`
+         if (challenge.kind === 'choice') {
+            const lines = challenge.options.map((option, i) => `${i + 1}. ${option.text}`)
+            const buttons = challenge.options.slice(0, 9).map((option, i) => ({
+               type: 'reply',
+               displayText: truncate(`${i + 1}. ${option.text}`, 24),
+               id: `${prefix}duolingo jawab ${i + 1}`
+            }))
+            buttons.push(
+               { type: 'reply', displayText: '⏭️ Lewati', id: `${prefix}duolingo jawab skip` },
+               { type: 'reply', displayText: '🛑 Batal', id: `${prefix}duolingo batal` })
+            return sendButtons(
+               `${view}\n\n${lines.join('\n')}\n\nKetuk tombol atau ketik nomor/jawabannya.`,
+               buttons, header)
+         }
+         const bank = challenge.bank?.length
+            ? `\n\n🧩 Bank kata: ${challenge.bank.join(' • ')}` : ''
+         return sendButtons(
+            `${view}${bank}\n\nKetik jawabanmu di chat ini.`,
+            [
+               { type: 'reply', displayText: '⏭️ Lewati', id: `${prefix}duolingo jawab skip` },
+               { type: 'reply', displayText: '🛑 Batal', id: `${prefix}duolingo batal` }
+            ], header)
+      }
+
+      const answerLearn = async rawAnswer => {
+         const state = learnState()
+         if (!state) return m.reply(`Tidak ada sesi learn aktif. Mulai dengan ${prefix}duolingo learn`)
+         if (state.finished)
+            return m.reply(`Lesson sudah selesai, tinggal submit: ${prefix}duolingo submit (atau ${prefix}duolingo batal)`)
+         const challenges = challengesOf(state)
+         const challenge = challenges[state.queue[state.pos]]
+         if (!challenge) return finishLearn(state)
+         const input = String(rawAnswer ?? '').trim()
+         const isSkip = /^(skip|lewati|pass)$/i.test(input)
+         const graded = isSkip
+            ? { recognized: true, correct: false, pickedIndex: null, answerText: '' }
+            : api.gradeDuolingoAnswer(challenge, input)
+         if (!graded.recognized)
+            return m.reply(challenge.kind === 'choice'
+               ? `Jawaban tidak dikenali. Ketik nomor 1-${challenge.options.length}, ketuk tombolnya, atau ketik skip.`
+               : 'Ketik jawabanmu dulu ya (atau skip untuk melewati).')
+         const firstAttempt = !state.answers[challenge.index]
+         if (firstAttempt) {
+            state.answers[challenge.index] = {
+               correct: graded.correct,
+               answerText: graded.answerText,
+               skipped: isSkip
+            }
+            state.graded += 1
+            if (graded.correct) state.correct += 1
+            else state.wrong += 1
+            if (isSkip) state.skipped += 1
+         }
+         state.answered += 1
+         state.pos += 1
+         // Soal salah/skip diulang sekali di akhir, seperti lesson asli.
+         let feedback
+         if (graded.correct) feedback = '✅ Benar!\n\n'
+         else {
+            feedback = `❌ Kurang tepat. Jawaban benar: *${challenge.correctText}*\n\n`
+            if (firstAttempt && !state.retriedIndexes.includes(challenge.index)) {
+               state.retriedIndexes.push(challenge.index)
+               state.queue.push(challenge.index)
+               state.retried += 1
+               feedback = `❌ Kurang tepat. Jawaban benar: *${challenge.correctText}*\nSoal ini diulang sekali di akhir lesson.\n\n`
+            }
+         }
+         state.expiresAt = Date.now() + LEARN_TTL_MS
+         saveLearn(state)
+         return sendQuestion(state, feedback)
+      }
+
+      const startLearn = async courseCode => {
+         let cookie
+         try { cookie = storedCookie() } catch (error) {
+            return m.reply(`❌ ${error.message}`)
+         }
+         if (!cookie)
+            return m.reply(`❌ Belum login ke Duolingo. Login dulu di chat pribadi:\n${prefix}duolingo login <cookie>\natau ${prefix}duolingo login <email/username> <password>`)
+         const existing = learnState()
+         if (existing && !existing.finished)
+            return sendQuestion(existing, '▶️ Melanjutkan lesson yang sedang berjalan.\n\n')
+         if (existing?.finished) return finishLearn(existing)
+         const reservation = reserveLimit()
+         if (!reservation.ok)
+            return m.reply(`⚠️ Limit tidak cukup (perlu ${LIMIT_COST}) untuk learn. Reset pukul 00.00 (${global.localTimezone || 'Asia/Jakarta'}), atau gunakan \`${prefix}claim\`.`)
+         await react('🕒')
+         try {
+            const profile = await api.getDuolingoProfile(cookie)
+            if (profile.username) user.duolingoUsername = profile.username
+            // Default kursus aktif akun; pilihan tersimpan/kode eksplisit
+            // hanya dipakai bila kursus itu ada di akun.
+            let course = null
+            if (courseCode) {
+               course = profile.courses.find(item =>
+                  item.learningLanguage === courseCode.toLowerCase()) || null
+               if (!course) {
+                  reservation.refund()
+                  return m.reply(`❌ Kursus bahasa "${truncate(courseCode, 20)}" tidak ada di akunmu. Lihat daftarnya: ${prefix}duolingo kursus\nLimit tidak terpotong.`)
+               }
+            } else if (user.duolingoCourse) {
+               course = profile.courses.find(item =>
+                  item.learningLanguage === user.duolingoCourse.learningLanguage &&
+                  item.fromLanguage === user.duolingoCourse.fromLanguage) || null
+            }
+            const learningLanguage = course?.learningLanguage || profile.learningLanguage
+            const fromLanguage = course?.fromLanguage || profile.fromLanguage
+            if (!learningLanguage || !fromLanguage) {
+               reservation.refund()
+               return m.reply('❌ Kursus aktif akunmu tidak terbaca dari profil Duolingo. Buka aplikasi Duolingo sekali, lalu coba lagi.\nLimit tidak terpotong.')
+            }
+            const session = await api.startDuolingoSession(cookie,
+               { fromLanguage, learningLanguage })
+            const state = {
+               chatJid: m.chat,
+               session,
+               learningLanguage, fromLanguage,
+               courseTitle: course?.title || languageName(learningLanguage),
+               queue: session.challenges.map((_, i) => i),
+               pos: 0, answered: 0, graded: 0, correct: 0, wrong: 0,
+               skipped: 0, retried: 0, retriedIndexes: [],
+               answers: [], finished: false,
+               limitReserved: !(ctx.isOwner || ctx.isPartner),
+               limitRefunded: false,
+               limitResetDate: user.limitResetDate,
+               startedAt: Date.now(),
+               expiresAt: Date.now() + LEARN_TTL_MS
+            }
+            if (!challengesOf(state).some(item => item.kind !== 'unsupported')) {
+               reservation.refund()
+               return m.reply('❌ Sesi lesson dari Duolingo tidak memuat soal yang bisa dikerjakan di chat. Coba lagi nanti.\nLimit tidak terpotong.')
+            }
+            saveLearn(state)
+            await react('✅')
+            const nonActive = learningLanguage !== profile.learningLanguage ||
+               fromLanguage !== profile.fromLanguage
+            return sendQuestion(state,
+               `🦉 *Lesson ${state.courseTitle}* dimulai.\n` +
+               'Jawabanmu dinilai di sini lalu disubmit ke Duolingo agar XP naik. ' +
+               `Batal kapan saja: ${prefix}duolingo batal\n` +
+               (nonActive
+                  ? 'ℹ️ Kursus aktif akunmu tidak diubah; sesi diminta untuk bahasa ini. Bila Duolingo menolaknya, ganti kursus aktif di aplikasi dulu.\n'
+                  : '') + '\n')
+         } catch (error) {
+            reservation.refund()
+            await react('❌')
+            if (error instanceof DuolingoError || error instanceof DuolingoSessionError)
+               return m.reply(`❌ ${error.message}\nLimit tidak terpotong.`)
+            reportError('Plugin tools/duolingo learn', error)
+            return m.reply('❌ Gagal memulai lesson Duolingo. Coba lagi nanti.\nLimit tidak terpotong.')
          }
       }
 
@@ -298,6 +668,8 @@ export const createDuolingoPlugin = (deps = {}) => {
          if (!removed && !hadLegacy)
             return m.reply('❌ Belum ada sesi Duolingo yang tersimpan.')
          user.duolingoUsername = null
+         delete user.duolingoLearn
+         delete user.duolingoCourse
          requestWrite()
          await react('✅')
          return m.reply('✅ Sesi Duolingo dihapus.')
@@ -316,6 +688,28 @@ export const createDuolingoPlugin = (deps = {}) => {
             menuButtons())
       }
 
+      // ---------- LEARN / JAWAB / BATAL / SUBMIT ----------
+      if (sub === 'learn' || sub === 'belajar')
+         return startLearn(rest.split(/\s+/)[0] || '')
+      if (sub === 'jawab') return answerLearn(rest)
+      if (sub === 'batal' || sub === 'stop' || sub === 'cancel') {
+         const state = learnState()
+         if (!state) return m.reply('Tidak ada sesi learn aktif.')
+         // Belum menjawab apa pun / submit sudah gagal: limit kembali.
+         if (!state.answered || state.finished) refundLearn(state)
+         clearLearn()
+         return m.reply(state.answered && !state.finished
+            ? '🛑 Sesi learn dibatalkan. Lesson tidak disubmit, jadi XP tidak naik dari sesi ini.'
+            : '🛑 Sesi learn dibatalkan. Limit dikembalikan.')
+      }
+      if (sub === 'submit') {
+         const state = learnState()
+         if (!state) return m.reply('Tidak ada sesi learn aktif.')
+         if (!state.finished)
+            return m.reply('Lesson belum selesai; jawab soal yang sedang tampil dulu.')
+         return finishLearn(state)
+      }
+
       // ---------- DASHBOARD / PROGRESS ----------
       if (sub === '' || sub === 'dashboard' || sub === 'progress') {
          if (sub === '' && !loggedIn())
@@ -328,14 +722,57 @@ export const createDuolingoPlugin = (deps = {}) => {
          })
       }
 
-      // ---------- COURSES ----------
-      if (sub === 'courses' || sub === 'kursus' || sub === 'course')
-         return withData('courses', async cookie => {
+      // ---------- KURSUS: daftar + pilih kursus learn ----------
+      // Memilih hanya menyimpan pilihan per pengguna untuk learn
+      // berikutnya; kursus aktif akun Duolingo tidak diubah.
+      if (sub === 'courses' || sub === 'kursus' || sub === 'course') {
+         const choice = rest.trim().toLowerCase()
+         if (choice === 'default' || choice === 'aktif') {
+            delete user.duolingoCourse
+            requestWrite()
+            return m.reply(`✅ Pilihan kursus learn dikembalikan ke kursus aktif akunmu (default). Mulai: ${prefix}duolingo learn`)
+         }
+         return withData('kursus', async cookie => {
             const profile = await api.getDuolingoProfile(cookie)
             if (!profile.courses.length)
                return { unavailable: formatDuolingoCourses(profile) }
-            return { send: () => sendButtons(formatDuolingoCourses(profile), menuButtons()) }
-         })
+            if (choice) {
+               const number = Number.parseInt(choice, 10)
+               const course = /^\d+$/.test(choice)
+                  ? profile.courses[number - 1]
+                  : profile.courses.find(item => item.learningLanguage === choice)
+               if (!course?.learningLanguage || !course?.fromLanguage)
+                  return { unavailable: `❌ Kursus "${truncate(choice, 20)}" tidak ditemukan. Pilih nomor 1-${profile.courses.length} dari daftar:\n\n${formatDuolingoCourses(profile, user.duolingoCourse)}` }
+               user.duolingoCourse = {
+                  learningLanguage: course.learningLanguage,
+                  fromLanguage: course.fromLanguage,
+                  title: course.title || languageName(course.learningLanguage)
+               }
+               requestWrite()
+               const isActive = course.learningLanguage === profile.learningLanguage &&
+                  course.fromLanguage === profile.fromLanguage
+               return { send: () => sendButtons(
+                  `🎯 Kursus learn dipilih: *${user.duolingoCourse.title}* ` +
+                  `(${languageName(course.learningLanguage)} dari ${languageName(course.fromLanguage)}).\n` +
+                  (isActive
+                     ? 'Ini kursus aktif akunmu.'
+                     : 'Kursus aktif akun Duolingo-mu tidak diubah; sesi learn diminta untuk bahasa ini. Bila Duolingo menolaknya, ganti kursus aktif di aplikasi dulu.') +
+                  `\n\nMulai: ${prefix}duolingo learn • Kembali default: ${prefix}duolingo kursus default`,
+                  [{ type: 'reply', displayText: '▶️ Learn', id: `${prefix}duolingo learn` }]) }
+            }
+            const buttons = profile.courses.slice(0, 9).map((course, i) => ({
+               type: 'reply',
+               displayText: truncate(`🎯 ${i + 1}. ${course.title || languageName(course.learningLanguage)}`, 24),
+               id: `${prefix}duolingo kursus ${i + 1}`
+            }))
+            buttons.push({ type: 'reply', displayText: '▶️ Learn', id: `${prefix}duolingo learn` })
+            return { send: () => sendButtons(
+               `${formatDuolingoCourses(profile, user.duolingoCourse)}\n\n` +
+               `Ketuk kursus untuk memilihnya buat learn berikutnya (kursus aktif akun tidak diubah), ` +
+               `atau ${prefix}duolingo kursus default untuk kembali ke kursus aktif.`,
+               buttons) }
+         }, { free: Boolean(choice) })
+      }
 
       // ---------- ACHIEVEMENTS ----------
       if (sub === 'achievements' || sub === 'achievement' || sub === 'prestasi')
@@ -373,13 +810,34 @@ export const createDuolingoPlugin = (deps = {}) => {
       return m.reply(`❌ Perintah tidak dikenal: ${truncate(sub, 40)}\nKetik ${prefix}duolingo help untuk daftar perintah.`)
    }
 
-   return {
+   // Jawaban ketik saat sesi learn aktif (tanpa prefix command), pola
+   // busuu: jangan cek body.startsWith(isPrefix) karena untuk pesan
+   // non-command m.prefix adalah huruf pertama body itu sendiri.
+   const passive = {
+      async run(m, ctx) {
+         const state = ctx.user?.duolingoLearn
+         if (!state || state.chatJid !== m.chat || state.finished ||
+            !state.expiresAt || state.expiresAt < Date.now()) return
+         const body = String(ctx.body ?? m.body ?? m.text ?? '').trim()
+         const prefixes = Array.isArray(ctx.setting?.prefixes) && ctx.setting.prefixes.length
+            ? ctx.setting.prefixes : ['.']
+         if (!body || m.isHasPrefix || prefixes.some(prefix => body.startsWith(prefix))) return
+         if (/^(batal|stop|cancel)$/i.test(body))
+            return run(m, { ...ctx, isPrefix: prefixes[0], text: 'batal' })
+         return run(m, { ...ctx, isPrefix: prefixes[0], text: `jawab ${body}` })
+      }
+   }
+
+   const handler = {
       command: ['duolingo'],
       hidden: ['duo'],
       category: 'tools',
-      limit: false, // manual: ambil data 1, menu/login/status gratis
-      run
+      limit: false, // manual: ambil data/learn 1, menu/login/status gratis
+      run,
+      passiveHandler: passive
    }
+   return handler
 }
 
-export default createDuolingoPlugin()
+const instance = createDuolingoPlugin()
+export default [instance, instance.passiveHandler]

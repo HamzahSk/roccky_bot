@@ -155,6 +155,34 @@ Data commands reserve 1 limit manually (refund on failure/unavailable,
 partner/owner free, 5 s per-user cooldown); menu/login/status/logout
 are free. Scraper exports are duolingo-prefixed so the #scrap namespace
 merge cannot overwrite them (chatgpt-v2.js owns the generic names).
+Learn (`.duolingo learn`, user-approved submit like Busuu) starts a
+lesson session via `POST /2017-06-30/sessions`
+`{challengeTypes,fromLanguage,learningLanguage,type:'GLOBAL_PRACTICE',
+isFinalLevel,isV2,juicy,smartTipsVersion}` and submits the finished
+session via `PUT /2017-06-30/sessions/{id}` with start/end times and
+the user's own locally graded answers — endpoint shapes verified from
+public community wrappers (KartikTalwar/duolingo, udondan/duolingo),
+not invented; XP is reported only from the server response
+(`xpGained`), submit failure refunds the limit, keeps the finished
+state for `.duolingo submit` retry, and never claims XP rose. Only
+chat-answerable challenge types are requested (select/assist/form/
+judge/characterSelect/readComprehension/selectTranscription choice;
+translate/listenTap/listen/name/completeReverseTranslation/
+listenComplete typing with loose normalization and word bank);
+unsupported types (speak, match, …) are skipped honestly, wrong
+answers repeat once at the end like the real lesson, and hearts are
+reported only when the submit response carries them. Question media
+is allowlisted to Duolingo/CloudFront HTTPS hosts, bounded, and
+magic-byte checked: audio as a separate voice note, image as the
+button header. Course choice (`.duolingo kursus <n|kode|default>`)
+stores `user.duolingoCourse` for the next learn session only — the
+account's active course is never switched by the bot, default is the
+profile's active course, and a non-active session the server rejects
+fails honestly. Learn state lives on the user record
+(`user.duolingoLearn`, chat+sender bound, 30-minute expiry, passive
+typed-answer handler) like Busuu, so it survives bot restarts without
+a job-recovery record; learn reserves 1 limit manually (refund on
+start failure, cancel before answering, or total submit failure).
 Pinterest is split by responsibility: downloader `.pin`
 (`plugins/download/pin.js`, ID/URL, carousel/story albums, HLS-only pins
 reported honestly instead of sending `.m3u8`) and search
