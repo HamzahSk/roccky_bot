@@ -4,7 +4,10 @@ import {
    parseDuolingoCookie, duolingoUserId, normalizeDuolingoProfile,
    verifyDuolingoCookie, loginDuolingoWithPassword, getDuolingoProfile,
    getDuolingoLeaderboard, getDuolingoStories, DuolingoError,
-   startDuolingoSession, submitDuolingoSession,
+   startDuolingoSession, startDuolingoPathSession, submitDuolingoSession,
+   getDuolingoActivePathNode, normalizeDuolingoActivePathNode,
+   buildDuolingoPathSessionRequest, formatDuolingoPathNodeLabel,
+   duolingoPathNodeSupported,
    normalizeDuolingoChallenge, gradeDuolingoAnswer, isDuolingoMediaUrl,
    solveDuolingoChallengePayload, buildDuolingoAiPrompt,
    parseDuolingoAiAnswer, DUOLINGO_PRACTICE_LABEL
@@ -592,16 +595,46 @@ test('match: normalisasi pairs, grading pasangan, solver payload', () => {
       'unsupported')
 })
 
+const activeNodeFixture = (overrides = {}) => ({
+   id: 'level-aktif-1', state: 'active', type: 'skill', subtype: 'regular',
+   debugName: 'Languages, Level 0', finishedSessions: 3, totalSessions: 5,
+   hasLevelReview: true, sectionIndex: 0, unitIndex: 7,
+   teachingObjective: 'Paggamit ng panahong pangkasalukuyan',
+   levelIndex: 0, skillId: 'skill-1', skillIds: ['skill-1'],
+   anchorSkillId: 'skill-1',
+   pathLevelMetadata: {
+      skillId: 'skill-1',
+      pathLevelClientData: { skillIds: ['skill-1'] }
+   },
+   ...overrides
+})
+
 const learnHarness = (overrides = {}) => {
-   const capture = { start: [], submit: [] }
+   const capture = { start: [], submit: [], pathStart: [], nodeCalls: 0 }
+   const startImpl = overrides.api?.startDuolingoSession || (async () => {
+      if (overrides.startError) throw overrides.startError
+      return sessionFixture()
+   })
    const harnessResult = harness({
       ...overrides,
       api: {
          getDuolingoProfile: async () => normalizeDuolingoProfile(liveFixture),
+         // Node aktif default: sesi 4/5; panggilan verifikasi sesudah
+         // submit melihat sesi naik + total XP naik.
+         getDuolingoActivePathNode: async () => {
+            capture.nodeCalls += 1
+            return capture.nodeCalls === 1
+               ? { totalXp: 113822, node: activeNodeFixture() }
+               : { totalXp: 113832, node: activeNodeFixture({ finishedSessions: 4 }) }
+         },
          startDuolingoSession: async (cookie, course) => {
             capture.start.push(course)
-            if (overrides.startError) throw overrides.startError
-            return sessionFixture()
+            return startImpl(cookie, course)
+         },
+         startDuolingoPathSession: async (cookie, node, course) => {
+            capture.pathStart.push({ node, course })
+            capture.start.push(course)
+            return { session: await startImpl(cookie, course), host: 'www', requestType: 'LESSON' }
          },
          submitDuolingoSession: async (cookie, session, options) => {
             capture.submit.push(options)
@@ -621,8 +654,11 @@ test('plugin learn: mulai default kursus aktif, jawab, ulangan, submit XP', asyn
    await run(`login ${COOKIE}`)
    sent.length = 0
    await run('learn')
-   // Default = kursus aktif profil live (en dari tl).
+   // Default = lesson path terbaru node aktif kursus aktif (en dari tl).
    assert.deepEqual(capture.start, [{ fromLanguage: 'tl', learningLanguage: 'en' }])
+   assert.equal(capture.pathStart.length, 1)
+   assert.equal(capture.pathStart[0].node.finishedSessions, 3)
+   assert.match(allText(sent), /Lesson path terbaru: \*Languages, Level 0 • sesi 4\/5 • Unit 8\*/)
    assert.match(allText(sent), /the weather/)
    assert.equal(user.limit, 4)
 
@@ -640,6 +676,9 @@ test('plugin learn: mulai default kursus aktif, jawab, ulangan, submit XP', asyn
    await run('jawab 1') // ulangan select benar -> selesai + submit
    assert.match(allText(sent), /Lesson selesai/)
    assert.match(allText(sent), /XP naik \+10/)
+   // Verifikasi sesudah submit: node + total XP diambil ulang.
+   assert.match(allText(sent), /Verifikasi server: total XP akun naik \+10 \(sekarang 113832\); node aktif maju/)
+   assert.equal(capture.submit[0].pathNode.id, 'level-aktif-1')
    assert.equal(capture.submit.length, 1)
    assert.equal(capture.submit[0].answers[0].correct, false)
    assert.equal(user.duolingoLearn, undefined)
@@ -744,7 +783,7 @@ test('auto solver: payload pasti, prompt AI, parse ketat', () => {
    assert.deepEqual(parseDuolingoAiAnswer(typing, 'The weather is nice'),
       { pickedIndex: null, answerText: 'The weather is nice' })
    assert.equal(parseDuolingoAiAnswer(typing, 'The banana is nice'), null) // di luar bank kata
-   assert.match(DUOLINGO_PRACTICE_LABEL, /bukan jaminan node path terbaru/)
+   assert.match(DUOLINGO_PRACTICE_LABEL, /bukan lesson path terbaru/)
 })
 
 const autoHarness = (overrides = {}) => {
@@ -783,7 +822,8 @@ test('plugin auto: payload pasti tanpa AI, submit XP, label jujur', async () => 
    assert.equal(capture.submit[0].answers[0].answerText, 'the weather')
    assert.equal(capture.submit[0].answers[2].skipped, true) // speak
    assert.match(allText(sent), /Total XP dari server: \+10/)
-   assert.match(allText(sent), /bukan jaminan node path terbaru/)
+   assert.match(allText(sent), /lesson path terbaru/)
+   assert.match(allText(sent), /Verifikasi server: total XP akun naik/)
    assert.ok(sent.some(item => item.kind === 'edit')) // progres satu pesan diedit
    assert.equal(user.limit, 4)
    assert.equal(user.duolingoAuto, undefined)
@@ -892,18 +932,25 @@ test('plugin auto: batal di tengah menghentikan sebelum submit + refund', async 
    assert.equal(user.duolingoAuto, undefined)
 })
 
-test('plugin learn/auto: label sesi practice jujur, bukan lesson terbaru', async () => {
-   const { sent, run } = learnHarness()
+test('plugin learn/auto: default lesson terbaru, practice eksplisit berlabel pengulangan', async () => {
+   const { sent, run, capture } = learnHarness()
    await run(`login ${COOKIE}`)
    sent.length = 0
    await run('learn')
-   assert.match(allText(sent), /sesi latihan berikutnya dari server/)
-   assert.match(allText(sent), /bukan jaminan node path terbaru/)
+   assert.match(allText(sent), /Lesson path terbaru/)
+   assert.doesNotMatch(allText(sent), /latihan pengulangan/)
+   await run('batal')
+   sent.length = 0
+   await run('learn practice')
+   assert.match(allText(sent), /latihan pengulangan dari server/)
+   assert.match(allText(sent), /bukan lesson path terbaru/)
+   assert.equal(capture.pathStart.length, 1) // practice tidak mengambil node
    await run('batal')
    sent.length = 0
    await run('help')
    assert.match(allText(sent), /duolingo auto \[1-3\]/)
-   assert.match(allText(sent), /bukan jaminan node path terbaru/)
+   assert.match(allText(sent), /learn practice/)
+   assert.match(allText(sent), /node aktif path/)
 })
 
 test('plugin auto: delay antar soal + listening dilewati, sesi tetap submit', async () => {
@@ -1004,4 +1051,207 @@ test('plugin auto: batal saat delay tidak submit + refund', async () => {
    assert.equal(submits, 0)
    assert.equal(user.limit, 5)
    assert.equal(user.duolingoAuto, undefined)
+})
+
+// ---- Lesson path terbaru: node aktif pathSectioned ----
+const pathFixture = (levelOverrides = {}) => ({
+   totalXp: 113822,
+   currentCourse: {
+      pathSectioned: Array.from({ length: 9 }, (_, section) => ({
+         index: section,
+         units: [{
+            teachingObjective: 'Paggamit ng panahong pangkasalukuyan',
+            levels: section === 0 ? [
+               { id: 'selesai-1', state: 'completed', type: 'skill' },
+               {
+                  id: 'level-aktif-1', state: 'active', type: 'skill',
+                  subtype: 'regular', debugName: 'Languages, Level 0',
+                  finishedSessions: 3, totalSessions: 5,
+                  hasLevelReview: true,
+                  pathLevelMetadata: {
+                     skillId: 'skill-1',
+                     pathLevelClientData: { skillIds: ['skill-1'] }
+                  },
+                  ...levelOverrides
+               },
+               { id: 'terkunci-1', state: 'locked', type: 'story' }
+            ] : []
+         }]
+      }))
+   }
+})
+
+test('path node: parse pathSectioned, satu node aktif, label sesi/unit', async () => {
+   const { totalXp, node } = normalizeDuolingoActivePathNode(pathFixture())
+   assert.equal(totalXp, 113822)
+   assert.equal(node.id, 'level-aktif-1')
+   assert.equal(node.type, 'skill')
+   assert.equal(node.finishedSessions, 3)
+   assert.equal(node.skillId, 'skill-1')
+   assert.equal(node.levelIndex, 0)
+   assert.equal(formatDuolingoPathNodeLabel(node),
+      'Languages, Level 0 • sesi 4/5 • Unit 1')
+   assert.equal(duolingoPathNodeSupported(node), true)
+   assert.equal(normalizeDuolingoActivePathNode({}).node, null)
+
+   const capture = []
+   const fetchImpl = async (url, init) => {
+      capture.push({ url: String(url), init })
+      return new Response(JSON.stringify(pathFixture()),
+         { status: 200, headers: { 'content-type': 'application/json' } })
+   }
+   const active = await getDuolingoActivePathNode(COOKIE, { fetchImpl })
+   assert.equal(active.node.id, 'level-aktif-1')
+   assert.match(capture[0].url, /fields=totalXp,currentCourse\{pathSectioned/)
+   assert.match(capture[0].init.headers.get('cookie'), /jwt_token=/)
+})
+
+test('path session: body LESSON/LEVEL_REVIEW/LEXEME/UNIT_REVIEW, node lain null', () => {
+   const course = { fromLanguage: 'tl', learningLanguage: 'en' }
+   const { node } = normalizeDuolingoActivePathNode(pathFixture())
+   const lesson = buildDuolingoPathSessionRequest(node, course)
+   assert.equal(lesson.type, 'LESSON')
+   assert.equal(lesson.skillId, 'skill-1')
+   assert.equal(lesson.levelIndex, 0)
+   assert.equal(lesson.levelSessionIndex, 3)
+   assert.equal(lesson.forceChallengeTypes, false)
+   assert.equal(lesson.isHarderPractice, false)
+   assert.equal(lesson.isFirstLesson, false)
+   assert.equal(lesson.isV2, true)
+   assert.equal(lesson.smartTipsVersion, 2)
+   assert.ok(lesson.challengeTypes.includes('match'))
+
+   const last = { ...node, finishedSessions: 4 }
+   const review = buildDuolingoPathSessionRequest(last, course)
+   assert.equal(review.type, 'LEVEL_REVIEW')
+   assert.deepEqual(review.generatorIdentifiersOfRecentMistakes, [])
+
+   const practice = buildDuolingoPathSessionRequest(
+      { ...node, type: 'practice' }, course)
+   assert.equal(practice.type, 'LEXEME_PRACTICE')
+   assert.deepEqual(practice.skillIds, ['skill-1'])
+   assert.equal(practice.lexemePracticeType, 'practice_level')
+
+   const unitReview = buildDuolingoPathSessionRequest(
+      { ...node, type: 'unit_review' }, course)
+   assert.equal(unitReview.type, 'UNIT_REVIEW')
+   assert.deepEqual(unitReview.skillIds, ['skill-1'])
+
+   for (const type of ['story', 'chest', 'duo_radio', 'checkpoint'])
+      assert.equal(buildDuolingoPathSessionRequest({ ...node, type }, course), null)
+})
+
+test('path session: POST www ditolak 4xx -> fallback android Bearer tanpa cookie', async () => {
+   const { node } = normalizeDuolingoActivePathNode(pathFixture())
+   const capture = []
+   const fetchImpl = async (url, init) => {
+      capture.push({ url: String(url), init })
+      if (String(url).startsWith('https://www.duolingo.com'))
+         return new Response('{}', { status: 400 })
+      return new Response(JSON.stringify(sessionFixture()),
+         { status: 200, headers: { 'content-type': 'application/json' } })
+   }
+   const started = await startDuolingoPathSession(COOKIE, node,
+      { fromLanguage: 'tl', learningLanguage: 'en' }, { fetchImpl })
+   assert.equal(started.host, 'android')
+   assert.equal(started.requestType, 'LESSON')
+   assert.equal(capture[0].url, 'https://www.duolingo.com/2017-06-30/sessions')
+   assert.match(capture[0].init.headers.get('cookie'), /jwt_token=/)
+   assert.equal(capture[1].url,
+      'https://android-api-cf.duolingo.com/2017-06-30/sessions')
+   assert.match(capture[1].init.headers.get('authorization'), /^Bearer /)
+   assert.equal(capture[1].init.headers.get('cookie'), null)
+   assert.equal(JSON.parse(capture[1].init.body).type, 'LESSON')
+
+   const bothDown = async () => new Response('{}', { status: 403 })
+   await assert.rejects(
+      startDuolingoPathSession(COOKIE, node,
+         { fromLanguage: 'tl', learningLanguage: 'en' }, { fetchImpl: bothDown }),
+      error => /www\.duolingo\.com HTTP 403/.test(error.message) &&
+         /android-api-cf\.duolingo\.com HTTP 403/.test(error.message))
+})
+
+test('submit lesson: marking duobot + pathLevel, fallback batch android', async () => {
+   const { node } = normalizeDuolingoActivePathNode(pathFixture())
+   const session = { ...sessionFixture(), progressUpdates: [{ x: 1 }] }
+   const capture = []
+   const fetchImpl = async (url, init) => {
+      capture.push({ url: String(url), init })
+      if (String(url).startsWith('https://www.duolingo.com'))
+         return new Response('{}', { status: 400 })
+      return new Response(JSON.stringify({
+         responses: [{ body: JSON.stringify({ xpGain: 15, heartsLeft: 5 }) }]
+      }), { status: 200, headers: { 'content-type': 'application/json' } })
+   }
+   const result = await submitDuolingoSession(COOKIE, session, {
+      answers: [
+         { correct: true, answerText: 'the weather' },
+         { correct: false, answerText: 'salah' }
+      ],
+      startedAt: 1700000000000, endedAt: 1700000120000,
+      pathNode: node, random: () => 0.5
+   }, { fetchImpl })
+   assert.equal(result.xpGained, 15)
+   assert.equal(result.host, 'android')
+   assert.equal(capture[0].init.method, 'PUT')
+   const putBody = JSON.parse(capture[0].init.body)
+   assert.equal(putBody.progressUpdates, undefined)
+   assert.equal(putBody.pathLevelId, 'level-aktif-1')
+   assert.deepEqual(putBody.pathLevelSpecifics, node.pathLevelMetadata)
+   assert.equal(putBody.enableBonusPoints, true)
+   assert.equal(putBody.failed, false)
+   assert.equal(putBody.shouldLearnThings, true)
+   assert.equal(putBody.startTime, 1700000000)
+   assert.equal(putBody.endTime, 1700000120)
+   assert.equal(putBody.challenges[0].correct, true)
+   assert.equal(putBody.challenges[0].guess, 'the weather')
+   assert.equal(putBody.challenges[1].correct, false) // salah tetap salah
+   assert.equal(putBody.challenges[1].guess, 'salah')
+   for (const challenge of putBody.challenges) {
+      assert.ok(challenge.timeTaken >= 800 && challenge.timeTaken <= 1500)
+      assert.equal(challenge.numHintsTapped, 0)
+      assert.deepEqual(challenge.highlights, [])
+   }
+   assert.equal(capture[1].url,
+      'https://android-api-cf.duolingo.com/2017-06-30/batch')
+   assert.match(capture[1].init.headers.get('authorization'), /^Bearer /)
+   assert.equal(capture[1].init.headers.get('cookie'), null)
+   const batchBody = JSON.parse(capture[1].init.body)
+   assert.equal(batchBody.requests[0].method, 'PUT')
+   assert.equal(batchBody.requests[0].url,
+      '/2017-06-30/sessions/sesi-123?fields=trackingProperties')
+   assert.equal(batchBody.requests[0].body.pathLevelId, 'level-aktif-1')
+})
+
+test('plugin learn: node story diarahkan ke aplikasi + tawaran practice, refund', async () => {
+   const { sent, run, user, capture } = learnHarness({
+      api: {
+         getDuolingoActivePathNode: async () => ({
+            totalXp: 113822,
+            node: activeNodeFixture({ type: 'story', debugName: 'Cerita' })
+         })
+      }
+   })
+   await run(`login ${COOKIE}`)
+   sent.length = 0
+   await run('learn')
+   assert.match(allText(sent), /tidak bisa dikerjakan lewat bot/)
+   assert.match(allText(sent), /aplikasi Duolingo/)
+   assert.match(allText(sent), /learn practice/)
+   assert.equal(capture.pathStart.length, 0) // tidak menembak LESSON
+   assert.equal(user.limit, 5) // refund
+   await run('learn practice')
+   assert.match(allText(sent), /latihan pengulangan/)
+})
+
+test('plugin auto practice: eksplisit pengulangan, tanpa node path', async () => {
+   const { sent, run, capture } = autoHarness()
+   await run(`login ${COOKIE}`)
+   sent.length = 0
+   await run('auto practice')
+   await waitFor(() => /Auto learn selesai/.test(allText(sent)), 'auto practice selesai')
+   assert.equal(capture.pathStart.length, 0)
+   assert.equal(capture.nodeCalls, 0)
+   assert.match(allText(sent), /latihan pengulangan/)
+   assert.equal(capture.submit[0].pathNode, null)
 })

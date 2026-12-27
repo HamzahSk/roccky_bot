@@ -7,18 +7,20 @@
 // sebelumnya) dimigrasi ke record terenkripsi saat pertama dipakai lalu
 // dihapus.
 //
-// `.duolingo learn` mengambil sesi lesson kursus terpilih (default
-// kursus aktif akun; `.duolingo kursus <nomor>` memilih kursus learn
-// berikutnya tanpa mengubah kursus aktif akun), mengirim soal satu-satu
-// sebagai tombol/teks WhatsApp, menilai jawaban pengguna, lalu
-// mensubmit sesi itu ke Duolingo agar XP naik. Bukan auto-answer: yang
-// dinilai/disubmit selalu jawaban pengguna; soal salah diulang sekali
-// di akhir seperti lesson asli, tipe tak didukung dilewati jujur.
-// State learn di record pengguna (user.duolingoLearn, kedaluwarsa 30
-// menit) sehingga tahan restart bot seperti busuu. Sesi yang diambil
-// adalah GLOBAL_PRACTICE (sesi latihan berikutnya dari server, materi
-// bisa pengulangan) — node path terbaru tidak bisa dipastikan dari
-// API profil terverifikasi, UI menyebutnya jujur begitu.
+// `.duolingo learn` default menargetkan lesson path terbaru: node
+// aktif dari currentCourse.pathSectioned (bukti live 2026-12-28)
+// kursus aktif akun, sesi LESSON/LEVEL_REVIEW/LEXEME_PRACTICE/
+// UNIT_REVIEW sesuai tipe node; node story/chest/dll. diarahkan
+// jujur ke aplikasi + tawaran mode practice. `.duolingo learn
+// practice` = GLOBAL_PRACTICE eksplisit (latihan pengulangan).
+// Kursus pilihan non-aktif tidak punya pathSectioned, jadi learn
+// untuknya memakai practice berlabel jujur (atau ganti kursus aktif
+// di aplikasi untuk lesson terbaru). Soal dikirim satu-satu sebagai
+// tombol/teks WhatsApp, jawaban pengguna dinilai lalu disubmit agar
+// XP naik; sesudah submit node aktif + totalXp diambil ulang untuk
+// verifikasi laporan. Soal salah diulang sekali di akhir, tipe tak
+// didukung dilewati jujur. State learn di record pengguna
+// (user.duolingoLearn, kedaluwarsa 30 menit) tahan restart bot.
 //
 // `.duolingo auto [1-3]`: AI menyelesaikan sesi untuk kejar streak.
 // Solver berlapis: jawaban pasti payload dulu, baru AI gateway bot
@@ -36,7 +38,9 @@
 import {
    verifyDuolingoCookie, loginDuolingoWithPassword, getDuolingoProfile,
    getDuolingoLeaderboard, getDuolingoStories, getDuolingoAchievements,
-   startDuolingoSession, submitDuolingoSession,
+   startDuolingoSession, startDuolingoPathSession, submitDuolingoSession,
+   getDuolingoActivePathNode, formatDuolingoPathNodeLabel,
+   duolingoPathNodeSupported,
    normalizeDuolingoChallenge, gradeDuolingoAnswer, isDuolingoMediaUrl,
    solveDuolingoChallengePayload, duolingoChallengeNeedsAudio,
    buildDuolingoAiPrompt, parseDuolingoAiAnswer, DUOLINGO_PRACTICE_LABEL,
@@ -132,9 +136,11 @@ const helpText = prefix => [
    '🦉 *Duolingo — Belajar Bahasa*',
    '',
    `${prefix}duolingo — dashboard akun`,
-   `${prefix}duolingo learn — kerjakan lesson (jawabanmu disubmit ke Duolingo, XP naik)`,
-   `${prefix}duolingo auto [1-3] — AI menyelesaikan sesi untuk kejar streak (maks 3 sesi)`,
-   `ℹ️ Learn/auto mengambil ${DUOLINGO_PRACTICE_LABEL}.`,
+   `${prefix}duolingo learn — kerjakan lesson path terbaru yang belum selesai (jawabanmu disubmit, XP naik)`,
+   `${prefix}duolingo learn practice — latihan pengulangan (materi bisa yang sudah selesai)`,
+   `${prefix}duolingo auto [1-3] — AI menyelesaikan lesson path terbaru untuk kejar streak (maks 3 sesi)`,
+   `${prefix}duolingo auto practice [1-3] — AI menyelesaikan latihan pengulangan`,
+   `ℹ️ Default learn/auto = node aktif path kursus aktif akun; practice = ${DUOLINGO_PRACTICE_LABEL}.`,
    `${prefix}duolingo kursus — daftar kursus + pilih kursus learn (default kursus aktif akun)`,
    `${prefix}duolingo progress — progress & streak belajar`,
    `${prefix}duolingo achievements — prestasi kamu`,
@@ -158,7 +164,9 @@ export const createDuolingoPlugin = (deps = {}) => {
    const api = {
       verifyDuolingoCookie, loginDuolingoWithPassword, getDuolingoProfile,
       getDuolingoLeaderboard, getDuolingoStories, getDuolingoAchievements,
-      startDuolingoSession, submitDuolingoSession,
+      startDuolingoSession, startDuolingoPathSession, submitDuolingoSession,
+      getDuolingoActivePathNode, formatDuolingoPathNodeLabel,
+      duolingoPathNodeSupported,
       normalizeDuolingoChallenge, gradeDuolingoAnswer,
       solveDuolingoChallengePayload, duolingoChallengeNeedsAudio,
       buildDuolingoAiPrompt, parseDuolingoAiAnswer,
@@ -399,6 +407,35 @@ export const createDuolingoPlugin = (deps = {}) => {
          return { header, note }
       }
 
+      // Verifikasi sesudah submit lesson path: ambil ulang node aktif
+      // + totalXp, bandingkan dengan sebelum. Laporan hanya mengklaim
+      // yang terbukti angka/node-nya; gagal verifikasi disebut jujur.
+      const verifyAfterSubmit = async (cookie, beforeNode, beforeTotalXp) => {
+         if (!beforeNode) return null
+         try {
+            const after = await api.getDuolingoActivePathNode(cookie)
+            const node = after?.node
+            const xpDelta = after?.totalXp != null && beforeTotalXp != null
+               ? after.totalXp - beforeTotalXp : null
+            const advanced = !node || node.id !== beforeNode.id ||
+               (node.finishedSessions ?? 0) > (beforeNode.finishedSessions ?? 0)
+            const parts = []
+            if (xpDelta != null)
+               parts.push(xpDelta > 0
+                  ? `total XP akun naik +${xpDelta} (sekarang ${after.totalXp})`
+                  : `total XP akun belum berubah (${after.totalXp})`)
+            parts.push(advanced
+               ? node
+                  ? `node aktif maju ke ${api.formatDuolingoPathNodeLabel(node)}`
+                  : 'node aktif selesai (tidak ada node aktif berikutnya terbaca)'
+               : `node aktif masih ${api.formatDuolingoPathNodeLabel(node)}`)
+            return `🔎 Verifikasi server: ${parts.join('; ')}.`
+         } catch (error) {
+            reportError('duolingo-verify-after-submit', error)
+            return '🔎 Verifikasi node/XP sesudah submit gagal diambil; cek dashboard untuk memastikan.'
+         }
+      }
+
       const finishLearn = async state => {
          state.finished = true
          saveLearn(state)
@@ -408,7 +445,8 @@ export const createDuolingoPlugin = (deps = {}) => {
          const score = graded ? Math.round((state.correct / graded) * 100) : 100
          const summary = [
             '🎉 *Lesson selesai!*',
-            `🦉 ${state.courseTitle || languageName(state.learningLanguage)}`,
+            `🦉 ${state.courseTitle || languageName(state.learningLanguage)}` +
+               `${state.pathLabel ? ` • ${state.pathLabel}` : ''}`,
             `✅ Benar ${state.correct}/${graded} (${score}%)` +
                `${state.wrong ? ` • salah ${state.wrong}` : ''}` +
                `${state.skipped ? ` • dilewati ${state.skipped}` : ''}`
@@ -423,8 +461,11 @@ export const createDuolingoPlugin = (deps = {}) => {
             const result = await api.submitDuolingoSession(cookie, state.session, {
                answers: state.answers,
                startedAt: state.startedAt,
-               endedAt: Date.now()
+               endedAt: Date.now(),
+               pathNode: state.pathNode || null
             })
+            const verification = await verifyAfterSubmit(cookie,
+               state.pathNode || null, state.beforeTotalXp ?? null)
             clearLearn()
             await react('✅')
             return sendButtons([...summary,
@@ -432,6 +473,7 @@ export const createDuolingoPlugin = (deps = {}) => {
                   ? `⭐ XP naik +${result.xpGained} dari Duolingo.`
                   : '⭐ Submit diterima Duolingo; jumlah XP tidak dilaporkan server, cek dashboard.',
                ...(result.heartsLeft != null ? [`❤️ Hearts tersisa menurut server: ${result.heartsLeft}`] : []),
+               ...(verification ? [verification] : []),
                '',
                `Lanjut lesson berikutnya: ${prefix}duolingo learn`
             ].join('\n'), [
@@ -591,7 +633,7 @@ export const createDuolingoPlugin = (deps = {}) => {
          }
       }
 
-      const startLearn = async courseCode => {
+      const startLearn = async (courseCode, practiceMode = false) => {
          let cookie
          try { cookie = storedCookie() } catch (error) {
             return m.reply(`❌ ${error.message}`)
@@ -619,13 +661,49 @@ export const createDuolingoPlugin = (deps = {}) => {
                return m.reply('❌ Kursus aktif akunmu tidak terbaca dari profil Duolingo. Buka aplikasi Duolingo sekali, lalu coba lagi.\nLimit tidak terpotong.')
             }
             const { course, learningLanguage, fromLanguage } = resolved
-            const session = await api.startDuolingoSession(cookie,
-               { fromLanguage, learningLanguage })
+            // Default = lesson path terbaru node aktif (hanya kursus
+            // aktif yang punya pathSectioned). Mode practice eksplisit
+            // atau kursus pilihan non-aktif = GLOBAL_PRACTICE berlabel
+            // latihan pengulangan, dijelaskan di pesan mulai.
+            let session, pathNode = null, beforeTotalXp = null, pathLabel = null
+            const usePath = !practiceMode && !resolved.nonActive
+            if (usePath) {
+               const active = await api.getDuolingoActivePathNode(cookie)
+               pathNode = active?.node || null
+               beforeTotalXp = active?.totalXp ?? null
+               if (!pathNode) {
+                  reservation.refund()
+                  return sendButtons(
+                     'ℹ️ Tidak ada node aktif terbaca di path kursus aktifmu (mungkin path selesai). ' +
+                     `Kerjakan latihan pengulangan: ${prefix}duolingo learn practice
+Limit tidak terpotong.`,
+                     [{ type: 'reply', displayText: '🔁 Learn Practice', id: `${prefix}duolingo learn practice` }])
+               }
+               if (!api.duolingoPathNodeSupported(pathNode)) {
+                  reservation.refund()
+                  return sendButtons(
+                     `ℹ️ Node aktif berikutnya adalah *${api.formatDuolingoPathNodeLabel(pathNode)}* ` +
+                     `(tipe ${pathNode.type || 'tidak dikenal'}), yang tidak bisa dikerjakan lewat bot. ` +
+                     'Selesaikan node ini di aplikasi Duolingo, lalu learn di sini lanjut ke lesson berikutnya. ' +
+                     `Atau kerjakan latihan pengulangan sekarang: ${prefix}duolingo learn practice
+Limit tidak terpotong.`,
+                     [{ type: 'reply', displayText: '🔁 Learn Practice', id: `${prefix}duolingo learn practice` }])
+               }
+               pathLabel = api.formatDuolingoPathNodeLabel(pathNode)
+               const started = await api.startDuolingoPathSession(cookie, pathNode,
+                  { fromLanguage, learningLanguage })
+               session = started.session
+            } else {
+               session = await api.startDuolingoSession(cookie,
+                  { fromLanguage, learningLanguage })
+            }
             const state = {
                chatJid: m.chat,
                session,
                learningLanguage, fromLanguage,
                courseTitle: course?.title || languageName(learningLanguage),
+               pathNode, beforeTotalXp, pathLabel,
+               mode: pathNode ? 'path' : 'practice',
                queue: session.challenges.map((_, i) => i),
                pos: 0, answered: 0, graded: 0, correct: 0, wrong: 0,
                skipped: 0, retried: 0, retriedIndexes: [],
@@ -642,15 +720,18 @@ export const createDuolingoPlugin = (deps = {}) => {
             }
             saveLearn(state)
             await react('✅')
-            const nonActive = resolved.nonActive
             return sendQuestion(state,
                `🦉 *Lesson ${state.courseTitle}* dimulai.\n` +
-               `ℹ️ Ini ${DUOLINGO_PRACTICE_LABEL}.\n` +
+               (pathNode
+                  ? `🎯 Lesson path terbaru: *${pathLabel}*\n`
+                  : `ℹ️ Ini ${DUOLINGO_PRACTICE_LABEL}.\n` +
+                    (resolved.nonActive && !practiceMode
+                       ? 'ℹ️ Kursus pilihanmu bukan kursus aktif akun, jadi node path terbarunya tidak terbaca; ' +
+                         'sesi ini latihan pengulangan untuk bahasa itu. Untuk lesson terbaru kursus itu, ' +
+                         'jadikan kursus aktif di aplikasi Duolingo dulu.\n'
+                       : '')) +
                'Jawabanmu dinilai di sini lalu disubmit ke Duolingo agar XP naik. ' +
-               `Batal kapan saja: ${prefix}duolingo batal\n` +
-               (nonActive
-                  ? 'ℹ️ Kursus aktif akunmu tidak diubah; sesi diminta untuk bahasa ini. Bila Duolingo menolaknya, ganti kursus aktif di aplikasi dulu.\n'
-                  : '') + '\n')
+               `Batal kapan saja: ${prefix}duolingo batal\n\n`)
          } catch (error) {
             reservation.refund()
             await react('❌')
@@ -669,11 +750,14 @@ export const createDuolingoPlugin = (deps = {}) => {
       // bot (bukan sesi .chatgpt cookie). Gateway mati/gagal/format
       // jawaban AI tidak valid = berhenti jujur + refund sesi sisa.
       const autoKey = () => `${m.chat}:${m.sender}`
-      const startAuto = async rawCount => {
-         const countText = String(rawCount ?? '').trim()
+      const startAuto = async rawArgs => {
+         const tokens = String(rawArgs ?? '').trim().toLowerCase().split(/\s+/).filter(Boolean)
+         const practiceMode = tokens.includes('practice') || tokens.includes('latihan')
+         const countText = tokens.find(token => /^\d+$/.test(token)) || ''
          const total = countText === '' ? 1 : Number(countText)
-         if (!Number.isInteger(total) || total < 1 || total > 3)
-            return m.reply(`❌ Jumlah sesi auto harus 1-3. Contoh: ${prefix}duolingo auto 2`)
+         if (!Number.isInteger(total) || total < 1 || total > 3 ||
+            tokens.some(token => !/^\d+$/.test(token) && token !== 'practice' && token !== 'latihan'))
+            return m.reply(`❌ Jumlah sesi auto harus 1-3. Contoh: ${prefix}duolingo auto 2 (lesson terbaru) atau ${prefix}duolingo auto practice 2 (latihan pengulangan)`)
          let cookie
          try { cookie = storedCookie() } catch (error) {
             return m.reply(`❌ ${error.message}`)
@@ -728,6 +812,9 @@ export const createDuolingoPlugin = (deps = {}) => {
 
          const task = (async () => {
             let done = 0, xpTotal = 0, xpUnknown = 0, listeningSkippedTotal = 0
+            let finalModeLabel = practiceMode
+               ? DUOLINGO_PRACTICE_LABEL
+               : 'lesson path terbaru yang belum selesai'
             const summaries = []
             let stopReason = null
             try {
@@ -738,15 +825,48 @@ export const createDuolingoPlugin = (deps = {}) => {
                   throw new DuolingoError('API_ERROR',
                      'Kursus aktif akunmu tidak terbaca dari profil Duolingo. Buka aplikasi Duolingo sekali, lalu coba lagi.')
                const { learningLanguage, fromLanguage, courseTitle } = resolved
+               // Default = lesson path terbaru node aktif tiap sesi
+               // (node diambil ulang per sesi agar sesi berikutnya
+               // lanjut ke node sesudahnya). Practice eksplisit atau
+               // kursus non-aktif = GLOBAL_PRACTICE berlabel jujur.
+               const usePath = !practiceMode && !resolved.nonActive
+               if (!usePath) finalModeLabel = DUOLINGO_PRACTICE_LABEL
+               let modeLabel = usePath
+                  ? 'lesson path terbaru yang belum selesai'
+                  : DUOLINGO_PRACTICE_LABEL
                await sendProgress(
                   `🤖 *Auto learn ${courseTitle}* — ${total} sesi\n` +
-                  `ℹ️ Ini ${DUOLINGO_PRACTICE_LABEL}.\n` +
+                  `ℹ️ Ini ${modeLabel}.\n` +
+                  (resolved.nonActive && !practiceMode
+                     ? 'ℹ️ Kursus pilihanmu bukan kursus aktif akun, jadi node path terbarunya tidak terbaca; ' +
+                       'jadikan kursus aktif di aplikasi untuk lesson terbaru kursus itu.\n'
+                     : '') +
                   `AI menjawab soal lalu sesi disubmit ke Duolingo. Batal: ketik batal`)
                for (let sessionNo = 1; sessionNo <= total; sessionNo++) {
                   if (runState.cancelled) { stopReason = 'cancelled'; break }
                   const startedAt = Date.now()
-                  const session = await api.startDuolingoSession(cookie,
-                     { fromLanguage, learningLanguage })
+                  let session, pathNode = null, beforeTotalXp = null
+                  if (usePath) {
+                     const active = await api.getDuolingoActivePathNode(cookie)
+                     pathNode = active?.node || null
+                     beforeTotalXp = active?.totalXp ?? null
+                     if (!pathNode)
+                        throw new DuolingoError('PATH_NODE_UNSUPPORTED',
+                           'Tidak ada node aktif terbaca di path kursus aktifmu (mungkin path selesai). ' +
+                           `Kerjakan latihan pengulangan: ${prefix}duolingo auto practice`)
+                     if (!api.duolingoPathNodeSupported(pathNode))
+                        throw new DuolingoError('PATH_NODE_UNSUPPORTED',
+                           `Node aktif berikutnya adalah ${api.formatDuolingoPathNodeLabel(pathNode)} ` +
+                           `(tipe ${pathNode.type || 'tidak dikenal'}), yang tidak bisa dikerjakan lewat bot. ` +
+                           'Selesaikan node ini di aplikasi Duolingo, atau pakai ' +
+                           `${prefix}duolingo auto practice untuk latihan pengulangan.`)
+                     modeLabel = `lesson path terbaru: ${api.formatDuolingoPathNodeLabel(pathNode)}`
+                     session = (await api.startDuolingoPathSession(cookie, pathNode,
+                        { fromLanguage, learningLanguage })).session
+                  } else {
+                     session = await api.startDuolingoSession(cookie,
+                        { fromLanguage, learningLanguage })
+                  }
                   const challenges = session.challenges.map((raw, i) =>
                      api.normalizeDuolingoChallenge(raw, i, { allowUnknownAnswer: true }))
                   const supported = challenges.filter(item => item.kind !== 'unsupported')
@@ -778,7 +898,7 @@ export const createDuolingoPlugin = (deps = {}) => {
                         `🤔 Sedang berpikir…\n` +
                         `✅ ${correct} • ❌ ${wrong}${skipped ? ` • ⏭️ ${skipped}` : ''}` +
                         `${aiUsed ? ` • AI dipakai ${aiUsed}x` : ''}\n` +
-                        `ℹ️ ${DUOLINGO_PRACTICE_LABEL}.\nBatal: ketik batal`)
+                        `ℹ️ ${modeLabel}.\nBatal: ketik batal`)
                      await api.sleep(api.autoAnswerDelayMs())
                      if (runState.cancelled) break
                      // Soal dengarkan tanpa transkrip: lewati seperti
@@ -798,7 +918,7 @@ export const createDuolingoPlugin = (deps = {}) => {
                            `soal ${correct + wrong + skipped}/${challenges.length}\n` +
                            `✅ ${correct} • ❌ ${wrong} • ⏭️ ${skipped} (🎧 ${listeningSkipped} dilewati)` +
                            `${aiUsed ? ` • AI dipakai ${aiUsed}x` : ''}\n` +
-                           `ℹ️ ${DUOLINGO_PRACTICE_LABEL}.\nBatal: ketik batal`)
+                           `ℹ️ ${modeLabel}.\nBatal: ketik batal`)
                         continue
                      }
                      let solved = api.solveDuolingoChallengePayload(challenge)
@@ -832,7 +952,9 @@ export const createDuolingoPlugin = (deps = {}) => {
                         }
                      }
                      answers[challenge.index] = {
-                        correct: solved.correct !== false,
+                        // Ditandai sesuai penilaian lokal sebenarnya;
+                        // jawaban AI tanpa kunci payload tidak diklaim benar.
+                        correct: solved.correct === true,
                         answerText: solved.answerText, skipped: false
                      }
                      if (solved.correct === false) wrong += 1
@@ -848,12 +970,14 @@ export const createDuolingoPlugin = (deps = {}) => {
                         `soal ${correct + wrong + skipped}/${challenges.length}\n` +
                         `✅ ${correct} • ❌ ${wrong}${skipped ? ` • ⏭️ ${skipped}` : ''}` +
                         `${aiUsed ? ` • AI dipakai ${aiUsed}x` : ''}\n` +
-                        `ℹ️ ${DUOLINGO_PRACTICE_LABEL}.\nBatal: ketik batal`)
+                        `ℹ️ ${modeLabel}.\nBatal: ketik batal`)
                   }
                   if (runState.cancelled) { stopReason = 'cancelled'; break }
                   const result = await api.submitDuolingoSession(cookie, session, {
-                     answers, startedAt, endedAt: Date.now()
+                     answers, startedAt, endedAt: Date.now(), pathNode
                   })
+                  const verification = await verifyAfterSubmit(cookie,
+                     pathNode, beforeTotalXp)
                   done += 1
                   listeningSkippedTotal += listeningSkipped
                   if (user.duolingoAuto) { user.duolingoAuto.done = done; requestWrite() }
@@ -864,6 +988,7 @@ export const createDuolingoPlugin = (deps = {}) => {
                         `${skipped ? ` ⏭️ ${skipped}` : ''}` +
                         `${listeningSkipped ? ` (🎧 ${listeningSkipped} dilewati)` : ''}` +
                         `${result.xpGained != null ? ` • ⭐ +${result.xpGained} XP` : ' • ⭐ XP tidak dilaporkan server'}`,
+                     ...(verification ? [verification] : []),
                      ...lines.slice(0, 12),
                      ...(lines.length > 12 ? [`…dan ${lines.length - 12} soal lain`] : [])
                   ].join('\n'))
@@ -905,7 +1030,7 @@ export const createDuolingoPlugin = (deps = {}) => {
                ...(listeningSkippedTotal
                   ? [`🎧 Soal dengarkan dilewati (tidak bisa mendengar sekarang): ${listeningSkippedTotal}`]
                   : []),
-               `ℹ️ Ini ${DUOLINGO_PRACTICE_LABEL}.`,
+               `ℹ️ Ini ${finalModeLabel}.`,
                ...(summaries.length ? ['', ...summaries] : []),
                ...(reason ? ['', reason] : []),
                '',
@@ -1017,8 +1142,13 @@ export const createDuolingoPlugin = (deps = {}) => {
       }
 
       // ---------- LEARN / JAWAB / BATAL / SUBMIT ----------
-      if (sub === 'learn' || sub === 'belajar')
-         return startLearn(rest.split(/\s+/)[0] || '')
+      if (sub === 'learn' || sub === 'belajar') {
+         const tokens = rest.trim().toLowerCase().split(/\s+/).filter(Boolean)
+         const practiceMode = tokens.includes('practice') || tokens.includes('latihan')
+         const courseCode = tokens.find(token =>
+            token !== 'practice' && token !== 'latihan') || ''
+         return startLearn(courseCode, practiceMode)
+      }
       if (sub === 'auto') return startAuto(rest)
       if (sub === 'jawab') return answerLearn(rest)
       if (sub === 'batal' || sub === 'stop' || sub === 'cancel') {
@@ -1092,7 +1222,9 @@ export const createDuolingoPlugin = (deps = {}) => {
                   `(${languageName(course.learningLanguage)} dari ${languageName(course.fromLanguage)}).\n` +
                   (isActive
                      ? 'Ini kursus aktif akunmu.'
-                     : 'Kursus aktif akun Duolingo-mu tidak diubah; sesi learn diminta untuk bahasa ini. Bila Duolingo menolaknya, ganti kursus aktif di aplikasi dulu.') +
+                     : 'Kursus aktif akun Duolingo-mu tidak diubah. Node path terbaru hanya terbaca untuk kursus aktif, ' +
+                       'jadi learn/auto kursus ini memakai latihan pengulangan (practice); untuk lesson terbarunya, ' +
+                       'jadikan kursus aktif di aplikasi Duolingo dulu.') +
                   `\n\nMulai: ${prefix}duolingo learn • Kembali default: ${prefix}duolingo kursus default`,
                   [{ type: 'reply', displayText: '▶️ Learn', id: `${prefix}duolingo learn` }]) }
             }

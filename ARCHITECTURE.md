@@ -121,7 +121,9 @@ Duolingo (`.duolingo`, `plugins/tools/duolingo.js`, category `tools`,
 `limit: false` manual) reads the user's own profile from
 `www.duolingo.com/2017-06-30/users/{id}?fields=...` (id from the
 `jwt_token` cookie's JWT `sub` claim) via `lib/scrapers/duolingo-v2.js`
-through the bounded transport: host locked to `www.duolingo.com`,
+through the bounded transport: hosts locked to `www.duolingo.com`
+(cookie) and, only as path-session fallback,
+`android-api-cf.duolingo.com` (Bearer jwt, never the cookie),
 redirects only to the same host, 2 MiB/25 s caps, named Indonesian
 errors, cookie never echoed. Live web-session mapping on 2026-12-27
 (read-only) verified all 15 extended fields accepted together —
@@ -155,17 +157,42 @@ Data commands reserve 1 limit manually (refund on failure/unavailable,
 partner/owner free, 5 s per-user cooldown); menu/login/status/logout
 are free. Scraper exports are duolingo-prefixed so the #scrap namespace
 merge cannot overwrite them (chatgpt-v2.js owns the generic names).
-Learn (`.duolingo learn`, user-approved submit like Busuu) starts a
-lesson session via `POST /2017-06-30/sessions`
-`{challengeTypes,fromLanguage,learningLanguage,type:'GLOBAL_PRACTICE',
-isFinalLevel,isV2,juicy,smartTipsVersion}` and submits the finished
-session via `PUT /2017-06-30/sessions/{id}` echoing the POST session
-unchanged (no per-challenge correct/userAnswer/skipped mutation)
-plus `heartsLeft:0`, start/end epoch seconds, `failed:false`,
-`maxInLessonStreak`, `shouldLearnThings:true` — the exact shape
+Learn (`.duolingo learn`, user-approved submit like Busuu) targets
+the latest unfinished path lesson by default: the single
+`state:'active'` level from
+`currentCourse{pathSectioned{index,units{teachingObjective,levels{
+id,state,finishedSessions,totalSessions,debugName,type,subtype,
+hasLevelReview,pathLevelMetadata}}}}` (live evidence 2026-12-28;
+`path` empty, legacy `skills` stale), labelled in the UI as
+debugName + next session/total + unit. Session type follows the
+node (duobot shapes): skill -> `LESSON`
+`{skillId,levelIndex,levelSessionIndex:finishedSessions,
+challengeTypes,isV2,smartTipsVersion:2,forceChallengeTypes:false,
+isHarderPractice:false,isFirstLesson:false}` or `LEVEL_REVIEW`
+(last session + hasLevelReview, `generatorIdentifiersOfRecentMistakes:[]`),
+practice -> `LEXEME_PRACTICE` `{skillIds,levelSessionIndex,
+lexemePracticeType:'practice_level'}`, unit_review ->
+`UNIT_REVIEW` `{skillIds:[anchorSkillId]}`; story/chest/duo_radio/
+checkpoint nodes are never fired at LESSON — honest app direction
+plus a practice offer, limit refunded. POST tries www (cookie)
+first, a 4xx falls back to android-api-cf with Bearer jwt only;
+final errors name host+status. Lesson submit is the duobot shape:
+challenges marked `correct` (actual local grading; wrong stays
+wrong, AI answers without a payload key are not claimed correct)/
+`timeTaken` 800-1500/`numHintsTapped:0`/`highlights:[]`/`guess`,
+`progressUpdates` dropped, `pathLevelId` + `pathLevelSpecifics`
+added, `enableBonusPoints:true`, start/end epoch seconds,
+`failed:false`, `maxInLessonStreak`, `shouldLearnThings:true`; PUT
+www first, 4xx falls back to `POST /2017-06-30/batch` on
+android-api-cf (inner `PUT sessions/{id}?fields=trackingProperties`).
+After submit the active node + totalXp are re-fetched and the
+report states only what that verification proves (node advanced /
+XP delta). Explicit `.duolingo learn practice` / `auto practice`
+keep `GLOBAL_PRACTICE` (labelled repetition practice) submitted
+echoing the POST session unchanged plus `heartsLeft:0` — the shape
 verified from community XP tools (rfoel gist, kenzn2/Duolingo-Lazy);
-mutating challenges and omitting heartsLeft made live XP not credit
-(2026-12-28). XP is reported only from the server response
+mutating challenges and omitting heartsLeft made live practice XP
+not credit (2026-12-28). XP is reported only from the server response
 (`xpGain`, not `xpGained`), submit failure refunds the limit, keeps the finished
 state for `.duolingo submit` retry, and never claims XP rose. Only
 chat-answerable challenge types are requested (select/assist/form/
@@ -188,13 +215,11 @@ fails honestly. Learn state lives on the user record
 typed-answer handler) like Busuu, so it survives bot restarts without
 a job-recovery record; learn reserves 1 limit manually (refund on
 start failure, cancel before answering, or total submit failure).
-The session target is honestly labelled in the UI: GLOBAL_PRACTICE is
-the server's next practice session (material may repeat), not a
-guaranteed latest path node — the only per-skill session type in
-community wrappers is legacy SKILL_PRACTICE + skillId, path courses no
-longer fill the legacy skill tree, and the profile API returns no
-path/active node (live mapping 2026-12-27). Auto learn
-(`.duolingo auto [1-3]`, user-requested streak chasing) solves each
+pathSectioned exists only for the account's active course, so a
+chosen non-active course honestly falls back to labelled practice
+(switch the active course in the app for its latest lesson). Auto learn
+(`.duolingo auto [1-3]`, user-requested streak chasing; node
+re-fetched per session so consecutive sessions advance) solves each
 challenge layered: certain payload answers
 (correctIndex/correctSolutions/correctTokens) first, otherwise the
 bot AI gateway (`lib/ai-gateway.js`, never another user's `.chatgpt`

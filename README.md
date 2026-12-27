@@ -345,9 +345,15 @@ Dashboard Duolingo, kategori `tools`, memakai cookie sesi pengguna sendiri:
   `.duolingo login <email/username> <password>` (password tidak pernah
   disimpan/ditampilkan; sesi hasil login yang disimpan; bila ditolak
   captcha/blokir IP, bot mengarahkan login cookie). Sesi diverifikasi
-  sebelum disimpan terenkripsi (AES-256-GCM) per pengguna, hanya
-  dikirim ke `www.duolingo.com`. `.duolingo status`, `.duolingo logout`.
-- `.duolingo learn` — kerjakan lesson seperti `.busuu learn`: soal
+  sebelum disimpan terenkripsi (AES-256-GCM) per pengguna; cookie
+  hanya dikirim ke `www.duolingo.com` (fallback sesi path ke
+  `android-api-cf.duolingo.com` memakai Bearer jwt saja, tanpa
+  cookie). `.duolingo status`, `.duolingo logout`.
+- `.duolingo learn` — kerjakan lesson path terbaru yang belum
+  selesai (node aktif `currentCourse.pathSectioned`, bukti live
+  2026-12-28; sesi LESSON/LEVEL_REVIEW/LEXEME_PRACTICE/UNIT_REVIEW
+  sesuai tipe node, node story/chest/dll. diarahkan ke aplikasi +
+  tawaran practice) seperti `.busuu learn`: soal
   satu-satu interaktif (pilihan ganda tombol/list + fallback ketik
   nomor/teks, translate/listenTap/name/completeReverseTranslation
   ketik dengan bank kata, soal pencocokan pasangan (match) ketik
@@ -355,13 +361,20 @@ Dashboard Duolingo, kategori `tools`, memakai cookie sesi pengguna sendiri:
   sebagai header tombol), jawaban dinilai di chat, soal salah diulang
   sekali di akhir, tipe tak didukung (mis. speak) dilewati jujur.
   Selesai → sesi disubmit ke Duolingo (`POST`/`PUT
-  /2017-06-30/sessions`, bentuk endpoint dari wrapper komunitas)
-  dengan sesi utuh tanpa mutasi challenges + heartsLeft (bentuk
-  terverifikasi komunitas; XP respons bernama xpGain) dan XP yang
-  dilaporkan server ditampilkan; submit gagal = pesan
-  jujur XP belum naik + limit dikembalikan + tombol submit lagi.
-  Batal kapan saja (`.duolingo batal` atau ketik `batal`).
-- `.duolingo auto [1-3]` — AI menyelesaikan 1-3 sesi untuk kejar
+  /2017-06-30/sessions`): lesson path bentuk duobot (challenge
+  ditandai correct/timeTaken/numHintsTapped/highlights/guess sesuai
+  penilaian lokal, progressUpdates dibuang, pathLevelId +
+  pathLevelSpecifics, enableBonusPoints:true; PUT www dulu, ditolak
+  4xx fallback POST /batch android-api-cf + Bearer), lalu node aktif
+  + totalXp diambil ulang untuk verifikasi laporan. XP respons
+  bernama xpGain; submit gagal = pesan jujur XP belum naik + limit
+  dikembalikan + tombol submit lagi. `.duolingo learn practice` =
+  GLOBAL_PRACTICE eksplisit (latihan pengulangan, sesi utuh tanpa
+  mutasi challenges + heartsLeft). Batal kapan saja
+  (`.duolingo batal` atau ketik `batal`).
+- `.duolingo auto [1-3]` — AI menyelesaikan 1-3 lesson path
+  terbaru (node diambil ulang tiap sesi; `auto practice [1-3]` =
+  latihan pengulangan) untuk kejar
   streak: jawaban pasti dari payload soal dipakai dulu, sisanya
   ditanyakan ke AI gateway bot (bukan sesi `.chatgpt` cookie);
   gateway belum dikonfigurasi/gagal = berhenti jujur + limit sesi
@@ -371,13 +384,13 @@ Dashboard Duolingo, kategori `tools`, memakai cookie sesi pengguna sendiri:
   sekarang" dan sesi tetap disubmit, jumlahnya disebut di ringkasan.
   Progres satu pesan diedit, ketik `batal` menghentikan sebelum
   submit (termasuk saat delay). Limit 1 per sesi.
-  Learn/auto mengambil sesi latihan berikutnya dari server
-  (GLOBAL_PRACTICE; materi bisa pengulangan, bukan jaminan node
-  path terbaru — node aktif tidak bisa dipastikan dari API profil).
+  Default learn/auto menargetkan node aktif path; practice
+  eksplisit berlabel latihan pengulangan.
 - `.duolingo kursus` — daftar kursus akun; ketuk/ketik nomor untuk
   memilih kursus learn berikutnya (tersimpan per pengguna, kursus
-  aktif akun tidak diubah; bila Duolingo menolak sesi bahasa non-aktif,
-  ganti kursus aktif di aplikasi dulu). Default learn = kursus aktif
+  aktif akun tidak diubah; node path hanya terbaca untuk kursus
+  aktif, jadi kursus non-aktif memakai practice — jadikan kursus
+  aktif di aplikasi untuk lesson terbarunya). Default learn = kursus aktif
   akun; `.duolingo kursus default` kembali ke default.
 - Ambil data/learn 1 limit, auto 1 limit per sesi (refund bila gagal mulai/submit gagal);
   menu/login/status/pilih kursus gratis.
