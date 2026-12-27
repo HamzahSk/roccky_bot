@@ -362,8 +362,12 @@ Dashboard Duolingo, kategori `tools`, memakai cookie sesi pengguna sendiri:
   streak: jawaban pasti dari payload soal dipakai dulu, sisanya
   ditanyakan ke AI gateway bot (bukan sesi `.chatgpt` cookie);
   gateway belum dikonfigurasi/gagal = berhenti jujur + limit sesi
-  sisa kembali, arahkan learn manual. Progres satu pesan diedit,
-  ketik `batal` menghentikan sebelum submit. Limit 1 per sesi.
+  sisa kembali, arahkan learn manual. Antar jawaban ada delay acak
+  3-7 detik (progres menunjukkan sedang berpikir); soal dengarkan
+  tanpa transkrip dilewati seperti tombol "tidak bisa mendengar
+  sekarang" dan sesi tetap disubmit, jumlahnya disebut di ringkasan.
+  Progres satu pesan diedit, ketik `batal` menghentikan sebelum
+  submit (termasuk saat delay). Limit 1 per sesi.
   Learn/auto mengambil sesi latihan berikutnya dari server
   (GLOBAL_PRACTICE; materi bisa pengulangan, bukan jaminan node
   path terbaru — node aktif tidak bisa dipastikan dari API profil).

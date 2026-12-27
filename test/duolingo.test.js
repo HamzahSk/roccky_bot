@@ -709,6 +709,7 @@ test('auto solver: payload pasti, prompt AI, parse ketat', () => {
 
 const autoHarness = (overrides = {}) => {
    const aiCalls = []
+   const delays = []
    const result = learnHarness({
       ...overrides,
       api: {
@@ -718,10 +719,17 @@ const autoHarness = (overrides = {}) => {
             if (overrides.aiReply) return overrides.aiReply(messages, aiCalls.length)
             throw new Error('AI tidak boleh dipanggil untuk payload pasti')
          },
-         isAiGatewayConfigured: () => overrides.aiConfigured !== false
+         isAiGatewayConfigured: () => overrides.aiConfigured !== false,
+         // Delay manusiawi diinjeksi 0 di test agar suite cepat;
+         // overrides.sleep bisa menahan delay (test batal saat delay).
+         autoAnswerDelayMs: () => 0,
+         sleep: async ms => {
+            delays.push(ms)
+            if (overrides.sleep) return overrides.sleep(ms, delays.length)
+         }
       }
    })
-   return { ...result, aiCalls }
+   return { ...result, aiCalls, delays }
 }
 
 test('plugin auto: payload pasti tanpa AI, submit XP, label jujur', async () => {
@@ -856,4 +864,104 @@ test('plugin learn/auto: label sesi practice jujur, bukan lesson terbaru', async
    await run('help')
    assert.match(allText(sent), /duolingo auto \[1-3\]/)
    assert.match(allText(sent), /bukan jaminan node path terbaru/)
+})
+
+test('plugin auto: delay antar soal + listening dilewati, sesi tetap submit', async () => {
+   const session = () => ({
+      id: 'sesi-listen',
+      challenges: [
+         {
+            type: 'select', prompt: "Alin dito ang 'the weather'?",
+            choices: [{ text: 'the weather' }, { text: 'the city' }],
+            correctIndex: 0
+         },
+         { // dengarkan tanpa transkrip/jawaban payload: skip, jangan berhenti
+            type: 'listen', prompt: 'Pakinggan',
+            tts: 'https://d1vq87e9lcf771.cloudfront.net/audio.mp3'
+         },
+         {
+            type: 'translate', prompt: 'Ang panahon ay maganda.',
+            correctSolutions: ['The weather is nice.'],
+            choices: [{ text: 'The' }, { text: 'weather' }, { text: 'is' }, { text: 'nice' }]
+         }
+      ]
+   })
+   const submits = []
+   const { sent, run, user, delays, aiCalls } = autoHarness({
+      api: {
+         startDuolingoSession: async () => session(),
+         submitDuolingoSession: async (cookie, raw, { answers }) => {
+            submits.push(answers)
+            return { xpGained: 7 }
+         }
+      }
+   })
+   await run(`login ${COOKIE}`)
+   sent.length = 0
+   await run('auto')
+   await waitFor(() => /Auto learn selesai/.test(allText(sent)), 'auto listening selesai')
+   assert.equal(delays.length, 3) // delay sebelum tiap soal dijawab/dilewati
+   assert.match(allText(sent), /Sedang berpikir/)
+   assert.equal(aiCalls.length, 0) // listening tidak ditanyakan ke AI teks
+   assert.equal(submits.length, 1)
+   assert.equal(submits[0][1].skipped, true)
+   assert.equal(submits[0][1].listeningSkipped, true)
+   assert.equal(submits[0][1].answerText, '')
+   assert.equal(submits[0][2].answerText, 'The weather is nice.')
+   assert.match(allText(sent), /dilewati \(tidak bisa mendengar sekarang\)/)
+   assert.match(allText(sent), /Soal dengarkan dilewati \(tidak bisa mendengar sekarang\): 1/)
+   assert.match(allText(sent), /Total XP dari server: \+7/)
+   assert.equal(user.limit, 4)
+})
+
+test('plugin auto: semua soal listening tetap submit + laporan jujur', async () => {
+   const submits = []
+   const { sent, run } = autoHarness({
+      api: {
+         startDuolingoSession: async () => ({
+            id: 'sesi-listen-semua',
+            challenges: [
+               { type: 'listen', tts: 'https://d1vq87e9lcf771.cloudfront.net/a.mp3' },
+               {
+                  type: 'selectTranscription',
+                  tts: 'https://d1vq87e9lcf771.cloudfront.net/b.mp3',
+                  choices: [{ text: 'the weather' }, { text: 'the city' }]
+               }
+            ]
+         }),
+         submitDuolingoSession: async (cookie, raw, { answers }) => {
+            submits.push(answers)
+            return { xpGained: 0 }
+         }
+      }
+   })
+   await run(`login ${COOKIE}`)
+   await run('auto')
+   await waitFor(() => /Auto learn selesai/.test(allText(sent)), 'auto semua listening selesai')
+   assert.equal(submits.length, 1)
+   assert.ok(submits[0].every(answer => answer.skipped && answer.listeningSkipped))
+   assert.match(allText(sent), /Sesi selesai disubmit: 1\/1/)
+   assert.match(allText(sent), /Soal dengarkan dilewati \(tidak bisa mendengar sekarang\): 2/)
+})
+
+test('plugin auto: batal saat delay tidak submit + refund', async () => {
+   let releaseDelay
+   const gate = new Promise(resolve => { releaseDelay = resolve })
+   let submits = 0
+   const { sent, run, user } = autoHarness({
+      sleep: async () => { await gate },
+      api: {
+         submitDuolingoSession: async () => { submits += 1; return { xpGained: 10 } }
+      }
+   })
+   await run(`login ${COOKIE}`)
+   await run('auto')
+   await waitFor(() => /Sedang berpikir/.test(allText(sent)), 'auto sedang delay')
+   await run('batal')
+   assert.match(allText(sent), /Membatalkan auto learn/)
+   releaseDelay()
+   await waitFor(() => /Auto learn dibatalkan/.test(allText(sent)), 'auto batal saat delay')
+   assert.equal(submits, 0)
+   assert.equal(user.limit, 5)
+   assert.equal(user.duolingoAuto, undefined)
 })

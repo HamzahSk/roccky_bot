@@ -25,7 +25,10 @@
 // (lib/ai-gateway.js; bukan sesi .chatgpt cookie pengguna lain).
 // Berjalan di latar belakang (antrean per-chat tetap bebas) agar
 // ketik batal bisa menghentikan sebelum submit; progres satu pesan
-// diedit, limit 1 per sesi refund bila gagal/batal.
+// diedit, limit 1 per sesi refund bila gagal/batal. Antar jawaban ada
+// delay acak 3-7 detik (manusiawi); soal dengarkan tanpa transkrip
+// dilewati seperti tombol "tidak bisa mendengar sekarang", bukan
+// menghentikan sesi.
 //
 // Limit manual (limit: false): ambil data/learn 1 limit, refund bila
 // gagal mulai, data tidak tersedia, atau submit gagal total;
@@ -52,6 +55,10 @@ const LIMIT_COST = 1
 const COOLDOWN_MS = 5000
 const MAX_COOKIE_CHARS = 16384
 const LEARN_TTL_MS = 30 * 60 * 1000
+// Delay manusiawi auto learn antar jawaban (acak 3-7 detik) agar
+// prosesnya tidak selesai sekejap seperti bot; bisa diinjeksi di test.
+const AUTO_DELAY_MIN_MS = 3000
+const AUTO_DELAY_MAX_MS = 7000
 const MEDIA_LIMIT = 8 * 1024 * 1024
 
 const LANGUAGE_NAMES = {
@@ -157,6 +164,9 @@ export const createDuolingoPlugin = (deps = {}) => {
       buildDuolingoAiPrompt, parseDuolingoAiAnswer,
       // Auto learn memakai AI gateway bot (bukan sesi .chatgpt cookie).
       askAiGateway, isAiGatewayConfigured,
+      autoAnswerDelayMs: () => AUTO_DELAY_MIN_MS +
+         Math.floor(Math.random() * (AUTO_DELAY_MAX_MS - AUTO_DELAY_MIN_MS + 1)),
+      sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
       setDuolingoSession, getDuolingoSession, clearDuolingoSession,
       duolingoSessionStatus, assertDuolingoSessionSecret, validateDuolingoCookie,
       // Media soal hanya host Duolingo/CDN terverifikasi, bounded.
@@ -700,7 +710,7 @@ export const createDuolingoPlugin = (deps = {}) => {
          }
 
          const task = (async () => {
-            let done = 0, xpTotal = 0, xpUnknown = 0
+            let done = 0, xpTotal = 0, xpUnknown = 0, listeningSkippedTotal = 0
             const summaries = []
             let stopReason = null
             try {
@@ -723,25 +733,59 @@ export const createDuolingoPlugin = (deps = {}) => {
                   const challenges = session.challenges.map((raw, i) =>
                      api.normalizeDuolingoChallenge(raw, i, { allowUnknownAnswer: true }))
                   const supported = challenges.filter(item => item.kind !== 'unsupported')
-                  if (!supported.length)
+                  // Sesi yang isinya soal dengarkan semua tetap jalan:
+                  // semuanya dilewati (tidak bisa mendengar) lalu submit.
+                  if (!supported.length &&
+                     !challenges.some(item => api.duolingoChallengeNeedsAudio(item)))
                      throw new DuolingoError('API_ERROR',
                         'Sesi dari Duolingo tidak memuat soal yang bisa dikerjakan AI di chat.')
                   const answers = []
                   const lines = []
                   let correct = 0, wrong = 0, skipped = 0, aiUsed = 0
+                  let listeningSkipped = 0
                   for (const challenge of challenges) {
                      if (runState.cancelled) break
-                     if (challenge.kind === 'unsupported') {
+                     if (challenge.kind === 'unsupported' &&
+                        !api.duolingoChallengeNeedsAudio(challenge)) {
                         answers[challenge.index] = { correct: false, answerText: '', skipped: true }
                         skipped += 1
                         lines.push(`⏭️ ${challenge.type}: dilewati (tidak didukung di chat)`)
                         continue
                      }
+                     // Delay manusiawi sebelum menjawab/melewati soal,
+                     // progres menunjukkan sedang berpikir; batal dicek
+                     // lagi setelah delay agar tidak submit bila dibatalkan.
+                     await sendProgress(
+                        `🤖 *Auto learn ${courseTitle}* — sesi ${sessionNo}/${total}, ` +
+                        `soal ${correct + wrong + skipped + 1}/${challenges.length}\n` +
+                        `🤔 Sedang berpikir…\n` +
+                        `✅ ${correct} • ❌ ${wrong}${skipped ? ` • ⏭️ ${skipped}` : ''}` +
+                        `${aiUsed ? ` • AI dipakai ${aiUsed}x` : ''}\n` +
+                        `ℹ️ ${DUOLINGO_PRACTICE_LABEL}.\nBatal: ketik batal`)
+                     await api.sleep(api.autoAnswerDelayMs())
+                     if (runState.cancelled) break
+                     // Soal dengarkan tanpa transkrip: lewati seperti
+                     // tombol "tidak bisa mendengar sekarang" di aplikasi
+                     // (skipped + jawaban kosong), lanjut soal berikut —
+                     // jangan berhenti, sesi tetap disubmit.
+                     if (api.duolingoChallengeNeedsAudio(challenge)) {
+                        answers[challenge.index] = {
+                           correct: false, answerText: '', skipped: true,
+                           listeningSkipped: true
+                        }
+                        skipped += 1
+                        listeningSkipped += 1
+                        lines.push(`⏭️ ${truncate(challenge.prompt || challenge.type, 60)}: dilewati (tidak bisa mendengar sekarang)`)
+                        await sendProgress(
+                           `🤖 *Auto learn ${courseTitle}* — sesi ${sessionNo}/${total}, ` +
+                           `soal ${correct + wrong + skipped}/${challenges.length}\n` +
+                           `✅ ${correct} • ❌ ${wrong} • ⏭️ ${skipped} (🎧 ${listeningSkipped} dilewati)` +
+                           `${aiUsed ? ` • AI dipakai ${aiUsed}x` : ''}\n` +
+                           `ℹ️ ${DUOLINGO_PRACTICE_LABEL}.\nBatal: ketik batal`)
+                        continue
+                     }
                      let solved = api.solveDuolingoChallengePayload(challenge)
                      if (!solved) {
-                        if (api.duolingoChallengeNeedsAudio(challenge))
-                           throw new DuolingoError('AI_UNAVAILABLE',
-                              'Soal dengarkan tanpa transkrip tidak bisa dijawab AI teks (audio tidak dikirim ke AI).')
                         if (!api.isAiGatewayConfigured())
                            throw new DuolingoError('AI_UNAVAILABLE',
                               'AI gateway bot belum dikonfigurasi owner, jadi soal tanpa jawaban payload tidak bisa diselesaikan auto.')
@@ -794,12 +838,14 @@ export const createDuolingoPlugin = (deps = {}) => {
                      answers, startedAt, endedAt: Date.now()
                   })
                   done += 1
+                  listeningSkippedTotal += listeningSkipped
                   if (user.duolingoAuto) { user.duolingoAuto.done = done; requestWrite() }
                   if (result.xpGained != null) xpTotal += result.xpGained
                   else xpUnknown += 1
                   summaries.push([
                      `*Sesi ${sessionNo}* — ✅ ${correct} ❌ ${wrong}` +
                         `${skipped ? ` ⏭️ ${skipped}` : ''}` +
+                        `${listeningSkipped ? ` (🎧 ${listeningSkipped} dilewati)` : ''}` +
                         `${result.xpGained != null ? ` • ⭐ +${result.xpGained} XP` : ' • ⭐ XP tidak dilaporkan server'}`,
                      ...lines.slice(0, 12),
                      ...(lines.length > 12 ? [`…dan ${lines.length - 12} soal lain`] : [])
@@ -839,6 +885,9 @@ export const createDuolingoPlugin = (deps = {}) => {
                `🦉 Sesi selesai disubmit: ${done}/${total}`,
                `⭐ Total XP dari server: +${xpTotal}` +
                   `${xpUnknown ? ` (${xpUnknown} sesi XP tidak dilaporkan server, cek dashboard)` : ''}`,
+               ...(listeningSkippedTotal
+                  ? [`🎧 Soal dengarkan dilewati (tidak bisa mendengar sekarang): ${listeningSkippedTotal}`]
+                  : []),
                `ℹ️ Ini ${DUOLINGO_PRACTICE_LABEL}.`,
                ...(summaries.length ? ['', ...summaries] : []),
                ...(reason ? ['', reason] : []),

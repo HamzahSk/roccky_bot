@@ -196,8 +196,14 @@ bot AI gateway (`lib/ai-gateway.js`, never another user's `.chatgpt`
 cookie session) with a strict reply parser validated against the
 options/word bank; unconfigured/failing gateway or an invalid AI
 answer stops honestly, refunds unfinished sessions, and points to
-manual learn. It runs detached in the background (per-chat queue
-stays free) with one edited progress message, `user.duolingoAuto`
+manual learn. Listening challenges without a transcript are skipped
+like the app's can't-listen-now button (`skipped` + empty answer in
+the submit payload; no verified `cantListen` field exists in
+community sources) and the session still submits, with the skipped
+count in the summary. It runs detached in the background (per-chat
+queue stays free) with a random 3-7 s human-like delay before each
+answer (progress shows thinking; cancel is re-checked after the
+delay), one edited progress message, `user.duolingoAuto`
 state, typed `batal` cancelling before submit, course choice shared
 with learn, and 1 limit per session (partner/owner free, 5 s
 cooldown, max 3 sessions per command); XP is summed only from submit
