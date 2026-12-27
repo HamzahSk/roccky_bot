@@ -156,17 +156,21 @@ export default {
          await m.react('🕒')
          try {
             const profile = await getProfile(auth)
+            const courses = profile?.courses || []
+            const activeCourse = courses.find(c => c.learningLanguage === profile?.learningLanguage) || courses[0] || {}
             const lines = [
                '🦉 *Dashboard Duolingo*',
                '',
                `*Nama*: ${profile?.name || profile?.username || '—'}`,
-               `*XP*: ${profile?.xp || profile?.totalXp || '—'}`,
-               `*Streak*: ${profile?.streak || profile?.streakDays || '—'} hari`,
+               `*Username*: ${profile?.username || '—'}`,
+               `*XP*: ${profile?.xp || activeCourse?.xp || '—'}`,
+               `*Streak*: ${profile?.streak || '—'} hari`,
                `*Level*: ${profile?.level || '—'}`,
-               `*Bahasa*: ${profile?.learningLanguage || profile?.targetLanguage || '—'}`,
-               `*Crown*: ${profile?.crown || profile?.totalCrowns || '—'}`,
-               `*Lingot*: ${profile?.lingot || '—'}`,
-               `*Gem*: ${profile?.gem || '—'}`,
+               `*Bahasa*: ${profile?.learningLanguage || '—'}`,
+               `*Crowns*: ${profile?.crowns || activeCourse?.crowns || '—'}`,
+               `*Lingots*: ${profile?.lingots || '—'}`,
+               `*Gems*: ${profile?.gems || '—'}`,
+               `*Courses*: ${courses.length} aktif`,
                '',
                'Mau lihat apa? Ketik:',
                `${prefix} progress — detail progress`,
@@ -190,17 +194,21 @@ export default {
          await m.react('🕒')
          try {
             const profile = await getProfile(auth)
+            const courses = profile?.courses || []
+            const activeCourse = courses.find(c => c.learningLanguage === profile?.learningLanguage) || courses[0] || {}
             const lines = [
                '📊 *Progress Duolingo*',
                '',
                `*Nama*: ${profile?.name || profile?.username || '—'}`,
-               `*XP*: ${profile?.xp || profile?.totalXp || '—'}`,
-               `*Streak*: ${profile?.streak || profile?.streakDays || '—'} hari`,
+               `*Username*: ${profile?.username || '—'}`,
+               `*XP*: ${profile?.xp || activeCourse?.xp || '—'}`,
+               `*Streak*: ${profile?.streak || '—'} hari`,
                `*Level*: ${profile?.level || '—'}`,
-               `*Bahasa*: ${profile?.learningLanguage || profile?.targetLanguage || '—'}`,
-               `*Crown*: ${profile?.crown || profile?.totalCrowns || '—'}`,
-               `*Lingot*: ${profile?.lingot || '—'}`,
-               `*Gem*: ${profile?.gem || '—'}`,
+               `*Bahasa*: ${profile?.learningLanguage || '—'}`,
+               `*Crowns*: ${profile?.crowns || activeCourse?.crowns || '—'}`,
+               `*Lingots*: ${profile?.lingots || '—'}`,
+               `*Gems*: ${profile?.gems || '—'}`,
+               `*Courses*: ${courses.length} aktif`,
             ].filter(Boolean).join('\n')
             await m.reply(splitText(lines)[0])
          } catch (error) {
@@ -218,6 +226,10 @@ export default {
          await m.react('🕒')
          try {
             const board = await getLeaderboard(auth)
+            if (!board || board.message) {
+               await m.reply(`🏆 *Duolingo Leaderboard*\n\n${board?.message || 'Leaderboard tidak tersedia via API Duolingo.'}`)
+               return
+            }
             let lines = ['🏆 *Duolingo Leaderboard*', '']
             const entries = board?.users || board?.leaderboard || board || []
             entries.slice(0, 10).forEach((e, i) => {
@@ -239,6 +251,10 @@ export default {
          await m.react('🕒')
          try {
             const stories = await getStories(auth)
+            if (!stories || stories.message) {
+               await m.reply(`📖 *Duolingo Stories*\n\n${stories?.message || 'Stories tidak tersedia via API Duolingo.'}`)
+               return
+            }
             const list = stories?.stories || stories?.data || stories || []
             let lines = ['📖 *Duolingo Stories*', '']
             list.slice(0, 10).forEach((s, i) => {
@@ -261,6 +277,10 @@ export default {
          try {
             const ach = await getAchievements(auth)
             const list = ach?.achievements || ach?.data || ach || []
+            if (!list || list.length === 0) {
+               await m.reply('🏅 *Duolingo Achievements*\n\nBelum ada achievements yang tersedia.')
+               return
+            }
             let lines = ['🏅 *Duolingo Achievements*', '']
             list.slice(0, 10).forEach((a, i) => {
                lines.push(`${i + 1}. ${a?.name || a?.title || '—'} — ${a?.status || '—'}`)
