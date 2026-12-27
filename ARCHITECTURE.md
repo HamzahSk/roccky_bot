@@ -139,8 +139,18 @@ profile payload happens to carry them, otherwise an honest unavailable
 reply with limit refunded — never a guessed 404 endpoint.
 Sessions are per-user AES-256-GCM records (`lib/duolingo-session.js`,
 same sessionSecret pattern; login private-chat only, verified before
-storing, `jwt_token` required); legacy plaintext `user.duolingoAuth`
-records migrate to the encrypted record on first use and are deleted.
+storing, `jwt_token` required). Login accepts a browser cookie
+(normalized tolerantly — malformed extra pairs such as a spaced
+`g_state` JSON are dropped, matching the loose verifier; a strict
+validator previously rejected cookies the verifier accepted, so status
+showed logged in while the dashboard errored) or email/username +
+password (`POST /2023-05-23/login` `{identifier,password,distinctId}`,
+falling back to documented `POST /login` `{login,password}` only on
+404/405; JWT captured from the `jwt` header/Set-Cookie/body, failure
+field and captcha/2FA/rate-limit mapped to honest Indonesian errors
+with cookie-login fallback; the password is never stored or logged).
+Legacy plaintext `user.duolingoAuth` records migrate to the encrypted
+record on first use and are deleted.
 Data commands reserve 1 limit manually (refund on failure/unavailable,
 partner/owner free, 5 s per-user cooldown); menu/login/status/logout
 are free. Scraper exports are duolingo-prefixed so the #scrap namespace

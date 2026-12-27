@@ -1,20 +1,23 @@
 // plugins/tools/duolingo.js — .duolingo: dashboard/progress/courses/
-// achievements Duolingo memakai cookie sesi pengguna sendiri
-// (terenkripsi per pengguna, lib/duolingo-session.js; pola busuu).
-// Login cookie hanya di chat pribadi, tidak pernah di-echo, dan sesi
-// plaintext lama (user.duolingoAuth dari versi sebelumnya) dimigrasi
+// achievements Duolingo memakai sesi pengguna sendiri (terenkripsi per
+// pengguna, lib/duolingo-session.js; pola busuu). Login hanya di chat
+// pribadi, dua cara: cookie browser atau email/username + password
+// (password tidak disimpan/di-echo; sesi hasil login yang disimpan).
+// Sesi plaintext lama (user.duolingoAuth dari versi sebelumnya) dimigrasi
 // ke record terenkripsi saat pertama dipakai lalu dihapus.
 //
 // Limit manual (limit: false): ambil data 1 limit, refund bila gagal
 // atau data tidak tersedia; menu/help/login/status/logout gratis.
 // Partner/owner bebas limit.
 import {
-   verifyDuolingoCookie, getDuolingoProfile, getDuolingoLeaderboard,
-   getDuolingoStories, getDuolingoAchievements, DuolingoError
+   verifyDuolingoCookie, loginDuolingoWithPassword, getDuolingoProfile,
+   getDuolingoLeaderboard, getDuolingoStories, getDuolingoAchievements,
+   DuolingoError
 } from '../../lib/scrapers/duolingo-v2.js'
 import {
    setDuolingoSession, getDuolingoSession, clearDuolingoSession,
-   duolingoSessionStatus, assertDuolingoSessionSecret, DuolingoSessionError
+   duolingoSessionStatus, assertDuolingoSessionSecret, validateDuolingoCookie,
+   DuolingoSessionError
 } from '../../lib/duolingo-session.js'
 import { reportError } from '../../lib/runtime.js'
 
@@ -92,10 +95,11 @@ const helpText = prefix => [
    '',
    '*Akun (chat pribadi saja)*',
    `${prefix}duolingo login <cookie> — login via cookie browser`,
+   `${prefix}duolingo login <email/username> <password> — login via password (password tidak disimpan)`,
    `${prefix}duolingo status — status login`,
    `${prefix}duolingo logout — hapus sesi tersimpan`,
    '',
-   '⚠️ Cookie Duolingo adalah kunci akunmu: kirim hanya di chat pribadi, jangan bagikan ke siapa pun, hapus pesan cookie setelah login. Sesi disimpan terenkripsi per pengguna.',
+   '⚠️ Cookie/password Duolingo adalah kunci akunmu: kirim hanya di chat pribadi, jangan bagikan ke siapa pun, hapus pesan login setelah berhasil. Sesi disimpan terenkripsi per pengguna; password tidak pernah disimpan.',
    'Cara ambil cookie: buka duolingo.com di browser (sudah login), DevTools → Application → Cookies → duolingo.com, salin semua cookie sebagai nama=nilai; nama2=nilai2 (harus ada jwt_token).',
    '',
    'Ambil data: limit 1 (refund bila gagal). Menu/login/status gratis.'
@@ -103,10 +107,10 @@ const helpText = prefix => [
 
 export const createDuolingoPlugin = (deps = {}) => {
    const api = {
-      verifyDuolingoCookie, getDuolingoProfile, getDuolingoLeaderboard,
-      getDuolingoStories, getDuolingoAchievements,
+      verifyDuolingoCookie, loginDuolingoWithPassword, getDuolingoProfile,
+      getDuolingoLeaderboard, getDuolingoStories, getDuolingoAchievements,
       setDuolingoSession, getDuolingoSession, clearDuolingoSession,
-      duolingoSessionStatus, assertDuolingoSessionSecret,
+      duolingoSessionStatus, assertDuolingoSessionSecret, validateDuolingoCookie,
       ...deps
    }
    const lastUse = new Map()
@@ -191,7 +195,7 @@ export const createDuolingoPlugin = (deps = {}) => {
             return m.reply(`❌ ${error.message}`)
          }
          if (!cookie)
-            return m.reply(`❌ Belum login ke Duolingo. Login dulu di chat pribadi:\n${prefix}duolingo login <cookie>\nKetik ${prefix}duolingo help untuk cara ambil cookie.`)
+            return m.reply(`❌ Belum login ke Duolingo. Login dulu di chat pribadi:\n${prefix}duolingo login <cookie>\natau ${prefix}duolingo login <email/username> <password>\nKetik ${prefix}duolingo help untuk caranya.`)
          const now = Date.now()
          if (now - (lastUse.get(m.sender) || 0) < COOLDOWN_MS)
             return m.reply('⏳ Tunggu sebentar sebelum mengambil data Duolingo lagi.')
@@ -223,37 +227,61 @@ export const createDuolingoPlugin = (deps = {}) => {
       if (['help', 'bantuan', 'menu', 'cara'].includes(sub))
          return sendButtons(helpText(prefix), menuButtons())
 
-      // ---------- LOGIN COOKIE (chat pribadi saja) ----------
+      // ---------- LOGIN (chat pribadi saja) ----------
+      // Dua bentuk: login <cookie> (memuat jwt_token=/';'/JWT polos) atau
+      // login <email/username> <password> (token pertama identifier,
+      // sisanya password utuh termasuk spasi). Password tidak disimpan.
       if (sub === 'login') {
          if (isGroupChat)
-            return m.reply('🔒 Login Duolingo hanya bisa di chat pribadi, demi keamanan cookienya. Jangan pernah mengirim cookie di grup.')
+            return m.reply('🔒 Login Duolingo hanya bisa di chat pribadi, demi keamanan cookie/passwordnya. Jangan pernah mengirimnya di grup.')
          if (!user || typeof user !== 'object')
             return m.reply('❌ Data pengguna tidak tersedia.')
          if (!rest)
-            return m.reply(`👉🏻 *Contoh*: ${prefix}duolingo login jwt_token=...; logged_in=...\n\nCara ambil:\n1. Buka duolingo.com di browser (sudah login)\n2. DevTools → Application → Cookies → duolingo.com\n3. Salin semua cookie sebagai nama=nilai; nama2=nilai2`)
+            return m.reply(`👉🏻 *Contoh cookie*: ${prefix}duolingo login jwt_token=...; logged_in=...\n👉🏻 *Contoh password*: ${prefix}duolingo login email@contoh.com passwordkamu\n\nCara ambil cookie:\n1. Buka duolingo.com di browser (sudah login)\n2. DevTools → Application → Cookies → duolingo.com\n3. Salin semua cookie sebagai nama=nilai; nama2=nilai2`)
          if (rest.length > MAX_COOKIE_CHARS)
-            return m.reply('❌ Cookie terlalu panjang.')
+            return m.reply('❌ Input login terlalu panjang.')
          try { api.assertDuolingoSessionSecret() } catch (error) {
             return m.reply(`❌ ${error.message}`)
          }
+         const looksLikeCookie = /jwt_token\s*=/.test(rest) || rest.includes(';') ||
+            /^cookie\s*:/i.test(rest) || /^Bearer\s+\S+$/i.test(rest) ||
+            /^[A-Za-z0-9_-]+={0,2}\.[A-Za-z0-9_-]+={0,2}\.[A-Za-z0-9_-]+={0,2}$/.test(rest)
          await react('🕒')
          try {
-            const verified = await api.verifyDuolingoCookie(rest)
-            if (!verified.valid) {
-               await react('❌')
-               return m.reply(`❌ Cookie tidak valid: ${verified.reason}\n\n💡 Cara perbaiki:\n1. Pastikan login di duolingo.com di browser\n2. DevTools → Application → Cookies → duolingo.com\n3. Salin semua cookie (harus ada jwt_token)\n4. Coba lagi: ${prefix}duolingo login <cookie_baru>`)
+            let cookie, verified
+            if (looksLikeCookie) {
+               // Normalisasi DULU (buang pasangan rusak seperti g_state
+               // ber-spasi), baru verifikasi + simpan bentuk yang sama —
+               // login yang berhasil tidak boleh gagal saat dashboard.
+               cookie = api.validateDuolingoCookie(rest)
+               verified = await api.verifyDuolingoCookie(cookie)
+               if (!verified.valid) {
+                  await react('❌')
+                  return m.reply(`❌ Cookie tidak valid: ${verified.reason}\n\n💡 Cara perbaiki:\n1. Pastikan login di duolingo.com di browser\n2. DevTools → Application → Cookies → duolingo.com\n3. Salin semua cookie (harus ada jwt_token)\n4. Coba lagi: ${prefix}duolingo login <cookie_baru>`)
+               }
+            } else {
+               const space = rest.search(/\s/)
+               const identifier = space === -1 ? rest : rest.slice(0, space)
+               const password = space === -1 ? '' : rest.slice(space).trim()
+               if (!password) {
+                  await react('❌')
+                  return m.reply(`❌ Format login belum lengkap.\n👉🏻 Cookie: ${prefix}duolingo login <cookie>\n👉🏻 Password: ${prefix}duolingo login <email/username> <password>`)
+               }
+               const loggedIn = await api.loginDuolingoWithPassword(identifier, password)
+               cookie = loggedIn.cookie
+               verified = loggedIn
             }
-            api.setDuolingoSession(user, m.sender, rest)
+            api.setDuolingoSession(user, m.sender, cookie)
             delete user.duolingoAuth
             user.duolingoUsername = verified.username
             requestWrite()
             await react('✅')
             return sendButtons(
-               `✅ Login Duolingo berhasil!\nAkun: ${verified.username}\nSesi disimpan terenkripsi untuk akunmu. Hapus pesan cookie tadi ya.\n\n${formatDuolingoProfile(verified.profile, prefix)}`,
+               `✅ Login Duolingo berhasil!\nAkun: ${verified.username}\nSesi disimpan terenkripsi untuk akunmu. Hapus pesan login tadi ya.\n\n${formatDuolingoProfile(verified.profile, prefix)}`,
                menuButtons())
          } catch (error) {
             await react('❌')
-            if (error instanceof DuolingoSessionError)
+            if (error instanceof DuolingoSessionError || error instanceof DuolingoError)
                return m.reply(`❌ ${error.message}`)
             reportError('Plugin tools/duolingo login', error)
             return m.reply('❌ Login Duolingo gagal. Coba lagi nanti.')
@@ -279,7 +307,7 @@ export const createDuolingoPlugin = (deps = {}) => {
       if (sub === 'status' || sub === 'akun') {
          const status = api.duolingoSessionStatus(user)
          if (!status.loggedIn && !loggedIn())
-            return m.reply(`❌ Belum login ke Duolingo. Login dulu di chat pribadi:\n${prefix}duolingo login <cookie>`)
+            return m.reply(`❌ Belum login ke Duolingo. Login dulu di chat pribadi:\n${prefix}duolingo login <cookie>\natau ${prefix}duolingo login <email/username> <password>`)
          const since = status.since
             ? `\nSejak: ${new Date(status.since).toLocaleString('id-ID', { timeZone: global.localTimezone || 'Asia/Jakarta' })}`
             : ''

@@ -2,8 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
    parseDuolingoCookie, duolingoUserId, normalizeDuolingoProfile,
-   verifyDuolingoCookie, getDuolingoProfile, getDuolingoLeaderboard, getDuolingoStories,
-   DuolingoError
+   verifyDuolingoCookie, loginDuolingoWithPassword, getDuolingoProfile,
+   getDuolingoLeaderboard, getDuolingoStories, DuolingoError
 } from '../lib/scrapers/duolingo-v2.js'
 import {
    setDuolingoSession, getDuolingoSession, clearDuolingoSession,
@@ -205,6 +205,12 @@ const harness = (overrides = {}) => {
    const api = {
       verifyDuolingoCookie: async () => overrides.verified ??
          { valid: true, username: 'rocky', profile: normalizeDuolingoProfile(profileFixture) },
+      loginDuolingoWithPassword: async (identifier, password) => {
+         overrides.loginCapture?.push({ identifier, password })
+         if (overrides.loginError) throw overrides.loginError
+         return { cookie: COOKIE, username: 'rocky', profile: normalizeDuolingoProfile(profileFixture) }
+      },
+      validateDuolingoCookie,
       getDuolingoProfile: async () => {
          if (overrides.profileError) throw overrides.profileError
          return normalizeDuolingoProfile(profileFixture)
@@ -303,4 +309,131 @@ test('plugin: belum login dashboard = menu gratis, fallback teks tanpa tombol', 
    assert.equal(user.limit, 5)
    assert.match(allText(sent), /\.duolingo login <cookie>/)
    assert.doesNotMatch(allText(sent), /duolingoduolingo/)
+})
+
+// Cookie browser realistis: pasangan ekstra ber-spasi (g_state JSON)
+// yang lolos verify longgar tapi dulu ditolak validate ketat.
+const MESSY_COOKIE = `${COOKIE}; g_state={"i_l": 0}; segmen-rusak; __cf_bm=abc.def`
+
+test('reproduksi bug live: cookie berantakan login -> status -> dashboard sukses', async () => {
+   assert.equal(validateDuolingoCookie(MESSY_COOKIE), `${COOKIE}; __cf_bm=abc.def`)
+   assert.equal(validateDuolingoCookie(`Bearer ${jwt(7)}`), `jwt_token=${jwt(7)}`)
+   const { sent, run, user } = harness()
+   await run(`login ${MESSY_COOKIE}`)
+   assert.match(allText(sent), /Login Duolingo berhasil/)
+   await run('status')
+   assert.match(allText(sent), /Sudah login ke Duolingo/)
+   sent.length = 0
+   await run('progress')
+   assert.match(allText(sent), /Progress Duolingo/)
+   assert.doesNotMatch(allText(sent), /Format cookie/)
+   assert.equal(getDuolingoSession(user, '6281@s.whatsapp.net', SECRET),
+      `${COOKIE}; __cf_bm=abc.def`)
+})
+
+test('reproduksi bug live: sesi plaintext lama berantakan dimigrasi, dashboard sukses', async () => {
+   const user = {
+      limit: 5, limitResetDate: '2026-12-27',
+      duolingoAuth: MESSY_COOKIE, duolingoUsername: 'rocky_ajah'
+   }
+   const { sent, run } = harness({ user })
+   await run('status')
+   assert.match(allText(sent), /Sudah login ke Duolingo/)
+   sent.length = 0
+   await run('progress')
+   assert.match(allText(sent), /Progress Duolingo/)
+   assert.doesNotMatch(allText(sent), /Format cookie/)
+   assert.equal(user.duolingoAuth, undefined)
+   assert.ok(user.duolingoSession?.data)
+})
+
+test('login password: identifier + password ber-spasi, password tidak tersimpan', async () => {
+   const loginCapture = []
+   const { sent, run, user } = harness({ loginCapture })
+   await run('login rocky@example.com kata sandi rahasia')
+   assert.deepEqual(loginCapture, [{ identifier: 'rocky@example.com', password: 'kata sandi rahasia' }])
+   assert.match(allText(sent), /Login Duolingo berhasil/)
+   assert.doesNotMatch(allText(sent), /kata sandi/)
+   assert.equal(JSON.stringify(user).includes('kata sandi'), false)
+   assert.equal(getDuolingoSession(user, '6281@s.whatsapp.net', SECRET), COOKIE)
+   sent.length = 0
+   await run('progress')
+   assert.match(allText(sent), /Progress Duolingo/)
+
+   const usernameLogin = harness({ loginCapture: [] })
+   await usernameLogin.run('login rocky_ajah sandi123')
+   assert.match(allText(usernameLogin.sent), /Login Duolingo berhasil/)
+})
+
+test('login password salah + login grup kedua cara ditolak', async () => {
+   const failing = harness({
+      loginError: new DuolingoError('INVALID_CREDENTIALS',
+         'Login Duolingo gagal: email/username atau password salah.')
+   })
+   await failing.run('login rocky@example.com salahpassword')
+   assert.match(allText(failing.sent), /password salah/)
+   assert.doesNotMatch(allText(failing.sent), /salahpassword/)
+   assert.equal(failing.user.duolingoSession, undefined)
+
+   const group = harness({ loginCapture: [] })
+   await group.run('login rocky@example.com sandi123', { group: true })
+   assert.match(allText(group.sent), /chat pribadi/)
+   assert.equal(group.user.duolingoSession, undefined)
+})
+
+test('scraper login password: JWT dari header jwt, profil terverifikasi', async () => {
+   const capture = []
+   const fetchImpl = async (url, init) => {
+      capture.push({ url: String(url), init })
+      if (String(url).endsWith('/2023-05-23/login'))
+         return new Response(JSON.stringify({ user_id: 123456 }), {
+            status: 200,
+            headers: { 'content-type': 'application/json', jwt: jwt(123456) }
+         })
+      return new Response(JSON.stringify(profileFixture), {
+         status: 200, headers: { 'content-type': 'application/json' }
+      })
+   }
+   const result = await loginDuolingoWithPassword('rocky@example.com', 'sandi rahasia',
+      { fetchImpl, distinctId: 'test-distinct' })
+   assert.equal(result.username, 'rocky')
+   assert.equal(result.cookie, `jwt_token=${jwt(123456)}`)
+   assert.equal(capture[0].url, 'https://www.duolingo.com/2023-05-23/login')
+   assert.deepEqual(JSON.parse(capture[0].init.body),
+      { identifier: 'rocky@example.com', password: 'sandi rahasia', distinctId: 'test-distinct' })
+   assert.equal(JSON.stringify(result).includes('sandi'), false)
+})
+
+test('scraper login password: failure 200 = kredensial salah, captcha jujur, fallback 404', async () => {
+   const wrong = async () => new Response(JSON.stringify({ failure: 'invalid_credentials' }), {
+      status: 200, headers: { 'content-type': 'application/json' }
+   })
+   await assert.rejects(loginDuolingoWithPassword('rocky', 'sandi-salah-xyz', { fetchImpl: wrong }),
+      error => error.code === 'INVALID_CREDENTIALS' && !error.message.includes('sandi-salah-xyz'))
+
+   const captcha = async () => new Response(JSON.stringify({ failure: 'captcha_required' }), {
+      status: 403, headers: { 'content-type': 'application/json' }
+   })
+   await assert.rejects(loginDuolingoWithPassword('rocky', 'sandi', { fetchImpl: captcha }),
+      error => error.code === 'LOGIN_BLOCKED' && /cookie/.test(error.message))
+
+   const urls = []
+   const fallback = async url => {
+      urls.push(String(url))
+      if (urls.length === 1) return new Response('{}', { status: 404 })
+      if (String(url).endsWith('/login'))
+         return new Response(JSON.stringify({ user_id: 123456 }), {
+            status: 200,
+            headers: {
+               'content-type': 'application/json',
+               'set-cookie': `jwt_token=${jwt(123456)}; Path=/; HttpOnly`
+            }
+         })
+      return new Response(JSON.stringify(profileFixture), {
+         status: 200, headers: { 'content-type': 'application/json' }
+      })
+   }
+   const result = await loginDuolingoWithPassword('rocky', 'sandi', { fetchImpl: fallback })
+   assert.equal(result.username, 'rocky')
+   assert.equal(urls[1], 'https://www.duolingo.com/login')
 })
