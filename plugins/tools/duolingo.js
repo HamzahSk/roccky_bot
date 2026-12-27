@@ -107,7 +107,7 @@ export default {
          try {
             const verified = await verifyDuolingoCookie(rest)
             if (!verified.valid) {
-               await m.reply(`❌ Cookie tidak valid: ${verified.reason}. Coba ambil cookie ulang dari browser.`)
+               await m.reply(`❌ Cookie tidak valid: ${verified.reason}\n\n💡 Cara perbaiki:\n1. Pastikan login di duolingo.com di browser\n2. DevTools → Application → Cookies → duolingo.com\n3. Salin semua cookie (jwt_token, logged_in, dll)\n4. Coba lagi: ${prefix} login <cookie_baru>`)
                return
             }
             db.updateUser(m.sender, { duolingoAuth: rest, duolingoUsername: verified.username })
@@ -178,7 +178,7 @@ export default {
          } catch (error) {
             reportError('Duolingo dashboard', error)
             await m.react('❌')
-            await m.reply(`❌ Gagal ambil dashboard: ${error.message}. Coba ${prefix} logout lalu login ulang.`)
+            await m.reply(`❌ Gagal ambil dashboard: ${error.message}\n💡 Coba ${prefix} logout lalu ${prefix} login <cookie_baru>`)
          }
          return
       }
@@ -206,7 +206,7 @@ export default {
          } catch (error) {
             reportError('Duolingo progress', error)
             await m.react('❌')
-            await m.reply(`❌ Gagal ambil progress: ${error.message}. Coba ${prefix} logout lalu login ulang.`)
+            await m.reply(`❌ Gagal ambil progress: ${error.message}\n💡 Coba ${prefix} logout lalu ${prefix} login <cookie_baru>`)
          }
          return
       }
@@ -227,7 +227,7 @@ export default {
          } catch (error) {
             reportError('Duolingo leaderboard', error)
             await m.react('❌')
-            await m.reply(`❌ Gagal ambil leaderboard: ${error.message}.`)
+            await m.reply(`❌ Gagal ambil leaderboard: ${error.message}\n💡 Coba ${prefix} logout lalu ${prefix} login <cookie_baru>`)
          }
          return
       }
@@ -248,7 +248,7 @@ export default {
          } catch (error) {
             reportError('Duolingo stories', error)
             await m.react('❌')
-            await m.reply(`❌ Gagal ambil stories: ${error.message}.`)
+            await m.reply(`❌ Gagal ambil stories: ${error.message}\n💡 Coba ${prefix} logout lalu ${prefix} login <cookie_baru>`)
          }
          return
       }
@@ -269,7 +269,7 @@ export default {
          } catch (error) {
             reportError('Duolingo achievements', error)
             await m.react('❌')
-            await m.reply(`❌ Gagal ambil achievements: ${error.message}.`)
+            await m.reply(`❌ Gagal ambil achievements: ${error.message}\n💡 Coba ${prefix} logout lalu ${prefix} login <cookie_baru>`)
          }
          return
       }
