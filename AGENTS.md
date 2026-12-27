@@ -39,6 +39,7 @@ lib/
   owner-settings.js         owner chat overrides: AI gateway fields + whitelisted config globals
   pintarnya-session.js      per-user Pintarnya cookie sessions, AES-256-GCM at rest (sessionSecret)
   busuu-session.js          per-user Busuu cookie sessions, AES-256-GCM at rest (sessionSecret)
+  duolingo-session.js       per-user Duolingo cookie sessions, AES-256-GCM at rest (sessionSecret)
   chatgpt-session.js        per-user ChatGPT cookie jar + state, AES-256-GCM at rest (sessionSecret)
   capcut-session.js         per-user CapCut account session, AES-256-GCM at rest (sessionSecret)
   amrender.js               Alight Motion render client: GitHub Actions dispatch/poll/artifact (config amrender)
@@ -83,6 +84,8 @@ workers/form-relay/         legacy Cloudflare Worker relay for the old .daftar m
     chatgpt.js             ChatGPT web per-user cookie session (sentinel PoW, SSE chat, upload, picture_v2 images)
     mlbb.js                Mobile Legends stalk via Moonton game protocol (guest TCP/SDP/zstd, serialized guest mutex)
     busuu.js               Busuu dashboard/courses/progress/next lesson + submit user answers (per-user cookie, api.busuu.com only)
+    duolingo-v2.js         Duolingo profile/dashboard/courses/achievements reads (per-user cookie, www.duolingo.com only, core-field fallback)
+    chatgpt-v2.js          standalone ChatGPT v2 scraper (not wired to a plugin; generic export names)
     templateviral.js       Template Viral catalog (templateviral.web.id public SSR pages only, AM preset + CapCut template metadata, cover/preview assets)
   components/              scheduler, maintenance, quizzes, reminders, moderation
 plugins/                   bot commands and passive events, grouped by responsibility

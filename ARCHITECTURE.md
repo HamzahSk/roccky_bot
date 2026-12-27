@@ -117,6 +117,34 @@ finished, `POST /v3/progress` exercise completion, GraphQL `me.id` for
 the v3 user UUID) — verified live 2026-12-25 via the scrape-agent probe.
 Unsupported exercise types are skipped honestly, never submitted as
 correct. Learn state lives on the user record with a 30-minute expiry.
+Duolingo (`.duolingo`, `plugins/tools/duolingo.js`, category `tools`,
+`limit: false` manual) reads the user's own profile from
+`www.duolingo.com/2017-06-30/users/{id}?fields=...` (id from the
+`jwt_token` cookie's JWT `sub` claim) via `lib/scrapers/duolingo-v2.js`
+through the bounded transport: host locked to `www.duolingo.com`,
+redirects only to the same host, 2 MiB/25 s caps, named Indonesian
+errors, cookie never echoed. Live web-session mapping on 2026-12-27
+(read-only) verified all 15 extended fields accepted together —
+`id,username,name,streak,totalXp,learningLanguage,fromLanguage,
+courses,achievements,streakData,currentCourseId,creationDate,hasPlus,
+lingots,gems` — with courses as `{title,xp,crowns,...}` objects,
+achievements possibly an empty array, and `streakData.currentStreak.
+length`/`longestStreak` backing the streak display; `/users/me` is
+invalid, the integer JWT-sub id is required. Extended is tried first
+and a 400/404 retries a core subset of the verified fields so the
+dashboard still works. Leaderboard/stories have no verified endpoint
+(web league participants only appear after joining the running week;
+stories are absent from web navigation): they render only if the
+profile payload happens to carry them, otherwise an honest unavailable
+reply with limit refunded — never a guessed 404 endpoint.
+Sessions are per-user AES-256-GCM records (`lib/duolingo-session.js`,
+same sessionSecret pattern; login private-chat only, verified before
+storing, `jwt_token` required); legacy plaintext `user.duolingoAuth`
+records migrate to the encrypted record on first use and are deleted.
+Data commands reserve 1 limit manually (refund on failure/unavailable,
+partner/owner free, 5 s per-user cooldown); menu/login/status/logout
+are free. Scraper exports are duolingo-prefixed so the #scrap namespace
+merge cannot overwrite them (chatgpt-v2.js owns the generic names).
 Pinterest is split by responsibility: downloader `.pin`
 (`plugins/download/pin.js`, ID/URL, carousel/story albums, HLS-only pins
 reported honestly instead of sending `.m3u8`) and search

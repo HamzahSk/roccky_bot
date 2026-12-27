@@ -292,13 +292,15 @@ test('allowlist upload: byteoversea diterima, host mirip ditolak menyebut hostna
          ? () => json({ Result: { InnerUploadAddress: { UploadNodes: [{ UploadHost: host, SessionKey: 'sess', StoreInfos: [{ StoreUri: 'bucket/oid123', Auth: 'auth123' }] }] } } })
          : handler
    ])
-   const ok = mock(routesWithHost('tos-d-alisg16-up.byteoversea.com'))
-   const data = await capcutRender(session, {
-      templateId: TID, images: [{ buffer: jpeg(), filename: 'photo.jpg' }],
-      workspaceId: '11111111111', spaceId: '22222222222', fetchImpl: ok.fetchImpl, pollIntervalMs: 1
-   })
-   assert.equal(data.videoBuffer.toString(), 'fake-mp4')
-   for (const host of ['evilbyteoversea.com', 'byteoversea.com.evil.com']) {
+   for (const host of ['tos-d-alisg16-up.byteoversea.com', 'imagex-sg.tosv.com', 'tos-up.bytedanceapi.com', 'vod.byteplusapi.com']) {
+      const ok = mock(routesWithHost(host))
+      const data = await capcutRender(session, {
+         templateId: TID, images: [{ buffer: jpeg(), filename: 'photo.jpg' }],
+         workspaceId: '11111111111', spaceId: '22222222222', fetchImpl: ok.fetchImpl, pollIntervalMs: 1
+      })
+      assert.equal(data.videoBuffer.toString(), 'fake-mp4', host)
+   }
+   for (const host of ['evilbyteoversea.com', 'byteoversea.com.evil.com', 'eviltosv.com', 'tosv.com.evil.com']) {
       const bad = mock(routesWithHost(host))
       await assert.rejects(capcutRender(session, {
          templateId: TID, images: [{ buffer: jpeg(), filename: 'photo.jpg' }],

@@ -323,6 +323,32 @@ pengguna sendiri:
 - Owner: isi `sessionSecret` di `config.js` (string acak minimal 32
   karakter) agar login bisa disimpan; tanpa itu login ditolak.
 
+## Duolingo (WhatsApp)
+
+Dashboard Duolingo, kategori `tools`, memakai cookie sesi pengguna sendiri:
+
+- `.duolingo` — dashboard akun (XP, streak + terpanjang, Plus, bahasa,
+  crowns, lingots, gems) dengan tombol Progress/Courses/Achievements.
+  `.duolingo progress`, `.duolingo courses` (judul/XP/crowns per kursus),
+  `.duolingo achievements` (daftar kosong ditampilkan apa adanya).
+  Field profil terverifikasi live 2026-12-27: 15 field
+  `id,username,name,streak,totalXp,learningLanguage,fromLanguage,
+  courses,achievements,streakData,currentCourseId,creationDate,hasPlus,
+  lingots,gems` dari `/2017-06-30/users/{id integer dari JWT}`.
+- `.duolingo leaderboard` / `.duolingo stories` — data liga tidak
+  tersedia lewat API profil terverifikasi (di web pun peserta baru
+  tampil setelah gabung minggu berjalan) dan stories tidak ada di
+  navigasi web; bot menjawab jujur tidak tersedia dan limit tidak
+  terpotong.
+- Akun hanya di chat pribadi: `.duolingo login <cookie>` (header Cookie
+  dari duolingo.com, harus ada `jwt_token`; diverifikasi sebelum
+  disimpan), `.duolingo status`, `.duolingo logout`. Cookie disimpan
+  terenkripsi (AES-256-GCM) per pengguna, hanya dikirim ke
+  `www.duolingo.com`, tidak pernah ditampilkan atau dicatat di log.
+- Ambil data 1 limit (refund bila gagal); menu/login/status gratis.
+  Owner: isi `sessionSecret` di `config.js` (string acak minimal 32
+  karakter) agar login bisa disimpan; tanpa itu login ditolak.
+
 ## Pinterest (WhatsApp)
 
 Downloader dan pencarian terpisah, anonim tanpa akun (1 limit):
