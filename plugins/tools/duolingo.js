@@ -1,9 +1,9 @@
 // plugins/tools/duolingo.js — .duolingo: Duolingo API scraper interaktif (v2).
-// Login via email + password atau Cookie, simpan per pengguna di database,
+// Login via cookie browser (mirip busuu & chatgpt), simpan per pengguna di database,
 // lalu cek progress, leaderboard, stories, achievements, dan dashboard.
 //
 // Tidak butuh Chromium/Playwright. Menggunakan lib/scrapers/duolingo-v2.js
-// (undici native fetch). Token/cookie disimpan per pengguna di database.
+// (undici native fetch). Cookie disimpan per pengguna di database.
 //
 // 🎯 Fitur belajar interaktif siap dikembangkan: struktur state belajar
 // per chat sudah disiapkan (mirip busuu), tinggal tambahkan endpoint
@@ -13,7 +13,6 @@ import { reportError } from '../../lib/runtime.js'
 
 const LIMIT_COST = 1
 const COOLDOWN_MS = 5000
-const MAX_EMAIL_CHARS = 254
 const MAX_COOKIE_CHARS = 16384
 const LEARN_TTL_MS = 30 * 60 * 1000
 
@@ -51,13 +50,12 @@ const help = prefix => [
    `${prefix}duolingo achievements — prestasi kamu`,
    '',
    '*Akun (chat pribadi saja)*',
-   `${prefix}duolingo login <email> <password> — login via email + password (mungkin butuh reCAPTCHA)`,
-   `${prefix}duolingo login-cookie <cookie> — login via cookie browser (lebih akurat, tanpa reCAPTCHA)`,
+   `${prefix}duolingo login <cookie> — login via cookie browser (lebih akurat, tanpa reCAPTCHA)`,
    `${prefix}duolingo status — status login`,
-   `${prefix}duolingo logout — hapus token/cookie tersimpan`,
+   `${prefix}duolingo logout — hapus cookie tersimpan`,
    '',
-   '⚠️ Token/Cookie Duolingo adalah kunci akun-mu: kirim hanya di chat pribadi, jangan bagikan ke siapa pun, hapus pesan setelah login. Disimpan per pengguna di database bot.',
-   'Cara ambil cookie: buka duolingo.com di browser (sudah login), buka DevTools → Application → Cookies → duolingo.com, salin nilai cookie (mis. jwt_token atau semua cookie).'
+   '⚠️ Cookie Duolingo adalah kunci akun-mu: kirim hanya di chat pribadi, jangan bagikan ke siapa pun, hapus pesan cookie setelah login. Disimpan per pengguna di database bot.',
+   'Cara ambil cookie: buka duolingo.com di browser (sudah login), buka DevTools → Application → Cookies → duolingo.com, salin semua cookie sebagai nama=nilai; nama2=nilai2.'
 ].join('\n')
 
 const requestWrite = (db) => { if (typeof db?.requestWrite === 'function') db.requestWrite() }
@@ -91,53 +89,14 @@ export default {
          return
       }
 
-      // ---------- LOGIN EMAIL (chat pribadi saja) ----------
+      // ---------- LOGIN COOKIE (chat pribadi saja) ----------
       if (sub === 'login') {
          if (isGroupChat)
-            return m.reply(`🔒 Login Duolingo hanya bisa di chat pribadi, demi keamanan tokenmu. Jangan pernah mengirim password di grup.`)
-         if (!user || typeof user !== 'object')
-            return m.reply('❌ Data pengguna tidak tersedia.')
-         if (!rest)
-            return m.reply(`👉🏻 *Contoh*: ${prefix} login email@gmail.com password123\nGunakan email dan password akun Duolingo yang sudah terdaftar di duolingo.com.`)
-         const parts = rest.split(/\s+/)
-         const email = parts[0]
-         const password = parts.slice(1).join(' ')
-         if (!email || !password) {
-            await m.reply(`👉🏻 *Contoh*: ${prefix} login email@gmail.com password123`)
-            return
-         }
-         if (email.length > MAX_EMAIL_CHARS) {
-            await m.reply('❌ Email terlalu panjang.')
-            return
-         }
-         await m.react('🕒')
-         try {
-            const result = await duolingoLogin(email, password)
-            const token = result.token
-            if (!token) {
-               await m.reply('❌ Login berhasil tapi tidak menemukan token DuoJWT di response. Coba email/password lain atau gunakan login-cookie.')
-               return
-            }
-            db.updateUser(m.sender, { duolingoAuth: token, duolingoAuthType: 'bearer' })
-            requestWrite(db)
-            await m.react('✅')
-            await m.reply(`✅ Login Duolingo berhasil!\nToken disimpan untuk akunmu.\n\nMulai dengan:\n${prefix} progress\n${prefix} leaderboard\n${prefix} stories\n${prefix} achievements`)
-         } catch (error) {
-            reportError('Duolingo login', error)
-            await m.react('❌')
-            await m.reply(`❌ Login gagal: ${error.message}. Coba ${prefix} login-cookie <cookie> atau coba lagi nanti.`)
-         }
-         return
-      }
-
-      // ---------- LOGIN COOKIE (chat pribadi saja) ----------
-      if (sub === 'login-cookie' || sub === 'logincookie') {
-         if (isGroupChat)
-            return m.reply(`🔒 Login via cookie hanya bisa di chat pribadi, demi keamanan sesimu. Jangan pernah mengirim cookie di grup.`)
+            return m.reply(`🔒 Login Duolingo hanya bisa di chat pribadi, demi keamanan cookienya. Jangan pernah mengirim cookie di grup.`)
          if (!user || typeof user !== 'object')
             return m.reply('❌ Data pengguna tidak tersedia.')
          if (!rest) {
-            await m.reply(`👉🏻 *Contoh*: ${prefix} login-cookie jwt_token=abc123; _ga=xyz789\n\nCara ambil:\n1. Buka duolingo.com di browser (sudah login)\n2. DevTools → Application → Cookies → duolingo.com\n3. Salin semua cookie sebagai nama=nilai; nama2=nilai2`)
+            await m.reply(`👉🏻 *Contoh*: ${prefix} login jwt_token=abc123; _ga=xyz789\n\nCara ambil:\n1. Buka duolingo.com di browser (sudah login)\n2. DevTools → Application → Cookies → duolingo.com\n3. Salin semua cookie sebagai nama=nilai; nama2=nilai2`)
             return
          }
          if (rest.length > MAX_COOKIE_CHARS) {
@@ -151,12 +110,12 @@ export default {
                await m.reply(`❌ Cookie tidak valid: ${verified.reason}. Coba ambil cookie ulang dari browser.`)
                return
             }
-            db.updateUser(m.sender, { duolingoAuth: rest, duolingoAuthType: 'cookie', duolingoUsername: verified.username })
+            db.updateUser(m.sender, { duolingoAuth: rest, duolingoUsername: verified.username })
             requestWrite(db)
             await m.react('✅')
             await m.reply(`✅ Login Duolingo via cookie berhasil!\nAkun: ${verified.username}\nCookie disimpan untuk akunmu.\n\nMulai dengan:\n${prefix} progress\n${prefix} leaderboard\n${prefix} stories\n${prefix} achievements`)
          } catch (error) {
-            reportError('Duolingo login-cookie', error)
+            reportError('Duolingo login', error)
             await m.react('❌')
             await m.reply(`❌ Login via cookie gagal: ${error.message}.`)
          }
@@ -171,7 +130,7 @@ export default {
             await m.reply('❌ Belum ada auth Duolingo yang tersimpan.')
             return
          }
-         db.updateUser(m.sender, { duolingoAuth: null, duolingoAuthType: null, duolingoUsername: null })
+         db.updateUser(m.sender, { duolingoAuth: null, duolingoUsername: null })
          requestWrite(db)
          await m.react('✅')
          await m.reply('✅ Auth Duolingo dihapus.')
@@ -181,13 +140,12 @@ export default {
       // ---------- STATUS ----------
       if (sub === 'status') {
          const auth = getStoredAuth(user)
-         const authType = user?.duolingoAuthType
          const username = user?.duolingoUsername
          if (!auth) {
-            await m.reply(`❌ Belum login ke Duolingo. Login dulu:\n${prefix}duolingo login <email> <password>\natau\n${prefix}duolingo login-cookie <cookie>`)
+            await m.reply(`❌ Belum login ke Duolingo. Login dulu:\n${prefix}duolingo login <cookie>\n\nKetik ${prefix} help untuk lihat cara ambil cookie.`)
             return
          }
-         await m.reply(`✅ Sudah login ke Duolingo.\nTipe: ${authType}\n${username ? `Akun: ${username}` : ''}\nAuth: ${auth.slice(0, 12)}...\nGunakan ${prefix} progress / ${prefix} leaderboard / ${prefix} stories / ${prefix} achievements.`)
+         await m.reply(`✅ Sudah login ke Duolingo.\n${username ? `Akun: ${username}\n` : ''}Cookie disimpan.\nGunakan ${prefix} progress / ${prefix} leaderboard / ${prefix} stories / ${prefix} achievements.`)
          return
       }
 
@@ -228,7 +186,7 @@ export default {
       // ---------- PROGRESS ----------
       if (sub === 'progress') {
          const auth = getStoredAuth(user)
-         if (!auth) return m.reply(`❌ Belum login ke Duolingo. Login dulu:\n${prefix}duolingo login <email> <password>\natau\n${prefix}duolingo login-cookie <cookie>`)
+         if (!auth) return m.reply(`❌ Belum login ke Duolingo. Login dulu:\n${prefix}duolingo login <cookie>`)
          await m.react('🕒')
          try {
             const profile = await getProfile(auth)
@@ -256,7 +214,7 @@ export default {
       // ---------- LEADERBOARD ----------
       if (sub === 'leaderboard') {
          const auth = getStoredAuth(user)
-         if (!auth) return m.reply(`❌ Belum login ke Duolingo. Login dulu:\n${prefix}duolingo login <email> <password>\natau\n${prefix}duolingo login-cookie <cookie>`)
+         if (!auth) return m.reply(`❌ Belum login ke Duolingo. Login dulu:\n${prefix}duolingo login <cookie>`)
          await m.react('🕒')
          try {
             const board = await getLeaderboard(auth)
@@ -277,7 +235,7 @@ export default {
       // ---------- STORIES ----------
       if (sub === 'stories') {
          const auth = getStoredAuth(user)
-         if (!auth) return m.reply(`❌ Belum login ke Duolingo. Login dulu:\n${prefix}duolingo login <email> <password>\natau\n${prefix}duolingo login-cookie <cookie>`)
+         if (!auth) return m.reply(`❌ Belum login ke Duolingo. Login dulu:\n${prefix}duolingo login <cookie>`)
          await m.react('🕒')
          try {
             const stories = await getStories(auth)
@@ -298,7 +256,7 @@ export default {
       // ---------- ACHIEVEMENTS ----------
       if (sub === 'achievements') {
          const auth = getStoredAuth(user)
-         if (!auth) return m.reply(`❌ Belum login ke Duolingo. Login dulu:\n${prefix}duolingo login <email> <password>\natau\n${prefix}duolingo login-cookie <cookie>`)
+         if (!auth) return m.reply(`❌ Belum login ke Duolingo. Login dulu:\n${prefix}duolingo login <cookie>`)
          await m.react('🕒')
          try {
             const ach = await getAchievements(auth)
