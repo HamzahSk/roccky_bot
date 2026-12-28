@@ -38,19 +38,27 @@ export const formatMlbbProfile = (result, prefix = '.') => {
       ['common', 'Common'], ['exceptional', 'Exceptional'], ['deluxe', 'Deluxe'],
       ['exquisite', 'Exquisite'], ['grand', 'Grand'], ['legend', 'Legend']
    ].filter(([key]) => qualities[key]).map(([key, label]) => `${label} ${num(qualities[key])}`).join(' • ')
+   const rankStars = p.rank?.stars != null ? ` ★${p.rank.stars}` : ''
+   const collection = p.collection ? {
+      tier: p.collection.tier || p.collection.level,
+      level: p.collection.allTypeLevel || p.collection.level,
+      points: p.collection.allTypePoints || p.collection.points,
+      nextLevelPoints: p.collection.nextLevelPoints
+   } : null
    const affinity = (p.affinity || []).map(item =>
-      `${item.relation === 'partner' ? '💞 Pasangan' : item.relation === 'sibling' ? '🤝 Saudara' : '🔗 Afinitas'}: *${clean(item.name) || '-'}* (${clean(item.roleId, 30)}${item.zoneId ? ` (${item.zoneId})` : ''})`)
+      `${item.relation === 'partner' ? '💞 Pasangan' : item.relation === 'besties' ? '👊 Besties' : item.relation === 'confidant' ? '🤝 Confidant' : '🔗 Afinitas'}: *${clean(item.name) || '-'}* (${clean(item.roleId, 30)}${item.zoneId ? ` (${item.zoneId})` : ''})`)
    const lines = [
       '⌜ ᴍʟʙʙ sᴛᴀʟᴋᴇʀ ⌟',
       `> ◦ ɴᴀᴍᴀ : *${clean(p.name) || 'Tidak diketahui'}*${p.certified ? ' ✅' : ''}${title ? ` — ${clean(title, 100)}` : ''}`,
       `> ◦ ɪᴅ : *${result.roleId} (${result.zoneId})* | ʟᴇᴠᴇʟ *${num(p.level)}*`,
-      `> ◦ ʀᴀɴᴋ : *${clean(p.rank?.fullName, 60) || '-'}* | ᴘᴏɪɴ *${num(p.rankPoints)}* (tertinggi ${num(p.highestRankPoints)})`,
+      `> ◦ ʀᴀɴᴋ : *${clean(p.rank?.fullName, 60) || '-'}${rankStars}* | ᴘᴏɪɴ *${num(p.rankPoints)}* (tertinggi ${num(p.highestRankPoints)})`,
+      `> ◦ ʀᴀɴᴋ ᴛᴇʀᴛɪɴɢɢɪ : ${p.historyRankLevel != null ? num(p.historyRankLevel) : '-'}${p.rank?.stars != null ? ` ★${p.rank.stars}` : ''}`,
       `> ◦ ᴄʀᴇᴅɪᴛ sᴄᴏʀᴇ : *${num(p.creditScore)}*${location ? ` | ʟᴏᴋᴀsɪ : ${clean(location, 100)}` : ''}`,
       p.signature ? `> ◦ sɪɢɴᴀᴛᴜʀᴇ : ${clean(p.signature, 160)}` : null,
       `> ◦ ᴍᴀᴛᴄʜ : *${num(p.totalMatches)}* | ʟɪᴋᴇ *${num(p.likes)}* (battle ${num(p.battleLikes)})`,
       `> ◦ sᴏsɪᴀʟ : *${num(p.followers)}* followers • *${num(p.following)}* following • ${num(p.watcherNum)} penonton`,
       `> ◦ ᴋᴏʟᴇᴋsɪ : *${num(p.heroCount)}* hero • *${num(p.skinCount)}* skin`,
-      p.collection ? `> ◦ ᴋᴏʟᴇᴋᴛᴏʀ : level *${num(p.collection.level)}* | ${num(p.collection.points)}/${num(p.collection.nextLevelPoints)} poin` : null,
+      collection ? `> ◦ ᴋᴏʟᴇᴋᴛᴏʀ : ${collection.tier} (level ${num(collection.level)}) | ${num(collection.points)}/${num(collection.nextLevelPoints)} poin` : null,
       qualityText ? `> ◦ ᴋᴜᴀʟɪᴛᴀs sᴋɪɴ : ${qualityText}` : null,
       dateText(p.lastLoginAt) ? `> ◦ ᴛᴇʀᴀᴋʜɪʀ ʟᴏɢɪɴ : ${dateText(p.lastLoginAt)}` : null,
       ...affinity.map(line => `> ◦ ${line}`),
@@ -79,6 +87,7 @@ export const formatMlbbStats = result => {
       `> ◦ ᴍᴠᴘ : *${num(s.mvp)}* (kalah MVP ${num(s.loseMvp)}) | ʀᴇᴘᴜᴛᴀsɪ *${num(s.reputation)}*`,
       `> ◦ ᴋᴅᴀ ʀᴀᴛᴀ-ʀᴀᴛᴀ : *${Number(s.avg?.kda || 0).toFixed(2).replace('.', ',')}* | ᴊᴏɪɴ ${pct(s.avg?.join)}`,
       `> ◦ ᴅᴀᴍᴀɢᴇ : *${num(s.avg?.damage)}* | ɢᴏʟᴅ *${num(s.avg?.money)}* | ᴛᴏᴡᴇʀ *${num(s.avg?.tower)}*`,
+      s.popularity ? `> ◦ ᴄʜᴀʀɪsᴍᴀ : *${num(s.popularity)}* | ᴅᴜᴋᴜɴɢᴀɴ : *${num(s.beSupport)}*` : null,
       `> ◦ ᴍᴜʟᴛɪ ᴋɪʟʟ : Double ${num(s.kills?.double)} • Triple ${num(s.kills?.triple)} • Quadra ${num(s.kills?.quadra)} • Penta ${num(s.kills?.penta)}`,
       ...modes,
       '⌞─────────────────⌟'

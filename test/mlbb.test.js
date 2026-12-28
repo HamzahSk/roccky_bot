@@ -215,3 +215,43 @@ test('plugin: gagal total refund + pesan jujur; parsial tetap tampil', async () 
    assert.equal(user2.limit, 2)
    assert.match(shown.buttons[0].text, /Statistik tidak dapat diambil/)
 })
+
+test('rank: Mythic bintang 24 untuk level 160, Epic I untuk 101, Glorious Mythic di 236', () => {
+   assert.deepEqual(mlbbRankOf(160), { level: 160, name: 'Mythic', division: null, fullName: 'Mythic', stars: 24 })
+   assert.equal(mlbbRankOf(101).fullName, 'Epic I')
+   assert.equal(mlbbRankOf(153).fullName, 'Mythic')
+   assert.deepEqual(mlbbRankOf(236), { level: 236, name: 'Glorious Mythic', division: null, fullName: 'Glorious Mythic', stars: 100 })
+   assert.deepEqual(mlbbRankOf(186), { level: 186, name: 'Mythical Glory', division: null, fullName: 'Mythical Glory', stars: 50 })
+})
+
+test('collection: level 21 = Renowned Collector V, all-type points 48655/50000', () => {
+   const profile = cleanMlbbProfile({
+      ...exampleProfile,
+      collection: { allTypeLevel: 21, allTypePoints: 48655, nextLevelPoints: 50000, qualities: { common: 102, exceptional: 55, deluxe: 33, exquisite: 2, grand: 1 } }
+   }, 8961254, 2201)
+   assert.equal(profile.collection.level, 21)
+   assert.equal(profile.collection.points, 48655)
+   assert.equal(profile.collection.tier, 'Renowned Collector V')
+   assert.equal(profile.collection.qualities.common, 102)
+})
+
+test('affinity: besties/confidant dari relationType 3/4, partner hanya untuk 1', () => {
+   const profile = cleanMlbbProfile({
+      ...exampleProfile,
+      affinity: [
+         { roleId: '1', zoneId: 1, name: 'A', faceId: 1, relationType: 3 },
+         { roleId: '2', zoneId: 1, name: 'B', faceId: 2, relationType: 4 },
+         { roleId: '3', zoneId: 1, name: 'C', faceId: 3, relationType: 1 }
+      ]
+   }, 8961254, 2201)
+   assert.equal(profile.affinity[0].relation, 'besties')
+   assert.equal(profile.affinity[1].relation, 'confidant')
+   assert.equal(profile.affinity[2].relation, 'partner')
+   assert.equal(profile.affinity[0].faceId, 1)
+})
+
+test('sanitasi: tags/raw dibuang dari hasil clean', () => {
+   const profile = cleanMlbbProfile({ ...exampleProfile, tags: { 99: 'rahasia' }, raw: [{ tag: 1 }] }, 8961254, 2201)
+   assert.equal('tags' in profile, false)
+   assert.equal('raw' in profile, false)
+})
