@@ -292,7 +292,9 @@ test('allowlist upload: byteoversea diterima, host mirip ditolak menyebut hostna
          ? () => json({ Result: { InnerUploadAddress: { UploadNodes: [{ UploadHost: host, SessionKey: 'sess', StoreInfos: [{ StoreUri: 'bucket/oid123', Auth: 'auth123' }] }] } } })
          : handler
    ])
-   for (const host of ['tos-d-alisg16-up.byteoversea.com', 'imagex-sg.tosv.com', 'tos-up.bytedanceapi.com', 'vod.byteplusapi.com']) {
+   for (const host of ['tos-d-alisg16-up.byteoversea.com', 'imagex-sg.tosv.com', 'tos-up.bytedanceapi.com', 'vod.byteplusapi.com',
+      'imagex-us-east-1.bytevcloudapi.com', 'vas-alisg16.byteoversea.com', 'capcutimg.com', 'capcutvod.com',
+      'byteeffecttos-g.com', 'tiktokcdn-eu.com', 'ttwstatic.com', 'capcutstatic-us.com']) {
       const ok = mock(routesWithHost(host))
       const data = await capcutRender(session, {
          templateId: TID, images: [{ buffer: jpeg(), filename: 'photo.jpg' }],
