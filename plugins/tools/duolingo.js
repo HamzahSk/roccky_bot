@@ -629,7 +629,8 @@ export const createDuolingoPlugin = (deps = {}) => {
             course, learningLanguage, fromLanguage,
             courseTitle: course?.title || languageName(learningLanguage),
             nonActive: learningLanguage !== profile.learningLanguage ||
-               fromLanguage !== profile.fromLanguage
+               fromLanguage !== profile.fromLanguage,
+            explicit: Boolean(courseCode)
          }
       }
 
@@ -666,7 +667,7 @@ export const createDuolingoPlugin = (deps = {}) => {
             // atau kursus pilihan non-aktif = GLOBAL_PRACTICE berlabel
             // latihan pengulangan, dijelaskan di pesan mulai.
             let session, pathNode = null, beforeTotalXp = null, pathLabel = null
-            const usePath = !practiceMode && !resolved.nonActive
+            const usePath = !practiceMode && !(resolved.nonActive && resolved.explicit)
             if (usePath) {
                const active = await api.getDuolingoActivePathNode(cookie)
                pathNode = active?.node || null
@@ -690,10 +691,18 @@ Limit tidak terpotong.`,
                      [{ type: 'reply', displayText: '🔁 Learn Practice', id: `${prefix}duolingo learn practice` }])
                }
                pathLabel = api.formatDuolingoPathNodeLabel(pathNode)
-               const started = await api.startDuolingoPathSession(cookie, pathNode,
-                  { fromLanguage, learningLanguage })
+               // Pasangan bahasa node = currentCourse pemilik path,
+               // bukan profil/pilihan lama (bisa beda kursus: live
+               // 2026-12-29 aktif en/id, pilihan lama en/tl -> 400
+               // semua varian). Pilihan lama yang tak cocok diabaikan.
+               const pair = active.course?.learningLanguage && active.course?.fromLanguage
+                  ? active.course : { fromLanguage, learningLanguage }
+               const started = await api.startDuolingoPathSession(cookie, pathNode, pair)
                session = started.session
-               if (pathNode.type === 'practice')
+               if (started.fallbackPractice) {
+                  pathLabel += ' — sesi path ditolak server, ini latihan pengulangan (node tidak maju)'
+                  pathNode = null
+               } else if (pathNode.type === 'practice')
                   pathLabel += ` (node practice, sesi ${started.requestType})`
             } else {
                session = await api.startDuolingoSession(cookie,
@@ -831,7 +840,7 @@ Limit tidak terpotong.`,
                // (node diambil ulang per sesi agar sesi berikutnya
                // lanjut ke node sesudahnya). Practice eksplisit atau
                // kursus non-aktif = GLOBAL_PRACTICE berlabel jujur.
-               const usePath = !practiceMode && !resolved.nonActive
+               const usePath = !practiceMode
                if (!usePath) finalModeLabel = DUOLINGO_PRACTICE_LABEL
                let modeLabel = usePath
                   ? 'lesson path terbaru yang belum selesai'
@@ -863,10 +872,14 @@ Limit tidak terpotong.`,
                            'Selesaikan node ini di aplikasi Duolingo, atau pakai ' +
                            `${prefix}duolingo auto practice untuk latihan pengulangan.`)
                      modeLabel = `lesson path terbaru: ${api.formatDuolingoPathNodeLabel(pathNode)}`
-                     const startedPath = await api.startDuolingoPathSession(cookie, pathNode,
-                        { fromLanguage, learningLanguage })
+                     const pair = active.course?.learningLanguage && active.course?.fromLanguage
+                        ? active.course : { fromLanguage, learningLanguage }
+                     const startedPath = await api.startDuolingoPathSession(cookie, pathNode, pair)
                      session = startedPath.session
-                     if (pathNode.type === 'practice')
+                     if (startedPath.fallbackPractice) {
+                        modeLabel += ' — sesi path ditolak server, ini latihan pengulangan (node tidak maju)'
+                        pathNode = null
+                     } else if (pathNode.type === 'practice')
                         modeLabel += ` (node practice, sesi ${startedPath.requestType})`
                   } else {
                      session = await api.startDuolingoSession(cookie,

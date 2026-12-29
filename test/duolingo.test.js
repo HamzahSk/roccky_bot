@@ -1111,7 +1111,7 @@ test('path node: parse pathSectioned, satu node aktif, label sesi/unit', async (
    }
    const active = await getDuolingoActivePathNode(COOKIE, { fetchImpl })
    assert.equal(active.node.id, 'level-aktif-1')
-   assert.match(capture[0].url, /fields=totalXp,currentCourse\{pathSectioned/)
+   assert.match(capture[0].url, /fields=totalXp,currentCourse\{id,learningLanguage,fromLanguage,title,pathSectioned/)
    assert.match(capture[0].init.headers.get('cookie'), /jwt_token=/)
 })
 
@@ -1142,7 +1142,7 @@ test('path node: respons >2MiB terparse (cap khusus 16MiB), request lain tetap 2
    // Fields seminimal mungkin: tanpa index/teachingObjective,
    // pathLevelMetadata tetap utuh untuk pathLevelSpecifics submit.
    assert.match(capture[0],
-      /fields=totalXp,currentCourse\{pathSectioned\{units\{levels\{id,state,finishedSessions,totalSessions,debugName,type,subtype,hasLevelReview,pathLevelMetadata,pathLevelClientData\}\}\}\}/)
+      /fields=totalXp,currentCourse\{id,learningLanguage,fromLanguage,title,pathSectioned\{units\{levels\{id,state,finishedSessions,totalSessions,debugName,type,subtype,hasLevelReview,pathLevelMetadata,pathLevelClientData\}\}\}\}/)
    assert.doesNotMatch(capture[0], /teachingObjective|pathSectioned\{index/)
    // Hanya node aktif yang disimpan, bukan seluruh path.
    assert.ok(JSON.stringify(active.node).length < 2048)
@@ -1243,7 +1243,7 @@ test('path session: android persis duobot dulu, varian 400, error body tampil', 
    assert.match(capture[1].url, /^https:\/\/www\.duolingo\.com\/2017-06-30\/sessions\?fields=/)
    assert.match(capture[1].init.headers.get('cookie'), /jwt_token=/)
 
-   // Semua varian 400: 4 percobaan, snippet body server tampil tersanitasi.
+   // Semua varian 400: 5 percobaan (termasuk practice polos), snippet tampil.
    let calls = 0
    const allBad = async () => {
       calls += 1
@@ -1258,7 +1258,7 @@ test('path session: android persis duobot dulu, varian 400, error body tampil', 
          /www\.duolingo\.com HTTP 400/.test(error.message) &&
          /invalid levelIndex/.test(error.message) &&
          !/rahasia123/.test(error.message))
-   assert.equal(calls, 4)
+   assert.equal(calls, 5)
 
    // Bukan 400 (mis. 403 sesi): langsung berhenti, tidak coba varian.
    let forbidden = 0
@@ -1326,7 +1326,7 @@ test('path node practice live: anchorSkillId + skillIds clientData, varian 400',
    assert.deepEqual(types, ['LEXEME_PRACTICE', 'LEXEME_PRACTICE',
       'LEXEME_PRACTICE', 'LEXEME_PRACTICE', 'GLOBAL_PRACTICE'])
 
-   // Semua 400: 8 percobaan, alasan server tampil per tipe/host.
+   // Semua 400: 9 percobaan (termasuk GLOBAL_PRACTICE polos terakhir).
    let calls = 0
    await assert.rejects(
       startDuolingoPathSession(COOKIE, node, course, {
@@ -1340,7 +1340,38 @@ test('path node practice live: anchorSkillId + skillIds clientData, varian 400',
          /GLOBAL_PRACTICE www/.test(error.message) &&
          /LESSON android-api-cf/.test(error.message) &&
          /practice ditolak/.test(error.message))
-   assert.equal(calls, 8)
+   assert.equal(calls, 9)
+})
+
+test('path course pair dari currentCourse (en/id) + fallback practice polos', async () => {
+   const fixture = pathFixture({ type: 'practice', subtype: 'practice',
+      debugName: 'Course Practice 43', finishedSessions: 2, totalSessions: 3,
+      pathLevelMetadata: { anchorSkillId: 'skill-anchor' },
+      pathLevelClientData: { skillIds: ['s1'], practiceType: null } })
+   fixture.currentCourse.learningLanguage = 'en'
+   fixture.currentCourse.fromLanguage = 'id'
+   const { node, course } = normalizeDuolingoActivePathNode(fixture)
+   assert.deepEqual(course, { learningLanguage: 'en', fromLanguage: 'id', title: null })
+   const bodies = []
+   const started = await startDuolingoPathSession(COOKIE, node, course, {
+      fetchImpl: async (url, init) => {
+         const sent = JSON.parse(init.body); bodies.push({ url: String(url), sent })
+         // Semua varian path 400; hanya practice polos (tanpa
+         // skillIds, tanpa fields query) diterima.
+         if (sent.skillIds || String(url).includes('fields='))
+            return new Response('', { status: 400 })
+         return new Response(JSON.stringify(sessionFixture()),
+            { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+   })
+   assert.equal(started.fallbackPractice, true)
+   assert.equal(started.requestType, 'GLOBAL_PRACTICE')
+   const last = bodies.at(-1)
+   assert.equal(last.sent.fromLanguage, 'id')
+   assert.equal(last.sent.learningLanguage, 'en')
+   assert.equal(last.sent.skillIds, undefined)
+   assert.doesNotMatch(last.url, /fields=/)
+   assert.ok(bodies.slice(0, -1).every(b => b.sent.fromLanguage === 'id'))
 })
 
 test('submit lesson: marking duobot + pathLevel, fallback batch android', async () => {

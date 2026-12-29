@@ -179,7 +179,7 @@ node (duobot shapes): skill -> `LESSON`
 challengeTypes,isV2,smartTipsVersion:2,forceChallengeTypes:false,
 isHarderPractice:false,isFirstLesson:false}` or `LEVEL_REVIEW`
 (last session + hasLevelReview, `generatorIdentifiersOfRecentMistakes:[]`),
-practice -> `LEXEME_PRACTICE` `{skillIds,levelSessionIndex,
+pasangan bahasa dari currentCourse pemilik path; practice -> `LEXEME_PRACTICE` `{skillIds,levelSessionIndex,
 lexemePracticeType:'practice_level'}` (live 2026-12-29 node
 Personalised Practice `practiceType:null` tetap 400 kedua host, so
 on HTTP 400 only it then tries `GLOBAL_PRACTICE` carrying the
