@@ -693,13 +693,6 @@ Limit tidak terpotong.`,
                const started = await api.startDuolingoPathSession(cookie, pathNode,
                   { fromLanguage, learningLanguage })
                session = started.session
-               // startDuolingoPathSession bisa fallback ke GLOBAL_PRACTICE
-               // bila LEXEME_PRACTICE/LESSON ditolak server — jangan ikut
-               // sertakan pathNode pada submit saat itu terjadi.
-               if (started.requestType === 'GLOBAL_PRACTICE') {
-                  pathNode = null
-                  pathLabel = null
-               }
             } else {
                session = await api.startDuolingoSession(cookie,
                   { fromLanguage, learningLanguage })
@@ -868,13 +861,8 @@ Limit tidak terpotong.`,
                            'Selesaikan node ini di aplikasi Duolingo, atau pakai ' +
                            `${prefix}duolingo auto practice untuk latihan pengulangan.`)
                      modeLabel = `lesson path terbaru: ${api.formatDuolingoPathNodeLabel(pathNode)}`
-                     const started = await api.startDuolingoPathSession(cookie, pathNode,
-                        { fromLanguage, learningLanguage })
-                     session = started.session
-                     if (started.requestType === 'GLOBAL_PRACTICE') {
-                        pathNode = null
-                        modeLabel = DUOLINGO_PRACTICE_LABEL
-                     }
+                     session = (await api.startDuolingoPathSession(cookie, pathNode,
+                        { fromLanguage, learningLanguage })).session
                   } else {
                      session = await api.startDuolingoSession(cookie,
                         { fromLanguage, learningLanguage })
