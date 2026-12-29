@@ -180,7 +180,11 @@ challengeTypes,isV2,smartTipsVersion:2,forceChallengeTypes:false,
 isHarderPractice:false,isFirstLesson:false}` or `LEVEL_REVIEW`
 (last session + hasLevelReview, `generatorIdentifiersOfRecentMistakes:[]`),
 practice -> `LEXEME_PRACTICE` `{skillIds,levelSessionIndex,
-lexemePracticeType:'practice_level'}`, unit_review ->
+lexemePracticeType:'practice_level'}` (live 2026-12-29 node
+Personalised Practice `practiceType:null` tetap 400 kedua host, so
+on HTTP 400 only it then tries `GLOBAL_PRACTICE` carrying the
+node's skillIds, then `LESSON` on `anchorSkillId`, labelled in the
+UI as a practice node with the accepted session type), unit_review ->
 `UNIT_REVIEW` `{skillIds:[anchorSkillId]}`; story/chest/duo_radio/
 checkpoint nodes are never fired at LESSON — honest app direction
 plus a practice offer, limit refunded. POST tries www (cookie)

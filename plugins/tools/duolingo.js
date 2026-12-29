@@ -693,6 +693,8 @@ Limit tidak terpotong.`,
                const started = await api.startDuolingoPathSession(cookie, pathNode,
                   { fromLanguage, learningLanguage })
                session = started.session
+               if (pathNode.type === 'practice')
+                  pathLabel += ` (node practice, sesi ${started.requestType})`
             } else {
                session = await api.startDuolingoSession(cookie,
                   { fromLanguage, learningLanguage })
@@ -861,8 +863,11 @@ Limit tidak terpotong.`,
                            'Selesaikan node ini di aplikasi Duolingo, atau pakai ' +
                            `${prefix}duolingo auto practice untuk latihan pengulangan.`)
                      modeLabel = `lesson path terbaru: ${api.formatDuolingoPathNodeLabel(pathNode)}`
-                     session = (await api.startDuolingoPathSession(cookie, pathNode,
-                        { fromLanguage, learningLanguage })).session
+                     const startedPath = await api.startDuolingoPathSession(cookie, pathNode,
+                        { fromLanguage, learningLanguage })
+                     session = startedPath.session
+                     if (pathNode.type === 'practice')
+                        modeLabel += ` (node practice, sesi ${startedPath.requestType})`
                   } else {
                      session = await api.startDuolingoSession(cookie,
                         { fromLanguage, learningLanguage })

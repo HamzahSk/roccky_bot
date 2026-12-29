@@ -1185,7 +1185,8 @@ test('path session: body LESSON/LEVEL_REVIEW/LEXEME/UNIT_REVIEW, node lain null'
    assert.equal(lesson.pathLevelSpecifics, undefined)
    assert.equal(lesson.zhTw, false)
    assert.equal(lesson.isResurrectedShorterLesson, false)
-   assert.equal(lesson.challengeTypes.length, 51)
+   assert.equal(lesson.challengeTypes.length, 50)
+   assert.ok(!lesson.challengeTypes.includes('typeComplete'))
    assert.ok(lesson.challengeTypes.includes('speak'))
    // Node lama tersimpan: levelPosition menang atas levelIndex lama.
    assert.equal(buildDuolingoPathSessionRequest(
@@ -1269,19 +1270,77 @@ test('path session: android persis duobot dulu, varian 400, error body tampil', 
    assert.equal(forbidden, 1)
 })
 
-test('path node practice: skillIds dari pathLevelClientData selevel level', () => {
+test('path node practice live: anchorSkillId + skillIds clientData, varian 400', async () => {
+   // Bentuk live 2026-12-29: Personalised Practice 'Course
+   // Practice 43', metadata tanpa skillId, practiceType null.
+   const skillIds = Array.from({ length: 7 }, (_, i) => `skill-practice-${i + 1}`)
    const fixture = pathFixture({
-      type: 'practice',
-      pathLevelMetadata: {},
-      pathLevelClientData: { skillIds: ['skill-practice-1'] }
+      type: 'practice', subtype: 'practice',
+      debugName: 'Course Practice 43',
+      finishedSessions: 1, totalSessions: 3,
+      pathLevelMetadata: {
+         anchorSkillId: 'skill-anchor', indexSinceAnchorSkill: 0,
+         treeId: 'tree-1', nodeState: 'active', anchorLessonNumber: null
+      },
+      pathLevelClientData: {
+         skillIds, spacedRepetitionSkillIds: skillIds,
+         numPriorSRSInUnit: 2, practiceType: null
+      }
    })
    const { node } = normalizeDuolingoActivePathNode(fixture)
-   assert.deepEqual(node.skillIds, ['skill-practice-1'])
-   const body = buildDuolingoPathSessionRequest(node,
-      { fromLanguage: 'tl', learningLanguage: 'en' })
+   assert.equal(node.anchorSkillId, 'skill-anchor')
+   assert.deepEqual(node.skillIds, skillIds)
+   assert.equal(node.practiceType, null)
+   const course = { fromLanguage: 'tl', learningLanguage: 'en' }
+   const body = buildDuolingoPathSessionRequest(node, course)
    assert.equal(body.type, 'LEXEME_PRACTICE')
-   assert.deepEqual(body.skillIds, ['skill-practice-1'])
+   assert.deepEqual(body.skillIds, skillIds)
+   assert.equal(body.levelSessionIndex, 1)
+   assert.equal(body.lexemePracticeType, 'practice_level')
    assert.equal(body.pathLevelId, undefined)
+   const globalBody = buildDuolingoPathSessionRequest(node, course,
+      { variant: 'global-practice' })
+   assert.equal(globalBody.type, 'GLOBAL_PRACTICE')
+   assert.deepEqual(globalBody.skillIds, skillIds)
+   const anchorBody = buildDuolingoPathSessionRequest(node, course,
+      { variant: 'anchor-lesson' })
+   assert.equal(anchorBody.type, 'LESSON')
+   assert.equal(anchorBody.skillId, 'skill-anchor')
+   assert.equal(anchorBody.levelIndex, node.levelPosition)
+
+   // LEXEME 400 di semua varian awal -> GLOBAL_PRACTICE skillIds
+   // diterima; urutan tipe percobaan tercatat.
+   const types = []
+   const started = await startDuolingoPathSession(COOKIE, node, course, {
+      fetchImpl: async (url, init) => {
+         const sent = JSON.parse(init.body)
+         types.push(sent.type)
+         if (sent.type !== 'GLOBAL_PRACTICE')
+            return new Response(JSON.stringify({ error: 'bad practice' }),
+               { status: 400, headers: { 'content-type': 'application/json' } })
+         return new Response(JSON.stringify(sessionFixture()),
+            { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+   })
+   assert.equal(started.requestType, 'GLOBAL_PRACTICE')
+   assert.deepEqual(types, ['LEXEME_PRACTICE', 'LEXEME_PRACTICE',
+      'LEXEME_PRACTICE', 'LEXEME_PRACTICE', 'GLOBAL_PRACTICE'])
+
+   // Semua 400: 8 percobaan, alasan server tampil per tipe/host.
+   let calls = 0
+   await assert.rejects(
+      startDuolingoPathSession(COOKIE, node, course, {
+         fetchImpl: async () => {
+            calls += 1
+            return new Response(JSON.stringify({ error: 'practice ditolak' }),
+               { status: 400, headers: { 'content-type': 'application/json' } })
+         }
+      }),
+      error => /LEXEME_PRACTICE android-api-cf/.test(error.message) &&
+         /GLOBAL_PRACTICE www/.test(error.message) &&
+         /LESSON android-api-cf/.test(error.message) &&
+         /practice ditolak/.test(error.message))
+   assert.equal(calls, 8)
 })
 
 test('submit lesson: marking duobot + pathLevel, fallback batch android', async () => {

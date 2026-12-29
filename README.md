@@ -355,7 +355,9 @@ Dashboard Duolingo, kategori `tools`, memakai cookie sesi pengguna sendiri:
   selesai (node aktif `currentCourse.pathSectioned`, bukti live
   2026-12-28; path kursus besar dibaca dengan cap khusus 16 MiB
   untuk request itu saja, request lain tetap 2 MiB; sesi LESSON/LEVEL_REVIEW/LEXEME_PRACTICE/UNIT_REVIEW
-  sesuai tipe node, node story/chest/dll. diarahkan ke aplikasi +
+  sesuai tipe node (node practice yang ditolak 400 dicoba
+  GLOBAL_PRACTICE ber-skillIds node lalu LESSON anchorSkillId,
+  berlabel jujur di UI), node story/chest/dll. diarahkan ke aplikasi +
   tawaran practice) seperti `.busuu learn`: soal
   satu-satu interaktif (pilihan ganda tombol/list + fallback ketik
   nomor/teks, translate/listenTap/name/completeReverseTranslation
