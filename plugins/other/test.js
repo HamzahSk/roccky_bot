@@ -97,7 +97,7 @@ const run = async (m, {
             `*Mode*: ${setting.self ? '🔒 Self' : '🌐 Public'}`,
             `*AFK Notifier*: ${setting.afkNotifier ? '✅' : '❌'}`,
             `*Auto Download*: ${setting.autoDownload ? '✅' : '❌'}`,
-            `*Chat Bot*: ${setting.chatBot ? '✅' : '❌'}`,
+            `*Agent*: ${setting.agentMode ? '✅' : '❌'}`,
             `*Command Suggestions*: ${setting.commandSuggestions ? '✅' : '❌'}`,
             `*Group Only*: ${setting.groupOnly ? '✅' : '❌'}`,
             `*Menu Music*: ${setting.menuMusic ? '✅' : '❌'}`,

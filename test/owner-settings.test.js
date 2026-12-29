@@ -5,10 +5,11 @@ import {
    applyOwnerSettings, listConfigSettings, resetConfigOverride, setConfigOverride,
    validateConfigValue, _resetOwnerSettingsBaseline
 } from '../lib/owner-settings.js'
-import { buildSystemPrompt } from '../plugins/ai/_chatbot.js'
+import { buildAgentSystemPrompt } from '../lib/agent.js'
+import agentPlugins from '../plugins/ai/agent.js'
 
 // Offline tests for owner chat settings: AI gateway overrides, the safe
-// config whitelist, legacy botModel migration, and botInstruction wiring.
+// config whitelist, legacy botModel migration, and agent rules wiring.
 // No config.js import and no network: each test installs its own globals
 // and a mock fetch where a gateway call is needed.
 
@@ -34,8 +35,8 @@ const gateway = (overrides = {}) => ({
 })
 
 const freshSetting = (overrides = {}) => ({
-   chatBot: false,
-   botInstruction: 'Instruksi awal.',
+   agentMode: false,
+   agentInstruction: '',
    aiGateway: {},
    configOverrides: {},
    prefixes: ['.'],
@@ -70,24 +71,20 @@ const runOwner = async (command, text, setting) => {
    return { replies, sections, output: [...replies, ...sections.map(section => section.text)].join('\n') }
 }
 
-test('chatbot gate memakai AI gateway, bukan googleApiKey/botModel', async t => {
+test('agent gate memakai AI gateway; permukaan lama sudah dihapus', async t => {
    withGlobals(t, { aiGateway: gateway({ apiKey: '', model: '' }) })
    const setting = freshSetting()
-   const blocked = await runOwner('chatbot', 'on', setting)
-   assert.equal(setting.chatBot, false)
-   assert.match(blocked.output, /apiKey \(isi di config\.js/)
-   assert.match(blocked.output, /setmodel/)
-   assert.ok(!blocked.output.includes(SECRET))
-
-   // Mematikan selalu boleh walau gateway belum lengkap.
-   setting.chatBot = true
-   await runOwner('chatbot', 'off', setting)
-   assert.equal(setting.chatBot, false)
-
+   const agentCommand = agentPlugins[0]
+   const replies = []
+   const m = { chat: 'owner@s.whatsapp.net', sender: 'owner@s.whatsapp.net', reply: async msg => { replies.push(String(msg)); return msg } }
+   await agentCommand.run(m, { sock: {}, setting, isOwner: true, isPrefix: '.', args: ['on'], text: 'on' })
+   assert.equal(setting.agentMode, false)
+   assert.match(replies.join(' '), /apiKey \(isi di config\.js/)
    globalThis.aiGateway = gateway()
-   const allowed = await runOwner('chatbot', 'on', setting)
-   assert.equal(setting.chatBot, true)
-   assert.match(allowed.output, /Successfully activating Chat Bot/)
+   await agentCommand.run(m, { sock: {}, setting, isOwner: true, isPrefix: '.', args: ['on'], text: 'on' })
+   assert.equal(setting.agentMode, true)
+   assert.ok(!manageBot.command.includes('chat' + 'bot'))
+   assert.ok(!manageBot.command.includes('setinstruction'))
 })
 
 test('setmodel/setendpoint/setapitype: override bebas, validasi, status tanpa apiKey, reset', async t => {
@@ -234,23 +231,10 @@ test('validateConfigValue dan listConfigSettings konsisten', t => {
    assert.equal(setConfigOverride(freshSetting(), 'footer', '✦ baru').value, '✦ baru')
 })
 
-test('botInstruction dipakai system prompt dengan guardrail teks-saja', async t => {
+test('AGENT.md + instruksi tambahan dipakai system prompt agent', async t => {
    withGlobals(t, { aiGateway: gateway(), localTimezone: 'Asia/Jakarta' })
-   const prompt = buildSystemPrompt({ botInstruction: 'Kamu asisten puisi yang singkat.' })
-   assert.match(prompt, /^Kamu asisten puisi yang singkat\./)
-   assert.match(prompt, /Jawab hanya dengan teks/)
-   assert.match(prompt, /tidak bisa menjalankan kode/)
-
-   const setting = freshSetting()
-   await runOwner('setinstruction', 'Persona baru owner.', setting)
-   assert.equal(setting.botInstruction, 'Persona baru owner.')
-   assert.match(buildSystemPrompt(setting), /^Persona baru owner\./)
-
-   const tooLong = await runOwner('setinstruction', 'x'.repeat(2001), setting)
-   assert.match(tooLong.output, /maksimal 2000/)
-   assert.equal(setting.botInstruction, 'Persona baru owner.')
-
-   await runOwner('setinstruction', 'reset', setting)
-   assert.notEqual(setting.botInstruction, 'Persona baru owner.')
-   assert.ok(setting.botInstruction.length > 0)
+   const prompt = await buildAgentSystemPrompt({ agentInstruction: 'Jawab super singkat.' })
+   assert.match(prompt, /Aturan Agent ROCCKY/)
+   assert.match(prompt, /Jawab super singkat\./)
+   assert.match(prompt, /SUGGESTIONS:/)
 })

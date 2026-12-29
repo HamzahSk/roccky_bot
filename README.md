@@ -29,16 +29,16 @@ npm run start:node
 - Field secret lain (`apiUser`/`apiSecret` untuk anti-porn)
   dikosongkan di contoh; isi hanya di `config.js` lokal Anda.
 
-### AI gateway (chatbot)
+### AI gateway (agent)
 
-Chatbot memanggil provider AI langsung via HTTPS melalui
+agent memanggil provider AI langsung via HTTPS melalui
 `lib/ai-gateway.js` — tanpa proxy HTTP plaintext, dan media pengguna tidak
-di-upload otomatis oleh chatbot. Atur di blok `aiGateway` pada `config.js`:
+di-upload otomatis oleh agent. Atur di blok `aiGateway` pada `config.js`:
 
 - `apiKey`: key provider Anda. Hanya di `config.js` lokal (gitignored),
   jangan pernah menulis key asli di `config.js.example` atau repo.
 - `model`: nama model di provider Anda. Bila `apiKey` atau `model` kosong/
-  placeholder, chatbot nonaktif secara aman dan fitur lain tetap jalan.
+  placeholder, agent nonaktif secara aman dan fitur lain tetap jalan.
 - `endpoint`: base URL provider, mis. `https://api.openai.com/v1`. Klien
   menambahkan path sesuai `apiType`, atau memakai endpoint apa adanya bila
   sudah berakhiran path tersebut. Wajib HTTPS; `http` hanya untuk
@@ -46,13 +46,13 @@ di-upload otomatis oleh chatbot. Atur di blok `aiGateway` pada `config.js`:
 - `apiType`: `'chat-completions'` (POST `.../v1/chat/completions`) atau
   `'responses'` (POST `.../v1/responses`), sesuaikan dengan API provider.
 - `timeoutMs` dan `maxResponseBytes`: batas waktu dan ukuran respons.
-- Setiap jawaban chatbot memotong 1 limit (partner/owner bebas biaya;
+- Setiap jawaban agent memotong 1 limit (partner/owner bebas biaya;
   limit dikembalikan bila gateway gagal atau jawaban kosong).
 - Owner bisa mengoverride `model`/`endpoint`/`apiType` dari chat
   (`setmodel <nama>`, `setendpoint <url>`, `setapitype <tipe>`, status
   `aisetting`, reset `aisetting reset`); override persisten di database dan
   dipakai semua jalur AI. `apiKey` tidak bisa diatur lewat chat dan tidak
-  pernah ditampilkan. Persona diatur dengan `setinstruction <teks>`.
+  pernah ditampilkan. Aturan agent ada di file `AGENT.md` (`.agent rules/reload`); instruksi tambahan owner: `.agent instruction <teks>`. Mode dinyalakan owner dengan `.agent on/off` (migrasi: setting lama yang on menjadi agent on). Agent on merespons tanpa command/prefix (pribadi: semua pesan; grup: mention/quote bot agar tidak spam) dengan sesi percakapan persisten per chat seperti side chat — riwayat tiap chat terpisah, bertahan restart, maks 40 pesan (lebih lama diringkas), reset otomatis setelah 6 jam idle; `.agent session` melihat sesi chat ini, `.agent new` memulai sesi baru.
 - Setting aman lain (nama bot, footer, limit default, timeout, prefix, dll.)
   bisa dioverride owner lewat `setting` / `setconfig <key> <value>` /
   `resetconfig <key>`; secret, nomor owner/bot, path file, dan
@@ -75,7 +75,7 @@ owner wajib mengisi `sessionSecret` dulu):
   `.chatgpt reset` percakapan baru. Sesi otomatis reset setelah idle
   6 jam. Setiap chat/gambar memotong 1 limit (partner/owner bebas,
   direfund bila gagal).
-- `.chatgpt chatbot on/off`: mode balas otomatis hanya di chat tempat
+- `.chatgpt auto on/off`: mode balas otomatis hanya di chat tempat
   dinyalakan, memakai sesi pengirimnya; di grup hanya merespons
   mention/quote bot. Mode mati saat logout/cookie kedaluwarsa.
 - Batas: model & kuota mengikuti akun ChatGPT pengguna (rate limit akun
@@ -187,9 +187,9 @@ jatah, serta ucapan dengan tombol profil dan claim (fallback teks jika gagal).
 
 Command kategori `download`, `maker`, `explore`, dan `ai` menghabiskan 1 limit
 jika metadata biaya tidak ditentukan. Metadata `limit` eksplisit tetap berlaku,
-termasuk `limit: false` atau `0` untuk pengecualian. Event pasif tidak dikenai biaya kategori, kecuali chatbot dan
+termasuk `limit: false` atau `0` untuk pengecualian. Event pasif tidak dikenai biaya kategori, kecuali agent dan
 unduhan otomatis: keduanya memotong 1 limit per permintaan yang benar-benar
-diproses untuk pengguna non-partner (chatbot mengembalikan limitnya bila
+diproses untuk pengguna non-partner (agent mengembalikan limitnya bila
 gateway gagal, dan punya cooldown singkat per pengirim). Setelah memperbarui kode atau konfigurasi, restart worker.
 
 ```text

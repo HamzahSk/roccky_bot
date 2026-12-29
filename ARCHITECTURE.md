@@ -28,9 +28,9 @@ The worker refuses to start (exit 78, so the supervisor does not restart it
 in a loop) when `ownerNumber` is empty, still the `config.js.example`
 placeholder, or not a valid international number; importing the config for
 offline checks/tests does not throw (`lib/config-validation.js`, called from
-`socket.js` before any connection). The chatbot calls its AI provider
+`socket.js` before any connection). The agent calls its AI provider
 directly over HTTPS through `lib/ai-gateway.js`, configured by the
-`aiGateway` block in `config.js` (`apiKey`/`model` empty disables the chatbot
+`aiGateway` block in `config.js` (`apiKey`/`model` empty disables the agent
 safely; `endpoint` is a base URL and `apiType` selects Chat Completions vs
 Responses; HTTPS only except localhost development). There is no plaintext
 HTTP proxy in that path and user media is not uploaded automatically. The
@@ -51,9 +51,13 @@ are not logged by default, and production errors go through
 `reportError(scope, error)` instead of raw `console.error` dumps: only the
 error name, code, and sanitized source location (`file:line:column`, relative
 to the working directory) are printed, never the message, so a Bun
-`BuildMessage` startup failure still points at the offending file and line. The passive
-chatbot reserves 1 limit per answered request (partners bypass; refunded when
-the gateway fails) with a short per-sender cooldown.
+`BuildMessage` startup failure still points at the offending file and line. The passive agent (on = replies without command/prefix; private chats every
+message, groups mention/quote only) keeps a persistent per-chat session in
+`setting.agentSessions` — side-chat concept: one history per chat surviving
+restarts, sender attribution in groups, max 40 messages with older turns
+folded into a summary, 6h idle reset, `.agent session/new` — and reserves
+1 limit per answered request (partners bypass; refunded when the gateway
+fails) with a short per-sender cooldown.
 Downloader and other AI providers remain in `lib/scrapers/` and their existing plugins.
 Each downloader scraper is one self-contained file that imports only the shared HTTP
 and runtime modules; `downloader.js` alone knows the fallback order and the queue.
@@ -110,7 +114,7 @@ and verified before storing). Dashboard/courses/progress are reads;
 `.busuu learn` fetches the next incomplete objective in the active level
 (skipping speaking/roleplay/checkpoint units), presents exercises one by
 one as WhatsApp buttons/text (typed answers via a passive handler, with
-the passive chatbot suppressed while a learn session is active in that
+the passive agent suppressed while a learn session is active in that
 chat), grades the answer the user picked, and submits that answer with
 the same progress events as Busuu web (`POST /progress` viewed/graded/
 finished, `POST /v3/progress` exercise completion, GraphQL `me.id` for
@@ -289,12 +293,12 @@ foreign domains dropped) are stored per user encrypted by
 `lib/chatgpt-session.js` (same AES-256-GCM/sessionSecret pattern as
 Pintarnya; login private-chat only, verified against `/api/auth/session`
 before storing, rotated Set-Cookie saved back encrypted). Non-sensitive
-state (model, conversation ids, lastUsedAt, chatbot mode chatJid) lives in
+state (model, conversation ids, lastUsedAt, agent mode chatJid) lives in
 `user.chatgpt`. Chat/image work runs in the background with a manually
 reserved/refunded 1-limit cost so the 5-minute stream cap cannot hit
-`pluginTimeoutMs`; conversation auto-resets after 6h idle. Chatbot mode
+`pluginTimeoutMs`; conversation auto-resets after 6h idle. agent mode
 replies only in the chat where it was enabled (groups: mention/quote only)
-and the gateway `_chatbot.js` skips a sender whose ChatGPT mode owns that
+and the agent plugin skips a sender whose ChatGPT mode owns that
 chat, so the two never double-reply. Expired cookies (401) clear the
 session and mode and ask for re-login.
 Alight Motion rendering (`.amrender`/`.jjam`, `plugins/maker/amrender.js`)
@@ -521,7 +525,7 @@ are absent from this checkout. They were not removed from a working runtime.
 | `plugins/user info/` | `plugins/user-info/` |
 | `lib/Utilities.js`, `lib/Scraper.js` | removed shims; callers import canonical modules |
 | missing `lib/Utils/` / `#utils` | removed dangling alias; common helpers live in `functions/common.js` |
-| `lib/Scraper/_chatbot.js` | removed duplicate; active `plugins/ai/_chatbot.js` retained |
+| `lib/Scraper/_agent.js` | removed duplicate; active `plugins/ai/agent.js` retained |
 | `lib/Components/Gemini.js` | removed unreferenced implementation; active AI plugins retained |
 | `lib/SessionBackup.js` | removed unreferenced backup implementation; active owner ZIP operations retained |
 | `script_reference/` | removed separate, unreferenced 117-file example bot and its contradictory setup docs |

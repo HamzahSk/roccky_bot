@@ -60,7 +60,7 @@ test('import config.js.example tidak throw, tetapi owner placeholder-nya ditolak
    assert.equal(globalThis.apiSecret, '')
    assert.equal(globalThis.saluranJid, '')
    assert.equal(globalThis.donateUrl, '')
-   // Kontrak gateway: kosong = chatbot nonaktif aman.
+   // Kontrak gateway: kosong = agent nonaktif aman.
    assert.deepEqual(globalThis.aiGateway, {
       apiKey: '',
       model: '',

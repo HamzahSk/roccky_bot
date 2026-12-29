@@ -7,7 +7,7 @@ import {
    ChatgptSessionError, clearChatgptSession, getChatgptSession, setChatgptSession
 } from '../lib/chatgpt-session.js'
 import { createChatgptPlugin } from '../plugins/ai/chatgpt.js'
-import gatewayChatbot from '../plugins/ai/_chatbot.js'
+import agentPlugins from '../plugins/ai/agent.js'
 
 const SECRET = 'fake-test-session-secret-at-least-32-chars'
 const savedSecret = globalThis.sessionSecret
@@ -251,8 +251,8 @@ test('plugin belum login + gagal chat refund limit + cookie kedaluwarsa bersihka
    })
    const h2 = harness({ plugin: expired })
    await loginUser(h2, expired)
-   await expired.commandHandler.run(h2.m, { ...h2.context, text: 'chatbot on' })
-   assert.ok(h2.user.chatgpt.chatbot)
+   await expired.commandHandler.run(h2.m, { ...h2.context, text: 'auto on' })
+   assert.ok(h2.user.chatgpt.autoReply)
    await expired.commandHandler.run(h2.m, { ...h2.context, text: 'halo' })
    await expired.whenIdle()
    assert.equal(h2.user.chatgptSession, undefined)
@@ -260,7 +260,7 @@ test('plugin belum login + gagal chat refund limit + cookie kedaluwarsa bersihka
    assert.match(h2.replies.join('\n'), /kedaluwarsa/)
 })
 
-test('mode chatbot hanya chat itu, grup mention-only, auto-reset 6 jam', async () => {
+test('mode auto hanya chat itu, grup mention-only, auto-reset 6 jam', async () => {
    let clock = 1_000_000
    const { make, calls } = fakeSessionFactory()
    const plugin = createChatgptPlugin({ createSession: make, now: () => clock })
@@ -268,8 +268,8 @@ test('mode chatbot hanya chat itu, grup mention-only, auto-reset 6 jam', async (
    // login harus pribadi: pakai user yang sama lewat chat pribadi dulu
    const priv = { ...h.m, chat: h.sender, isGroup: false, isPrivate: true }
    await plugin.commandHandler.run(priv, { ...h.context, text: `login ${FAKE_COOKIE}` })
-   await plugin.commandHandler.run(h.m, { ...h.context, text: 'chatbot on' })
-   assert.equal(h.user.chatgpt.chatbot.chatJid, '120363@g.us')
+   await plugin.commandHandler.run(h.m, { ...h.context, text: 'auto on' })
+   assert.equal(h.user.chatgpt.autoReply.chatJid, '120363@g.us')
 
    // grup tanpa mention: diam
    await plugin.passiveHandler.run(h.m, { ...h.context, body: 'halo grup' })
@@ -295,20 +295,20 @@ test('mode chatbot hanya chat itu, grup mention-only, auto-reset 6 jam', async (
    assert.match(h.replies.join('\n'), /otomatis direset/)
 })
 
-test('gateway chatbot tidak dobel balas saat mode .chatgpt aktif', async () => {
+test('agent tidak dobel balas saat mode auto .chatgpt aktif', async () => {
    const replies = []
    const user = {
       limit: 5, limitResetDate: '2026-12-25',
       chatgptSession: { v: 1, iv: 'x', tag: 'y', data: 'z' },
-      chatgpt: { chatbot: { chatJid: 'chat@test' } }
+      chatgpt: { autoReply: { chatJid: 'chat@test' } }
    }
    const m = {
       chat: 'chat@test', sender: '62811@s.whatsapp.net', fromMe: false,
       quoted: null, msg: {}, reply: async text => { replies.push(text) }
    }
-   await gatewayChatbot.run(m, {
+   await agentPlugins[1].run(m, {
       sock: { sendMessage: async () => ({ key: { id: 'x' } }) },
-      body: 'halo', setting: { chatBot: true }, func: {}, user,
+      body: 'halo', setting: { agentMode: true }, func: {}, user,
       db: { requestWrite: () => {} }, isPremium: true, isPartner: false, isPrefix: '.'
    })
    assert.deepEqual(replies, [])

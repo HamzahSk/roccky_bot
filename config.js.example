@@ -55,12 +55,12 @@ Object.assign(globalThis, {
    // dibaca lagi, sehingga pengguna harus login ulang.
    sessionSecret: 'ganti-dengan-string-acak-panjang-minimal-32-karakter',
 
-   // ********** AI GATEWAY (chatbot) ********** //
-   // Chatbot memanggil provider AI langsung via HTTPS (lib/ai-gateway.js),
+   // ********** AI GATEWAY (agent) ********** //
+   // agent memanggil provider AI langsung via HTTPS (lib/ai-gateway.js),
    // tanpa proxy plaintext dan tanpa meng-upload media secara otomatis.
    // apiKey HANYA diisi di config.js lokal Anda (file itu gitignored);
    // jangan pernah menulis key asli di config.js.example / repo.
-   // Bila apiKey atau model kosong/masih placeholder, chatbot nonaktif
+   // Bila apiKey atau model kosong/masih placeholder, agent nonaktif
    // secara aman dan fitur lain tetap jalan.
    // model/endpoint/apiType juga bisa dioverride owner lewat chat
    // (command setmodel/setendpoint/setapitype, status: aisetting); override

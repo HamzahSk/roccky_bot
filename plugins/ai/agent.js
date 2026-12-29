@@ -1,0 +1,236 @@
+import { askAiGatewayAgent, isAiGatewayConfigured, aiGatewayStatus } from '../../lib/ai-gateway.js'
+import { agentSessionHistory, appendAgentSession, buildAgentSystemPrompt, createAgentTools, getAgentSession, reloadAgentRules, resetAgentSession, runAgentLoop } from '../../lib/agent.js'
+import { reportError } from '../../lib/runtime.js'
+
+// Agent mode (replaces the old passive text-only mode): premium users chat
+// naturally and the AI executes allowlisted tools (bot commands as the
+// requesting user, bounded web fetch/search, calculator, per-user memory,
+// reminders) under the rules in AGENT.md. Suggestions return as quick-reply
+// buttons with a numbered text fallback; destructive actions need an
+// explicit Ya/Batal confirmation button first.
+
+const LIMIT_COST = 1
+const COOLDOWN_MS = 5000
+const inFlight = new Map() // chat:sender -> { cancelled }
+const cooldownUntil = new Map()
+const pendingConfirms = new Map() // id -> { resolve, chat, sender, timer }
+const reminderTimers = new Set()
+let reminderSock = null
+
+const scheduleReminder = ({ text, at, chat }) => {
+   const delay = at - Date.now()
+   if (delay <= 0 || delay > 7 * 24 * 3600 * 1000) return
+   const timer = setTimeout(() => {
+      reminderTimers.delete(timer)
+      reminderSock?.sendMessage(chat, { text: `⏰ *Pengingat*\n${text}` }).catch(() => {})
+   }, delay)
+   timer.unref?.()
+   reminderTimers.add(timer)
+}
+
+const askConfirm = (sock, m, prefix) => label => new Promise(resolve => {
+   const id = Math.random().toString(36).slice(2, 10)
+   const timer = setTimeout(() => { pendingConfirms.delete(id); resolve(false) }, 120000)
+   timer.unref?.()
+   pendingConfirms.set(id, { resolve, chat: m.chat, sender: m.sender, timer })
+   const text = `⚠️ *Konfirmasi aksi*\n${label}`
+   const fallbackText = `${text}\n\nBalas: ${prefix}agent confirm ${id} (ya) / ${prefix}agent cancel ${id} (batal)`
+   const send = sock.sendButton
+      ? sock.sendButton(m.chat, { text, footer: 'Agent ROCCKY', fallbackText, quoted: m, buttons: [
+         { text: '✅ Ya, jalankan', id: `${prefix}agent confirm ${id}` },
+         { text: '❌ Batal', id: `${prefix}agent cancel ${id}` }
+      ] })
+      : m.reply(fallbackText)
+   Promise.resolve(send).catch(() => m.reply(fallbackText).catch(() => {}))
+})
+
+const sendAnswer = async (sock, m, answer, suggestions, prefix) => {
+   if (!suggestions.length || !sock.sendButton) return m.reply(answer)
+   const fallbackText = `${answer}\n\nSaran:\n${suggestions.map((s, i) => `${i + 1}. ${s}`).join('\n')}`
+   try {
+      return await sock.sendButton(m.chat, {
+         text: answer, footer: 'Agent ROCCKY • ketuk saran untuk lanjut', fallbackText, quoted: m,
+         buttons: suggestions.map(s => ({ text: s.slice(0, 60), id: s }))
+      })
+   } catch {
+      return m.reply(fallbackText)
+   }
+}
+
+const runAgent = async (m, context, userText) => {
+   const { sock, setting, user, db, isPartner, isPrefix } = context
+   const prefix = isPrefix || setting?.prefixes?.[0] || '.'
+   const flightKey = `${m.chat}:${m.sender || ''}`
+   const flight = { cancelled: false }
+   inFlight.set(flightKey, flight)
+   let progress = null
+   const editProgress = async text => {
+      try {
+         if (!progress?.key) progress = await sock.sendMessage(m.chat, { text }, { quoted: m })
+         else await sock.sendMessage(m.chat, { text, edit: progress.key })
+      } catch { /* progress is best-effort */ }
+   }
+   try {
+      await editProgress('🤖 Agent berpikir…')
+      const tools = createAgentTools({
+         m, user, db, sock, prefix,
+         confirm: askConfirm(sock, m, prefix),
+         scheduleReminder
+      })
+      const session = getAgentSession(setting, m.chat)
+      const history = agentSessionHistory(session)
+      const result = await runAgentLoop({
+         ask: (messages, definitions) => askAiGatewayAgent(messages, { tools: definitions }),
+         system: await buildAgentSystemPrompt(setting),
+         history,
+         userText,
+         tools,
+         onProgress: editProgress,
+         isCancelled: () => flight.cancelled
+      })
+      if (progress?.key) await sock.sendMessage(m.chat, { delete: progress.key }).catch(() => {})
+      if (result.cancelled) return m.reply('🛑 Agent dibatalkan.')
+      appendAgentSession(session, userText, result.answer, tools.audit.map(item => item.tool))
+      db?.requestWrite?.()
+      return sendAnswer(sock, m, result.answer, result.suggestions, prefix)
+   } finally {
+      inFlight.delete(flightKey)
+      if (!isPartner) cooldownUntil.set(m.sender || m.chat, Date.now() + COOLDOWN_MS)
+   }
+}
+
+const commandPlugin = {
+   command: ['agent'],
+   category: 'ai',
+   limit: false,
+   async run(m, context) {
+      const { sock, setting, isOwner, isPrefix, args, text } = context
+      const prefix = isPrefix || '.'
+      const sub = (args[0] || 'status').toLowerCase()
+      if (sub === 'confirm' || sub === 'cancel') {
+         const pending = pendingConfirms.get(args[1])
+         if (!pending || pending.chat !== m.chat || pending.sender !== m.sender)
+            return m.reply('Konfirmasi tidak ditemukan/kedaluwarsa.')
+         pendingConfirms.delete(args[1])
+         clearTimeout(pending.timer)
+         pending.resolve(sub === 'confirm')
+         return m.reply(sub === 'confirm' ? '✅ Dikonfirmasi, agent melanjutkan…' : '❌ Dibatalkan.')
+      }
+      if (sub === 'on' || sub === 'off') {
+         if (!isOwner) return m.reply('Hanya owner yang bisa mengubah mode agent global.')
+         if (sub === 'on' && !isAiGatewayConfigured()) {
+            const status = aiGatewayStatus()
+            return m.reply(`❌ Agent belum bisa diaktifkan, AI gateway belum lengkap:\n${status.missing.map(item => `- ${item}`).join('\n')}\n\nCek: ${prefix}aisetting`)
+         }
+         setting.agentMode = sub === 'on'
+         return m.reply(sub === 'on'
+            ? '✅ Mode agent aktif. Pengguna premium bisa chat natural; agent memakai tools sesuai AGENT.md.'
+            : '✅ Mode agent dimatikan.')
+      }
+      if (sub === 'new' || sub === 'reset') {
+         resetAgentSession(setting, m.chat)
+         return m.reply('🆕 Sesi agent chat ini dimulai baru. Riwayat percakapan sebelumnya dibuang.')
+      }
+      if (sub === 'session') {
+         const session = getAgentSession(setting, m.chat)
+         const ageMin = Math.max(0, Math.round((Date.now() - (session.createdAt || Date.now())) / 60000))
+         return m.reply([
+            '🧵 *Sesi Agent Chat Ini*',
+            `• Pesan tersimpan: ${session.messages.length} (maks 40, lebih lama diringkas)`,
+            `• Umur sesi: ${ageMin} menit · reset otomatis setelah 6 jam idle`,
+            `• Sesi baru: ${prefix}agent new`,
+            'Tiap chat punya sesi sendiri seperti side chat; chat lain tidak tercampur.'
+         ].join('\n'))
+      }
+      if (sub === 'rules') {
+         const { loadAgentRules } = await import('../../lib/agent.js')
+         return m.reply((await loadAgentRules()).slice(0, 3500))
+      }
+      if (sub === 'reload') {
+         if (!isOwner) return m.reply('Hanya owner yang bisa reload aturan agent.')
+         await reloadAgentRules()
+         return m.reply('✅ AGENT.md dimuat ulang.')
+      }
+      if (sub === 'instruction') {
+         if (!isOwner) return m.reply('Hanya owner yang bisa mengatur instruksi tambahan agent.')
+         const value = text.replace(/^\S+\s*/, '').trim()
+         if (!value) return m.reply(`Contoh: ${prefix}agent instruction Jawab super singkat.\nReset: ${prefix}agent instruction reset\nAturan utama ada di file AGENT.md.`)
+         setting.agentInstruction = value.toLowerCase() === 'reset' ? '' : value.slice(0, 2000)
+         return m.reply(value.toLowerCase() === 'reset' ? '✅ Instruksi tambahan agent direset.' : '✅ Instruksi tambahan agent disimpan.')
+      }
+      if (sub === 'batal' || sub === 'cancel-task') {
+         const flight = inFlight.get(`${m.chat}:${m.sender || ''}`)
+         if (flight) flight.cancelled = true
+         return m.reply(flight ? '🛑 Membatalkan agent…' : 'Tidak ada tugas agent berjalan.')
+      }
+      const status = aiGatewayStatus()
+      return m.reply([
+         '🤖 *Mode Agent ROCCKY*',
+         `• Status: ${setting.agentMode ? 'on' : 'off'} (owner: ${prefix}agent on/off)`,
+         `• Gateway: ${status.configured ? '✅ terkonfigurasi' : '❌ belum lengkap'} (${status.model.value || 'model belum diatur'})`,
+         '• Tools: command bot, fetch/search web, kalkulator, ingatan, pengingat',
+         `• Aturan: ${prefix}agent rules · reload: ${prefix}agent reload`,
+         `Agent on = merespons tanpa command/prefix. Pribadi: semua pesan. Grup: mention/quote bot agar tidak spam. Sesi per chat seperti side chat (${prefix}agent session/new), ketik "batal" untuk menghentikan.`
+      ].join('\n'))
+   }
+}
+
+const passivePlugin = {
+   onConnect(sock) { reminderSock = sock },
+   onDisconnect() {
+      reminderSock = null
+      for (const timer of reminderTimers) clearTimeout(timer)
+      reminderTimers.clear()
+   },
+   async run(m, context) {
+      const { sock, body, setting, user, db, isPremium, isPartner, isPrefix } = context
+      if (globalThis[Symbol.for('roccky.owner-agent.runtime')]?.activeChats?.has(m.chat)) return
+      if (user?.chatgpt?.autoReply?.chatJid === m.chat && user?.chatgptSession) return
+      if (user?.busuuLearn?.chatJid === m.chat && user.busuuLearn.expiresAt > Date.now()) return
+      if (!setting?.agentMode || !isPremium || m.fromMe) return
+      if (!isAiGatewayConfigured()) return
+      const text = (body || '').trim()
+      if (!text) return
+      if (m.isGroup) {
+         const botIds = [sock?.user?.decodedId, sock?.user?.decodedLid, sock?.user?.id].filter(Boolean)
+         const mentioned = (m.mentionedJid || []).some(jid => botIds.includes(jid))
+         if (!mentioned && !m.quoted?.fromMe) return
+      }
+      const flightKey = `${m.chat}:${m.sender || ''}`
+      if (/^(batal|stop)$/i.test(text)) {
+         const flight = inFlight.get(flightKey)
+         if (flight) { flight.cancelled = true; return m.reply('🛑 Membatalkan agent…') }
+         return
+      }
+      if (inFlight.has(flightKey)) return m.reply('Tunggu sebentar, agent masih mengerjakan pesan sebelumnya. Ketik "batal" untuk menghentikan.')
+      const senderKey = m.sender || m.chat
+      if (!isPartner && (cooldownUntil.get(senderKey) || 0) > Date.now())
+         return m.reply(`Tunggu ${Math.ceil(((cooldownUntil.get(senderKey) || 0) - Date.now()) / 1000)} detik sebelum meminta agent lagi.`)
+      let reserved = false
+      let reservedResetDate
+      if (!isPartner) {
+         if (!user || (Number.isFinite(user.limit) ? user.limit : 0) < LIMIT_COST)
+            return m.reply(`⚠️ Limit tidak cukup (perlu ${LIMIT_COST}) untuk agent. Gunakan \`${isPrefix || '.'}claim\`.`)
+         user.limit -= LIMIT_COST
+         reserved = true
+         reservedResetDate = user.limitResetDate
+         db?.requestWrite?.()
+      }
+      const refund = () => {
+         if (reserved && user.limitResetDate === reservedResetDate) { user.limit += LIMIT_COST; db?.requestWrite?.() }
+         reserved = false
+      }
+      try {
+         const quotedText = m.quoted?.text?.trim()
+         const attributed = m.isGroup ? `[${m.pushName || 'Pengguna'}] ${text}` : text
+         const userText = (quotedText ? `[Dikutip]\n${quotedText.slice(0, 2000)}\n\n${attributed}` : attributed).slice(0, 4000)
+         return await runAgent(m, context, userText)
+      } catch (error) {
+         reportError('agent', error)
+         refund()
+         return m.reply('❌ Agent gagal menghubungi AI gateway. Limit kamu tidak terpotong.')
+      }
+   }
+}
+
+export default [commandPlugin, passivePlugin]

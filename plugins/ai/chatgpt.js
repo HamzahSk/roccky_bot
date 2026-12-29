@@ -1,11 +1,11 @@
 // plugins/ai/chatgpt.js — .chatgpt: ChatGPT web memakai cookie akun
 // pengguna sendiri (per pengguna, terenkripsi; lihat lib/chatgpt-session.js
-// dan lib/scrapers/chatgpt.js). Mode chatbot hanya membalas di chat tempat
+// dan lib/scrapers/chatgpt.js). Mode auto hanya membalas di chat tempat
 // mode dinyalakan, dengan sesi percakapan milik pengirimnya.
 //
 // Chat/generate berjalan di background (handler tidak menunggu stream yang
 // bisa 5 menit) supaya tidak kena pluginTimeoutMs; limit 1 dipotong manual
-// saat mulai dan direfund penuh bila gagal — pola amrender/chatbot gateway.
+// saat mulai dan direfund penuh bila gagal — pola amrender/auto gateway.
 import {
    ChatgptError, chatgptMimeForName, createChatgptSession, parseChatgptCookies
 } from '../../lib/scrapers/chatgpt.js'
@@ -22,7 +22,7 @@ const COOLDOWN_MS = 5000
 export const CHATGPT_IDLE_RESET_MS = 6 * 60 * 60 * 1000
 const MAX_PROMPT_CHARS = 8000
 const MAX_COOKIE_FILE_BYTES = 256 * 1024
-const SUBCOMMANDS = ['login', 'akun', 'status', 'logout', 'gambar', 'edit', 'model', 'reset', 'chatbot', 'help', 'bantuan', 'menu']
+const SUBCOMMANDS = ['login', 'akun', 'status', 'logout', 'gambar', 'edit', 'model', 'reset', 'auto', 'help', 'bantuan', 'menu']
 
 const splitText = (text, size = 3500) => {
    const chunks = []
@@ -76,7 +76,7 @@ export const createChatgptPlugin = (deps = {}) => {
       `${prefix}chatgpt edit <prompt> — edit gambar yang di-quote`,
       `${prefix}chatgpt model [nama] — lihat/ganti model`,
       `${prefix}chatgpt reset — mulai percakapan baru`,
-      `${prefix}chatgpt chatbot on/off — mode balas otomatis di chat ini saja`,
+      `${prefix}chatgpt auto on/off — mode balas otomatis di chat ini saja`,
       `${prefix}chatgpt akun — status login`,
       `${prefix}chatgpt logout — hapus cookie + sesi dari bot`,
       '',
@@ -124,7 +124,7 @@ export const createChatgptPlugin = (deps = {}) => {
 
    const handleAuthFailure = async (m, user, prefix) => {
       clearChatgptSession(user)
-      await m.reply(`❌ Cookie ChatGPT kamu sudah kedaluwarsa/tidak login lagi, sesi dan mode chatbot dihapus. Login ulang di chat pribadi: ${prefix}chatgpt login <cookie>`)
+      await m.reply(`❌ Cookie ChatGPT kamu sudah kedaluwarsa/tidak login lagi, sesi dan mode auto dihapus. Login ulang di chat pribadi: ${prefix}chatgpt login <cookie>`)
    }
 
    const reserveLimit = (m, context) => {
@@ -180,7 +180,7 @@ export const createChatgptPlugin = (deps = {}) => {
          await m.reply(chunks.length > 1 ? `${chunk}\n\n(${index + 1}/${chunks.length})` : chunk)
    }
 
-   // Shared chat execution for command + passive chatbot mode.
+   // Shared chat execution for command + passive auto mode.
    // prepaidJobId: pemulihan setelah restart — limit sudah direservasi job
    // persisten, jadi tidak dipotong lagi dan refund menjadi urusan framework.
    const executeChat = async (m, context, { prompt, mode = 'chat', prefix = '.', prepaidJobId = null }) => {
@@ -312,7 +312,7 @@ export const createChatgptPlugin = (deps = {}) => {
                if (removed) db?.requestWrite?.()
                await m.react(removed ? '✅' : '❌').catch(() => {})
                return m.reply(removed
-                  ? '✅ Cookie, sesi, dan mode chatbot ChatGPT kamu sudah dihapus dari bot.'
+                  ? '✅ Cookie, sesi, dan mode auto ChatGPT kamu sudah dihapus dari bot.'
                   : 'ℹ️ Kamu memang belum login ChatGPT, jadi tidak ada sesi yang dihapus.')
             }
             if (subcommand === 'akun' || subcommand === 'status') {
@@ -323,7 +323,7 @@ export const createChatgptPlugin = (deps = {}) => {
                return m.reply([
                   '✅ Kamu login ChatGPT.',
                   `Model: ${state.model}`,
-                  `Mode chatbot: ${state.chatbot ? `aktif di chat ini${state.chatbot.chatJid === m.chat ? '' : ' (chat lain)'}` : 'mati'}`,
+                  `Mode auto: ${state.autoReply ? `aktif di chat ini${state.autoReply.chatJid === m.chat ? '' : ' (chat lain)'}` : 'mati'}`,
                   `Sesi percakapan: ${state.conversationId ? 'berlanjut' : 'baru'}`,
                   state.lastUsedAt ? `Terakhir dipakai: ${new Date(state.lastUsedAt).toLocaleString('id-ID', { timeZone: global.localTimezone || 'Asia/Jakarta' })}` : null,
                   `Logout: ${prefix}chatgpt logout`
@@ -368,7 +368,7 @@ export const createChatgptPlugin = (deps = {}) => {
             setChatgptState(user, { ...chatgptState(user), lastUsedAt: now() })
             db?.requestWrite?.()
             await m.react('✅').catch(() => {})
-            return m.reply(`✅ Login ChatGPT berhasil, cookie tersimpan terenkripsi untuk akunmu. Segera hapus pesan berisi cookie tadi.\nCoba: ${prefix}chatgpt Halo! atau nyalakan mode balas otomatis: ${prefix}chatgpt chatbot on`)
+            return m.reply(`✅ Login ChatGPT berhasil, cookie tersimpan terenkripsi untuk akunmu. Segera hapus pesan berisi cookie tadi.\nCoba: ${prefix}chatgpt Halo! atau nyalakan mode balas otomatis: ${prefix}chatgpt auto on`)
          }
 
          if (subcommand === 'reset') {
@@ -380,25 +380,25 @@ export const createChatgptPlugin = (deps = {}) => {
             return m.reply('✅ Sesi percakapan ChatGPT direset. Pesan berikutnya mulai konteks baru; cookie tetap login.')
          }
 
-         if (subcommand === 'chatbot') {
+         if (subcommand === 'auto') {
             const action = restWords[0]?.toLowerCase()
             if (!['on', 'off'].includes(action))
-               return m.reply(`👉🏻 *Contoh*: ${prefix}chatgpt chatbot on\nMode chatbot membalas otomatis hanya di chat ini, memakai sesi ChatGPT kamu. Di grup hanya merespons mention/quote bot.`)
+               return m.reply(`👉🏻 *Contoh*: ${prefix}chatgpt auto on\nMode auto membalas otomatis hanya di chat ini, memakai sesi ChatGPT kamu. Di grup hanya merespons mention/quote bot.`)
             if (action === 'off') {
                const state = chatgptState(user)
-               if (!state.chatbot) return m.reply('ℹ️ Mode chatbot ChatGPT memang sedang mati.')
-               setChatgptState(user, { chatbot: null })
+               if (!state.autoReply) return m.reply('ℹ️ Mode auto ChatGPT memang sedang mati.')
+               setChatgptState(user, { autoReply: null })
                db?.requestWrite?.()
-               return m.reply('✅ Mode chatbot ChatGPT dimatikan.')
+               return m.reply('✅ Mode auto ChatGPT dimatikan.')
             }
             const login = await requireLogin(m, user, prefix)
             if (!login) return
-            setChatgptState(user, { chatbot: { chatJid: m.chat, enabledAt: now() } })
+            setChatgptState(user, { autoReply: { chatJid: m.chat, enabledAt: now() } })
             db?.requestWrite?.()
             await m.react('✅').catch(() => {})
             return m.reply(isGroupChat
-               ? '✅ Mode chatbot ChatGPT aktif di grup ini. Mention atau quote bot untuk dibalas memakai sesi ChatGPT kamu. Matikan dengan .chatgpt chatbot off'
-               : '✅ Mode chatbot ChatGPT aktif di chat ini. Kirim pesan apa pun (teks/gambar/file) untuk dibalas otomatis. Matikan dengan .chatgpt chatbot off')
+               ? '✅ Mode auto ChatGPT aktif di grup ini. Mention atau quote bot untuk dibalas memakai sesi ChatGPT kamu. Matikan dengan .chatgpt auto off'
+               : '✅ Mode auto ChatGPT aktif di chat ini. Kirim pesan apa pun (teks/gambar/file) untuk dibalas otomatis. Matikan dengan .chatgpt auto off')
          }
 
          if (subcommand === 'model') {
@@ -463,7 +463,7 @@ export const createChatgptPlugin = (deps = {}) => {
          if (m.fromMe || m.isStatus) return
          if (m.isHasPrefix) return // command bot lain / tidak dikenal: jangan balas
          const state = chatgptState(user)
-         if (!state.chatbot || state.chatbot.chatJid !== m.chat) return
+         if (!state.autoReply || state.autoReply.chatJid !== m.chat) return
          if (!chatgptSessionStatus(user).loggedIn) return
          if (m.isGroup) {
             const botIds = [context.sock?.user?.decodedId, context.sock?.user?.decodedLid, context.sock?.user?.id].filter(Boolean)

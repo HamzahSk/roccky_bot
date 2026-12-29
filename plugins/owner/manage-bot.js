@@ -40,7 +40,6 @@ const SETTING_MAPS = {
    gconly: 'groupOnly',
    afknotifier: 'afkNotifier',
    autodownload: 'autoDownload',
-   chatbot: 'chatBot',
    commandsuggestion: 'commandSuggestions',
    menumusic: 'menuMusic',
    noprefix: 'noPrefix',
@@ -57,7 +56,6 @@ const PRETTY_SETTING_MAPS = {
    gconly: 'Group Only',
    afknotifier: 'AFK Notifier',
    autodownload: 'Auto Download',
-   chatbot: 'Chat Bot',
    commandsuggestion: 'Command Suggestions',
    menumusic: 'Menu Music',
    noprefix: 'No Prefix',
@@ -151,8 +149,8 @@ const atomicWrite = (db, store) =>
 const formatAiStatus = (setting, isPrefix) => {
    const status = aiGatewayStatus()
    const lines = [
-      '🤖 *AI Gateway / Chatbot*',
-      `• Chatbot: ${setting.chatBot ? 'on' : 'off'}`,
+      '🤖 *AI Gateway / Agent*',
+      `• Agent: ${setting.agentMode ? 'on' : 'off'}`,
       `• Status gateway: ${status.configured ? '✅ terkonfigurasi' : '❌ belum lengkap'}`,
       `• apiKey: ${status.apiKeyConfigured ? '✅ terisi' : '❌ kosong'} (config.js lokal; tidak bisa diatur lewat chat)`,
       `• Model: ${status.model.value || '(belum diatur)'} (${status.model.source})`,
@@ -164,7 +162,7 @@ const formatAiStatus = (setting, isPrefix) => {
    lines.push('',
       `Atur: ${isPrefix}setmodel <nama> · ${isPrefix}setendpoint <url> · ${isPrefix}setapitype <chat-completions|responses>`,
       `Reset override ke config.js: ${isPrefix}aisetting reset (atau per field: ${isPrefix}setmodel reset)`,
-      `Instruksi/persona: ${isPrefix}setinstruction <teks>`)
+      `Aturan agent: file AGENT.md · instruksi tambahan: ${isPrefix}agent instruction <teks>`)
    return lines.join('\n')
 }
 
@@ -181,8 +179,8 @@ const sendAiStatus = async (sock, m, setting, isPrefix) => {
             rows: [
                { title: 'Lihat status AI', description: 'Model, endpoint, apiType, dan sumbernya', id: `${isPrefix}aisetting` },
                { title: 'Reset override AI', description: 'Kembali ke nilai config.js', id: `${isPrefix}aisetting reset` },
-               { title: 'Chatbot on', description: 'Aktifkan chatbot pasif', id: `${isPrefix}chatbot on` },
-               { title: 'Chatbot off', description: 'Matikan chatbot pasif', id: `${isPrefix}chatbot off` }
+               { title: 'Agent on', description: 'Aktifkan mode agent', id: `${isPrefix}agent on` },
+               { title: 'Agent off', description: 'Matikan mode agent', id: `${isPrefix}agent off` }
             ]
          }],
          quoted: m
@@ -193,7 +191,7 @@ const sendAiStatus = async (sock, m, setting, isPrefix) => {
 }
 
 export default {
-   command: ['afknotifier', 'autodownload', 'backup', 'backupsc', 'chatbot', 'commandsuggestion', 'disable', 'enable', 'gconly', 'menumusic', 'noprefix', 'notifier', 'public', 'reactstatus', 'readmessage', 'rejectcall', 'resetlimit', 'restart', 'restore', 'securelabel', 'aisetting', 'resetconfig', 'setapitype', 'setbroadcastcd', 'setconfig', 'setendpoint', 'setinstruction', 'setmenu', 'setmenumusic', 'setmenumessage', 'setmodel', 'setname', 'setting', 'setbio', 'setpp', 'setcover', 'setchid', 'setreply', 'slowmode', 'self', 'typingpresence', 'updatesc', '+prefix', '-prefix'],
+   command: ['afknotifier', 'autodownload', 'backup', 'backupsc', 'commandsuggestion', 'disable', 'enable', 'gconly', 'menumusic', 'noprefix', 'notifier', 'public', 'reactstatus', 'readmessage', 'rejectcall', 'resetlimit', 'restart', 'restore', 'securelabel', 'aisetting', 'resetconfig', 'setapitype', 'setbroadcastcd', 'setconfig', 'setendpoint', 'setmenu', 'setmenumusic', 'setmenumessage', 'setmodel', 'setname', 'setting', 'setbio', 'setpp', 'setcover', 'setchid', 'setreply', 'slowmode', 'self', 'typingpresence', 'updatesc', '+prefix', '-prefix'],
    category: 'owner',
    async run (m, {
       sock,
@@ -208,7 +206,6 @@ export default {
       if (
          command === 'afknotifier' ||
          command === 'autodownload' ||
-         command === 'chatbot' ||
          command === 'commandsuggestion' ||
          command === 'menumusic' ||
          command === 'gconly' ||
@@ -227,11 +224,6 @@ export default {
          if (option !== 'on' && option !== 'off')
             return m.reply(`👉🏻 *Example*: ${isPrefix + command} on`)
          const isActivating = option === 'on'
-         if (command === 'chatbot' && isActivating) {
-            const status = aiGatewayStatus()
-            if (!status.configured)
-               return m.reply(`❌ Chatbot belum bisa diaktifkan, AI gateway belum lengkap:\n${status.missing.map(item => `- ${item}`).join('\n')}\n\nCek detail: ${isPrefix}aisetting`)
-         }
          const keySetting = SETTING_MAPS[command] || command
          const prettyKeyName = PRETTY_SETTING_MAPS[command]
          let print = isActivating ?
@@ -323,18 +315,6 @@ export default {
             return m.reply('❌ Cooldown is too short.')
          setting.broadcastCooldown = value
          await m.reply(`✅ Successfully set broadcast cooldown to *${value}* ms.`)
-      }
-      else if (command === 'setinstruction') {
-         if (!text)
-            return m.reply(`👉🏻 *Example*: ${isPrefix + command} Kamu asisten yang santai dan singkat.\nReset: ${isPrefix + command} reset\n\nInstruksi saat ini:\n${String(setting.botInstruction || '').slice(0, 500)}`)
-         if (text.trim().toLowerCase() === 'reset') {
-            setting.botInstruction = SCHEMA.Setting.botInstruction
-            return m.reply('✅ Instruksi chatbot direset ke default.')
-         }
-         if (text.length > 2000)
-            return m.reply('❌ Instruksi maksimal 2000 karakter.')
-         setting.botInstruction = text
-         await m.reply('✅ Instruksi chatbot disimpan dan langsung dipakai system prompt chatbot & command AI teks.')
       }
       else if (command === 'setmenu') {
          if (!args.length)

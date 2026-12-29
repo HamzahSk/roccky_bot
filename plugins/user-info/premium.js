@@ -8,7 +8,7 @@ const BENEFITS = [
    'Jatah limit harian 4x pengguna free di level yang sama',
    'Akses command khusus premium',
    'JJAM/amrender: pilihan resolusi sampai maksimum + prioritas antrean render',
-   'Chatbot premium (bila diaktifkan owner)'
+   'Agent premium (bila diaktifkan owner)'
 ]
 
 export const premiumPackageLines = (setting, prefix = '.') => PREMIUM_PACKAGES.map((pkg, index) => {

@@ -4,9 +4,8 @@ import { readFile } from 'node:fs/promises'
 import { askAiGateway, isAiGatewayConfigured, AiGatewayError } from '../lib/ai-gateway.js'
 import { AIFreeSession } from '../lib/scrapers/freeai.js'
 import { socialDl, resolveSaveNow } from '../lib/scrapers/aio.js'
-import chatbot from '../plugins/ai/_chatbot.js'
 
-// Offline regression tests for the AI gateway + chatbot. No config.js is
+// Offline regression tests for the AI gateway + agent. No config.js is
 // imported: each test installs its own global.aiGateway and a mock fetch.
 
 const SECRET = 'sk-test-secret-value'
@@ -207,93 +206,6 @@ test('AIFreeSession keeps history, stays silent unconfigured, refuses media', as
    assert.equal(calls.length, 2)
 })
 
-const chatbotHarness = () => {
-   const replies = [], sent = [], aiReplies = []
-   const m = {
-      chat: 'chat@test',
-      sender: `sender-${Math.random()}@test`,
-      fromMe: false,
-      quoted: null,
-      msg: {},
-      async reply(text) { replies.push(text) }
-   }
-   const sock = {
-      async sendMessage(chat, content) {
-         sent.push({ chat, content })
-         return { key: { id: 'thinking' } }
-      }
-   }
-   const func = { async sendAI(sockArg, chat, text) { aiReplies.push({ chat, text }) } }
-   const user = { limit: 10 }
-   let writes = 0
-   const db = { requestWrite() { writes++ } }
-   return { m, sock, func, replies, sent, aiReplies, user, db, writes: () => writes }
-}
-
-test('chatbot is silent when unconfigured, gated, or given no text', async t => {
-   withGatewayConfig(t, baseConfig({ apiKey: '', model: '' }))
-   let fetchCalls = 0
-   t.mock.method(globalThis, 'fetch', async () => { fetchCalls++; return chatReply('ok') })
-
-   const unconfigured = chatbotHarness()
-   await chatbot.run(unconfigured.m, {
-      sock: unconfigured.sock, body: 'halo', setting: { chatBot: true }, func: unconfigured.func, user: unconfigured.user, db: unconfigured.db, isPremium: true, isPartner: false, isPrefix: '.'
-   })
-   assert.deepEqual(unconfigured.replies, [])
-   assert.deepEqual(unconfigured.sent, [])
-
-   withGatewayConfig(t, baseConfig())
-   for (const context of [
-      { setting: { chatBot: false }, isPremium: true },
-      { setting: { chatBot: true }, isPremium: false }
-   ]) {
-      const gated = chatbotHarness()
-      await chatbot.run(gated.m, { sock: gated.sock, body: 'halo', func: gated.func, user: gated.user, db: gated.db, isPartner: false, isPrefix: '.', ...context })
-      assert.deepEqual(gated.replies, [])
-      assert.deepEqual(gated.sent, [])
-   }
-   assert.equal(fetchCalls, 0)
-})
-
-test('chatbot explains media honestly without downloading or fetching', async t => {
-   withGatewayConfig(t, baseConfig())
-   let fetchCalls = 0
-   t.mock.method(globalThis, 'fetch', async () => { fetchCalls++; return chatReply('ok') })
-   const harness = chatbotHarness()
-   let downloads = 0
-   harness.m.msg = { mimetype: 'image/jpeg' }
-   harness.m.download = async () => { downloads++; return Buffer.from('x') }
-   await chatbot.run(harness.m, {
-      sock: harness.sock, body: 'jelaskan gambar ini', setting: { chatBot: true }, func: harness.func, user: harness.user, db: harness.db, isPremium: true, isPartner: false, isPrefix: '.'
-   })
-   assert.equal(harness.replies.length, 1)
-   assert.match(harness.replies[0], /belum memproses media/)
-   assert.match(harness.replies[0], /tidak diunduh atau diunggah/)
-   assert.equal(downloads, 0)
-   assert.equal(fetchCalls, 0)
-})
-
-test('chatbot answers text via the gateway and treats model actions as plain text', async t => {
-   withGatewayConfig(t, baseConfig())
-   const calls = []
-   t.mock.method(globalThis, 'fetch', async (url, options) => {
-      calls.push({ url: String(url), options })
-      return chatReply('[ACTION:FETCH|https://internal.test/] ini hanya teks')
-   })
-   const harness = chatbotHarness()
-   await chatbot.run(harness.m, {
-      sock: harness.sock, body: 'halo', setting: { chatBot: true }, func: harness.func, user: harness.user, db: harness.db, isPremium: true, isPartner: false, isPrefix: '.'
-   })
-   assert.equal(calls.length, 1)
-   assert.equal(calls[0].url, 'https://ai-gateway.test/v1/chat/completions')
-   const messages = JSON.parse(calls[0].options.body).messages
-   assert.equal(messages[0].role, 'system')
-   assert.match(messages[0].content, /tidak bisa menjalankan kode/)
-   assert.deepEqual(harness.aiReplies, [{ chat: 'chat@test', text: '[ACTION:FETCH|https://internal.test/] ini hanya teks' }])
-   assert.equal(harness.user.limit, 9)
-   AIFreeSession.getSession(harness.m.sender).clearSession()
-})
-
 test('aio downloader uses HTTPS only and falls back without the plaintext proxy', async t => {
    const urls = []
    t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
@@ -323,9 +235,10 @@ test('aio downloader uses HTTPS only and falls back without the plaintext proxy'
    })
 })
 
-test('chatbot and gateway sources contain no code execution or plaintext proxy', async () => {
+test('agent and gateway sources contain no code execution or plaintext proxy', async () => {
    const files = [
-      'plugins/ai/_chatbot.js',
+      'plugins/ai/agent.js',
+      'lib/agent.js',
       'plugins/ai/text-generation.js',
       'lib/ai-gateway.js',
       'lib/scrapers/freeai.js',
@@ -337,6 +250,4 @@ test('chatbot and gateway sources contain no code execution or plaintext proxy',
       assert.doesNotMatch(source, /212\.132\.|93\.115\.|11584|\/proxy\?url=/, file)
       assert.doesNotMatch(source, /http:\/\/(?!localhost|127\.0\.0\.1|\[::1\])/, file)
    }
-   const chatbotSource = await readFile(new URL('../plugins/ai/_chatbot.js', import.meta.url), 'utf8')
-   assert.doesNotMatch(chatbotSource, /catbox|uguu|quax|uploadFile|FETCH_API|SEND_IMAGE|SEND_VIDEO|SEND_AUDIO|SEND_STICKER/)
 })

@@ -8,7 +8,7 @@ keduanya sebelum mengubah bot; aturan di bawah berlaku juga di luar Arena.
 ROCCKY BOT is an ESM WhatsApp bot using the pinned `baileys` alias
 (`@rexxhayanasidev/elaina-baileys@1.5.1`, GitHub pin `10c6b588643fa326bc01647ef44e34e431d799ca`;
 panel must reinstall dependencies after pull). It provides moderation, downloaders,
-media/sticker tools, quizzes, and AI/chatbot plugins. Node.js >=22.12 is required;
+media/sticker tools, quizzes, and AI/agent plugins. Node.js >=22.12 is required;
 Node 24 LTS is recommended. Bun >=1.4.4 is supported; use Bun 1.4.4 for the lockfile.
 FFmpeg and ffprobe are external executables, not npm packages.
 
@@ -35,7 +35,8 @@ lib/
   snapshot-file.js          local snapshots and pending cloud-upload markers
   cloud-database.js         lazy MongoDB/PostgreSQL connection and retry cooldown
   http.js / request.js      bounded HTTP transport (public-URL + redirect validation by default) / external API helpers
-  ai-gateway.js             chatbot AI provider client (HTTPS, config aiGateway + owner overrides)
+  ai-gateway.js             agent AI provider client (HTTPS, config aiGateway + owner overrides, native tool-calling)
+  agent.js                  agent mode loop + allowlisted tools + AGENT.md rules loader (run_command as requesting user, blocked dangerous commands)
   owner-settings.js         owner chat overrides: AI gateway fields + whitelisted config globals
   pintarnya-session.js      per-user Pintarnya cookie sessions, AES-256-GCM at rest (sessionSecret)
   busuu-session.js          per-user Busuu cookie sessions, AES-256-GCM at rest (sessionSecret)
@@ -217,7 +218,7 @@ explicit `limit: false`/`0` stays free. Refund policy: the listener reserves
 limit/energy before a command handler runs and refunds both in full when the
 handler throws or times out (`pluginTimeoutMs`); a completed handler that
 replies "wrong format" still costs. Passive events are not charged by the
-listener; the chatbot and auto-download charge 1 limit themselves for
+listener; the agent and auto-download charge 1 limit themselves for
 non-partners (both refund on failure; auto-download detects the platform by
 hostname and charges only once a supported download starts). Disabling a
 command disables its whole handler, including hidden aliases. Group metadata
@@ -296,9 +297,9 @@ Do not commit operator secrets or state. The example contains only
 placeholders: the worker refuses to start (exit 78) while `ownerNumber` is
 empty/placeholder/invalid, but importing the config must not throw so offline
 checks keep working; the startup test sets an explicit test owner override in
-its preload instead of any production bypass. Chatbot AI goes through
+its preload instead of any production bypass. agent AI goes through
 `lib/ai-gateway.js` using the `aiGateway` config block (`apiKey` only in the
-local gitignored `config.js`; empty `apiKey`/`model` disables the chatbot;
+local gitignored `config.js`; empty `apiKey`/`model` disables the agent;
 `endpoint` is an HTTPS base URL, `apiType` is `chat-completions` or
 `responses`). Owner commands may override model/endpoint/apiType and a
 whitelist of safe config globals at runtime (`lib/owner-settings.js`,
@@ -314,9 +315,8 @@ uses the same per-user encrypted cookie pattern (`lib/chatgpt-session.js`,
 login private-chat only, cookie string or Netscape file, foreign domains
 dropped, verified before storing, rotated cookies saved back encrypted);
 chat/image work runs in the background with manual limit reserve/refund,
-conversation auto-resets after 6h idle, chatbot mode replies only in the
-chat where it was enabled (groups mention/quote only), and the gateway
-chatbot must skip senders whose ChatGPT mode owns that chat. Alight Motion rendering
+conversation auto-resets after 6h idle, agent mode replies without command/prefix when on (private: every message; groups mention/quote only to avoid spam), with a persistent per-chat session in `setting.agentSessions` (side-chat concept: history per chat, sender attribution in groups, max 40 messages then summary, 6h idle reset, `.agent session/new`), and the gateway
+agent must skip senders whose ChatGPT mode owns that chat. Alight Motion rendering
 (`.amrender`/`.jjam`) runs on GitHub Actions in the owner's separate render
 repo via `lib/amrender.js` + `.github/workflows/amrender.yml` (copy that
 workflow into the render repo); `global.amrender.githubToken` is a
@@ -449,7 +449,7 @@ recovery resumes the same provider task when an id exists instead of
 repeating side effects. Integrated: amrender sessions, social/auto
 download, ChatGPT chat/image, Mindgrasp tasks, CapCut render. Short synchronous
 commands inside `pluginTimeoutMs` do not need jobs. Do not reintroduce a plaintext proxy or automatic media upload
-in the chatbot path. FFmpeg/ffprobe must be on PATH for media
+in the agent path. FFmpeg/ffprobe must be on PATH for media
 integration tests. Chromium belongs only to GitHub Actions: its package and
 lockfile live under `.github/chromium/`, separate from the bot manifest and
 lockfile. Do not import browser tooling from `lib/`, `plugins/`, or root scripts;

@@ -13,7 +13,7 @@
 // tidak kena pluginTimeoutMs listener. Biaya 1 limit dipotong manual saat
 // sesi dimulai (subcommand render/batal/status gratis) dan direfund penuh
 // bila sesi batal/kedaluwarsa/inspect/render gagal — pola yang sama dengan
-// chatbot dan auto-download. Partner/owner bebas biaya.
+// agent dan auto-download. Partner/owner bebas biaya.
 import {
    AmrenderError, amrenderConfig, createAmrenderClient,
    estimateRenderSeconds, validatePresetUrl

@@ -3,7 +3,7 @@ import { reportError } from '../../lib/runtime.js'
 
 // Text AI commands run on the operator-configured AI gateway
 // (lib/ai-gateway.js, `global.aiGateway`); every alias uses the configured
-// model. Unlike the passive chatbot, an explicit command always gets an
+// model. Unlike passive agent mode, an explicit command always gets an
 // honest reply when the gateway is not configured yet.
 export default {
    command: ['ai', 'claude', 'copilot', 'deepsearch', 'deepseek', 'dgaf', 'dolphin', 'dreamanalyze', 'gita', 'glm', 'hammer', 'nexray', 'perplexity'],
@@ -18,7 +18,7 @@ export default {
          return m.reply(`👉🏻 *Example*: ${isPrefix + command} hello`)
       await m.react('🕒')
       try {
-         const instruction = typeof setting?.botInstruction === 'string' ? setting.botInstruction.trim().slice(0, 2000) : ''
+         const instruction = typeof setting?.agentInstruction === 'string' ? setting.agentInstruction.trim().slice(0, 2000) : ''
          const answer = await askAiGateway([
             ...(instruction ? [{ role: 'system', content: instruction }] : []),
             { role: 'user', content: text.slice(0, 4000) }

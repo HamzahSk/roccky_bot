@@ -23,6 +23,7 @@ import { acquireInstanceLock } from './lib/instance-lock.js'
 import { assertValidOwnerNumber } from './lib/config-validation.js'
 import { applyOwnerSettings } from './lib/owner-settings.js'
 import { createMcpServer } from './lib/mcp-server.js'
+import { setAgentListener } from './lib/agent.js'
 
 let db, store, listener, reminder, manager, stopMaintenance, shuttingDown, instanceLock, mcp
 let credentialWrites = Promise.resolve()
@@ -82,6 +83,7 @@ try {
    // duplicate it; tools answer honestly while WhatsApp is disconnected.
    mcp = createMcpServer({ getSock: () => manager?.socket, getListener: () => listener, db, store })
    listener = Listener(db, store, { onMessage: m => mcp.recordMessage(m) })
+   setAgentListener(listener)
    reminder = SholatReminder(db)
    const plugins = await scanDirectory(global.pluginsFolder || './plugins')
    if (plugins.failed) throw new Error('Plugin startup validation failed; run npm run check:plugins')
