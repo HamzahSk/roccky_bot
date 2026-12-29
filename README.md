@@ -346,9 +346,11 @@ Dashboard Duolingo, kategori `tools`, memakai cookie sesi pengguna sendiri:
   disimpan/ditampilkan; sesi hasil login yang disimpan; bila ditolak
   captcha/blokir IP, bot mengarahkan login cookie). Sesi diverifikasi
   sebelum disimpan terenkripsi (AES-256-GCM) per pengguna; cookie
-  hanya dikirim ke `www.duolingo.com` (fallback sesi path ke
-  `android-api-cf.duolingo.com` memakai Bearer jwt saja, tanpa
-  cookie). `.duolingo status`, `.duolingo logout`.
+  hanya dikirim ke `www.duolingo.com` (sesi path dimulai persis
+  duobot ke `android-api-cf.duolingo.com` memakai Bearer jwt +
+  header Duodroid, tanpa cookie; varian www/minimal hanya pada
+  HTTP 400, error akhir menyertakan potongan respons server
+  tersanitasi). `.duolingo status`, `.duolingo logout`.
 - `.duolingo learn` — kerjakan lesson path terbaru yang belum
   selesai (node aktif `currentCourse.pathSectioned`, bukti live
   2026-12-28; path kursus besar dibaca dengan cap khusus 16 MiB

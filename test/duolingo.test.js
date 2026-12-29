@@ -1094,7 +1094,10 @@ test('path node: parse pathSectioned, satu node aktif, label sesi/unit', async (
    assert.equal(node.type, 'skill')
    assert.equal(node.finishedSessions, 3)
    assert.equal(node.skillId, 'skill-1')
-   assert.equal(node.levelIndex, 0)
+   // levelIndex = indeks level aktif dalam unit (duobot enumerate),
+   // bukan 'Level 0' dari debugName: node aktif fixture indeks 1.
+   assert.equal(node.levelIndex, 1)
+   assert.equal(node.levelPosition, 1)
    assert.equal(formatDuolingoPathNodeLabel(node),
       'Languages, Level 0 • sesi 4/5 • Unit 1')
    assert.equal(duolingoPathNodeSupported(node), true)
@@ -1139,7 +1142,7 @@ test('path node: respons >2MiB terparse (cap khusus 16MiB), request lain tetap 2
    // Fields seminimal mungkin: tanpa index/teachingObjective,
    // pathLevelMetadata tetap utuh untuk pathLevelSpecifics submit.
    assert.match(capture[0],
-      /fields=totalXp,currentCourse\{pathSectioned\{units\{levels\{id,state,finishedSessions,totalSessions,debugName,type,subtype,hasLevelReview,pathLevelMetadata\}\}\}\}/)
+      /fields=totalXp,currentCourse\{pathSectioned\{units\{levels\{id,state,finishedSessions,totalSessions,debugName,type,subtype,hasLevelReview,pathLevelMetadata,pathLevelClientData\}\}\}\}/)
    assert.doesNotMatch(capture[0], /teachingObjective|pathSectioned\{index/)
    // Hanya node aktif yang disimpan, bukan seluruh path.
    assert.ok(JSON.stringify(active.node).length < 2048)
@@ -1169,7 +1172,7 @@ test('path session: body LESSON/LEVEL_REVIEW/LEXEME/UNIT_REVIEW, node lain null'
    const lesson = buildDuolingoPathSessionRequest(node, course)
    assert.equal(lesson.type, 'LESSON')
    assert.equal(lesson.skillId, 'skill-1')
-   assert.equal(lesson.levelIndex, 0)
+   assert.equal(lesson.levelIndex, 1)
    assert.equal(lesson.levelSessionIndex, 3)
    assert.equal(lesson.forceChallengeTypes, false)
    assert.equal(lesson.isHarderPractice, false)
@@ -1177,6 +1180,16 @@ test('path session: body LESSON/LEVEL_REVIEW/LEXEME/UNIT_REVIEW, node lain null'
    assert.equal(lesson.isV2, true)
    assert.equal(lesson.smartTipsVersion, 2)
    assert.ok(lesson.challengeTypes.includes('match'))
+   // Payload persis duobot: tanpa pathLevel* di POST, flag lengkap.
+   assert.equal(lesson.pathLevelId, undefined)
+   assert.equal(lesson.pathLevelSpecifics, undefined)
+   assert.equal(lesson.zhTw, false)
+   assert.equal(lesson.isResurrectedShorterLesson, false)
+   assert.equal(lesson.challengeTypes.length, 51)
+   assert.ok(lesson.challengeTypes.includes('speak'))
+   // Node lama tersimpan: levelPosition menang atas levelIndex lama.
+   assert.equal(buildDuolingoPathSessionRequest(
+      { ...node, levelIndex: 0 }, course).levelIndex, 1)
 
    const last = { ...node, finishedSessions: 4 }
    const review = buildDuolingoPathSessionRequest(last, course)
@@ -1198,34 +1211,77 @@ test('path session: body LESSON/LEVEL_REVIEW/LEXEME/UNIT_REVIEW, node lain null'
       assert.equal(buildDuolingoPathSessionRequest({ ...node, type }, course), null)
 })
 
-test('path session: POST www ditolak 4xx -> fallback android Bearer tanpa cookie', async () => {
+test('path session: android persis duobot dulu, varian 400, error body tampil', async () => {
    const { node } = normalizeDuolingoActivePathNode(pathFixture())
    const capture = []
    const fetchImpl = async (url, init) => {
       capture.push({ url: String(url), init })
-      if (String(url).startsWith('https://www.duolingo.com'))
-         return new Response('{}', { status: 400 })
+      if (capture.length === 1)
+         return new Response(JSON.stringify({ error: 'bad skillId' }),
+            { status: 400, headers: { 'content-type': 'application/json' } })
       return new Response(JSON.stringify(sessionFixture()),
          { status: 200, headers: { 'content-type': 'application/json' } })
    }
    const started = await startDuolingoPathSession(COOKIE, node,
       { fromLanguage: 'tl', learningLanguage: 'en' }, { fetchImpl })
-   assert.equal(started.host, 'android')
+   assert.equal(started.host, 'www')
    assert.equal(started.requestType, 'LESSON')
-   assert.equal(capture[0].url, 'https://www.duolingo.com/2017-06-30/sessions')
-   assert.match(capture[0].init.headers.get('cookie'), /jwt_token=/)
-   assert.equal(capture[1].url,
-      'https://android-api-cf.duolingo.com/2017-06-30/sessions')
-   assert.match(capture[1].init.headers.get('authorization'), /^Bearer /)
-   assert.equal(capture[1].init.headers.get('cookie'), null)
-   assert.equal(JSON.parse(capture[1].init.body).type, 'LESSON')
+   // Percobaan 1: android + fields duobot + header Duodroid/trace/Bearer, tanpa cookie.
+   assert.match(capture[0].url,
+      /^https:\/\/android-api-cf\.duolingo\.com\/2017-06-30\/sessions\?fields=askPriorProficiency,beginner,/)
+   assert.match(capture[0].url, /adaptiveInterleavedChallenges\{challenges,speakOrListenReplacementIndices\}/)
+   assert.match(capture[0].init.headers.get('user-agent'), /^Duodroid\/5\.84\.3/)
+   assert.equal(capture[0].init.headers.get('x-amzn-trace-id'), 'User=123456')
+   assert.match(capture[0].init.headers.get('authorization'), /^Bearer /)
+   assert.equal(capture[0].init.headers.get('cookie'), null)
+   const body = JSON.parse(capture[0].init.body)
+   assert.equal(body.type, 'LESSON')
+   assert.equal(body.levelIndex, 1)
+   assert.equal(body.pathLevelId, undefined)
+   // Percobaan 2: www cookie, payload sama.
+   assert.match(capture[1].url, /^https:\/\/www\.duolingo\.com\/2017-06-30\/sessions\?fields=/)
+   assert.match(capture[1].init.headers.get('cookie'), /jwt_token=/)
 
-   const bothDown = async () => new Response('{}', { status: 403 })
+   // Semua varian 400: 4 percobaan, snippet body server tampil tersanitasi.
+   let calls = 0
+   const allBad = async () => {
+      calls += 1
+      return new Response(JSON.stringify({
+         error: 'invalid levelIndex jwt_token=rahasia123'
+      }), { status: 400, headers: { 'content-type': 'application/json' } })
+   }
    await assert.rejects(
       startDuolingoPathSession(COOKIE, node,
-         { fromLanguage: 'tl', learningLanguage: 'en' }, { fetchImpl: bothDown }),
-      error => /www\.duolingo\.com HTTP 403/.test(error.message) &&
-         /android-api-cf\.duolingo\.com HTTP 403/.test(error.message))
+         { fromLanguage: 'tl', learningLanguage: 'en' }, { fetchImpl: allBad }),
+      error => /android-api-cf\.duolingo\.com HTTP 400/.test(error.message) &&
+         /www\.duolingo\.com HTTP 400/.test(error.message) &&
+         /invalid levelIndex/.test(error.message) &&
+         !/rahasia123/.test(error.message))
+   assert.equal(calls, 4)
+
+   // Bukan 400 (mis. 403 sesi): langsung berhenti, tidak coba varian.
+   let forbidden = 0
+   await assert.rejects(
+      startDuolingoPathSession(COOKIE, node,
+         { fromLanguage: 'tl', learningLanguage: 'en' },
+         { fetchImpl: async () => { forbidden += 1; return new Response('{}', { status: 403 }) } }),
+      /HTTP 403/)
+   assert.equal(forbidden, 1)
+})
+
+test('path node practice: skillIds dari pathLevelClientData selevel level', () => {
+   const fixture = pathFixture({
+      type: 'practice',
+      pathLevelMetadata: {},
+      pathLevelClientData: { skillIds: ['skill-practice-1'] }
+   })
+   const { node } = normalizeDuolingoActivePathNode(fixture)
+   assert.deepEqual(node.skillIds, ['skill-practice-1'])
+   const body = buildDuolingoPathSessionRequest(node,
+      { fromLanguage: 'tl', learningLanguage: 'en' })
+   assert.equal(body.type, 'LEXEME_PRACTICE')
+   assert.deepEqual(body.skillIds, ['skill-practice-1'])
+   assert.equal(body.pathLevelId, undefined)
 })
 
 test('submit lesson: marking duobot + pathLevel, fallback batch android', async () => {
