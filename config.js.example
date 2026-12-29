@@ -73,15 +73,17 @@ Object.assign(globalThis, {
       apiKey: '',
       // Nama model di provider Anda, mis. 'nama-model-anda'.
       model: '',
-      // Base URL provider. Klien menambahkan path sesuai apiType, atau
-      // memakai endpoint apa adanya bila sudah berakhiran path tersebut.
-      // Contoh Chat Completions: endpoint 'https://api.openai.com/v1'
-      //   + apiType 'chat-completions' -> POST .../v1/chat/completions
-      // Contoh Responses: endpoint 'https://api.openai.com/v1'
-      //   + apiType 'responses' -> POST .../v1/responses
+      // Endpoint provider: boleh base URL ('https://api.openai.com/v1'),
+      // path penuh Chat Completions ('.../v1/chat/completions'), atau path
+      // penuh Responses ('.../v1/responses') — segmen tidak digandakan.
+      // apiType 'auto' (default) menebak dari path penuh; bila 404, bentuk
+      // lain dicoba sekali dan yang berhasil diingat selama proses jalan.
+      // apiType eksplisit 'chat'/'chat-completions'/'responses' dihormati
+      // persis (suffix standar yang tidak cocok diganti ke tipe itu) dan
+      // tidak diganti diam-diam saat gagal.
       // Wajib HTTPS; http hanya diterima untuk localhost saat development.
       endpoint: 'https://api.openai.com/v1',
-      apiType: 'chat-completions', // atau 'responses'
+      apiType: 'auto', // atau 'chat' / 'chat-completions' / 'responses'
       timeoutMs: 60000,
       maxResponseBytes: 1048576
    },

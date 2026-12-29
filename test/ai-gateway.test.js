@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { askAiGateway, isAiGatewayConfigured, AiGatewayError } from '../lib/ai-gateway.js'
+import { askAiGateway, askAiGatewayAgent, isAiGatewayConfigured, AiGatewayError, resetAiGatewayEndpointCache, validateAiApiType } from '../lib/ai-gateway.js'
 import { AIFreeSession } from '../lib/scrapers/freeai.js'
 import { socialDl, resolveSaveNow } from '../lib/scrapers/aio.js'
 
@@ -173,6 +173,131 @@ test('provider and network errors never echo the apiKey', async () => {
       askAiGateway('halo', { config: baseConfig(), fetchImpl: network }),
       error => error.code === 'AI_GATEWAY_NETWORK' && !error.message.includes(SECRET)
    )
+})
+
+test('custom endpoint: full path inferred in auto, explicit type swaps suffix without duplicating', async () => {
+   resetAiGatewayEndpointCache()
+   // Full Responses path + no apiType -> Responses body to that exact path.
+   const inferred = recordingFetch(() => jsonResponse({ output_text: 'ok' }))
+   await askAiGateway('halo', {
+      config: baseConfig({ apiType: undefined, endpoint: 'https://custom.test/api/v9/responses/' }),
+      fetchImpl: inferred.fetchImpl
+   })
+   assert.equal(inferred.calls[0].url, 'https://custom.test/api/v9/responses')
+   assert.deepEqual(JSON.parse(inferred.calls[0].options.body).input, [{ role: 'user', content: 'halo' }])
+
+   // Explicit chat against a full Responses endpoint: suffix swapped, body
+   // is Chat Completions, and the segment is never doubled. This mismatch
+   // (full path used as-is with the other body shape) was the live 404.
+   const swapped = recordingFetch(() => chatReply('ok'))
+   await askAiGateway('halo', {
+      config: baseConfig({ apiType: 'chat', endpoint: 'https://swap.test/v1/responses' }),
+      fetchImpl: swapped.fetchImpl
+   })
+   assert.equal(swapped.calls[0].url, 'https://swap.test/v1/chat/completions')
+   assert.ok(Array.isArray(JSON.parse(swapped.calls[0].options.body).messages))
+
+   const swappedBack = recordingFetch(() => jsonResponse({ output_text: 'ok' }))
+   await askAiGateway('halo', {
+      config: baseConfig({ apiType: 'responses', endpoint: 'https://swap2.test/v1/chat/completions' }),
+      fetchImpl: swappedBack.fetchImpl
+   })
+   assert.equal(swappedBack.calls[0].url, 'https://swap2.test/v1/responses')
+
+   assert.equal(validateAiApiType('auto'), 'auto')
+   assert.equal(validateAiApiType('chat'), 'chat-completions')
+   assert.equal(validateAiApiType('responses'), 'responses')
+})
+
+test('auto: HTTP 404 tries the other shape once and remembers the winner', async () => {
+   resetAiGatewayEndpointCache()
+   const config = baseConfig({ apiType: 'auto', endpoint: 'https://auto.test/v1' })
+   const first = recordingFetch(url => String(url).endsWith('/responses')
+      ? jsonResponse({ output_text: 'dari responses' })
+      : new Response('{"error":"not found"}', { status: 404 }))
+   assert.equal(await askAiGateway('halo', { config, fetchImpl: first.fetchImpl }), 'dari responses')
+   assert.deepEqual(first.calls.map(call => call.url), [
+      'https://auto.test/v1/chat/completions',
+      'https://auto.test/v1/responses'
+   ])
+   // Remembered for this process: the next call goes straight to Responses.
+   const second = recordingFetch(() => jsonResponse({ output_text: 'lagi' }))
+   assert.equal(await askAiGateway('halo', { config, fetchImpl: second.fetchImpl }), 'lagi')
+   assert.deepEqual(second.calls.map(call => call.url), ['https://auto.test/v1/responses'])
+   resetAiGatewayEndpointCache()
+})
+
+test('explicit apiType is never switched on 404; error names path/status/snippet without the key', async () => {
+   const { calls, fetchImpl } = recordingFetch(() =>
+      new Response(`{"error":{"message":"model missing for ${SECRET}"}}`, { status: 404 }))
+   await assert.rejects(
+      askAiGateway('halo', {
+         config: baseConfig({ apiType: 'chat-completions', endpoint: 'https://explicit.test/v1' }),
+         fetchImpl
+      }),
+      error => error.code === 'AI_GATEWAY_HTTP_404'
+         && error.status === 404
+         && error.url === 'explicit.test/v1/chat/completions'
+         && /explicit\.test\/v1\/chat\/completions HTTP 404/.test(error.message)
+         && /model missing/.test(error.message)
+         && /apiType ke auto/.test(error.message)
+         && !error.message.includes(SECRET)
+   )
+   assert.equal(calls.length, 1)
+})
+
+test('auto: both shapes 404 reports both attempts', async () => {
+   resetAiGatewayEndpointCache()
+   const { calls, fetchImpl } = recordingFetch(() => new Response('nope', { status: 404 }))
+   await assert.rejects(
+      askAiGateway('halo', {
+         config: baseConfig({ apiType: 'auto', endpoint: 'https://both404.test/v2' }),
+         fetchImpl
+      }),
+      error => error.code === 'AI_GATEWAY_HTTP_404'
+         && error.attempts.length === 2
+         && /chat-completions both404\.test\/v2\/chat\/completions HTTP 404/.test(error.message)
+         && /responses both404\.test\/v2\/responses HTTP 404/.test(error.message)
+   )
+   assert.equal(calls.length, 2)
+   resetAiGatewayEndpointCache()
+})
+
+test('agent tool-calling: chat tool_calls and responses function_call + tool input conversion', async () => {
+   const tools = [{
+      type: 'function',
+      function: { name: 'get_time', description: 'waktu', parameters: { type: 'object', properties: {} } }
+   }]
+   const chat = recordingFetch(() => jsonResponse({
+      choices: [{ message: { role: 'assistant', content: '', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'get_time', arguments: '{}' } }] } }]
+   }))
+   const chatTurn = await askAiGatewayAgent('jam berapa', {
+      config: baseConfig({ endpoint: 'https://tools-chat.test/v1' }), fetchImpl: chat.fetchImpl, tools
+   })
+   assert.deepEqual(chatTurn.toolCalls, [{ id: 'c1', name: 'get_time', arguments: '{}' }])
+   assert.equal(JSON.parse(chat.calls[0].options.body).tool_choice, 'auto')
+
+   // Second Responses turn: prior assistant tool_calls + tool result must be
+   // converted to function_call / function_call_output input items.
+   const responses = recordingFetch(() => jsonResponse({
+      output: [{ type: 'function_call', call_id: 'c2', name: 'get_time', arguments: '{}' }]
+   }))
+   const responsesTurn = await askAiGatewayAgent([
+      { role: 'user', content: 'jam berapa' },
+      { role: 'assistant', content: '', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'get_time', arguments: '{}' } }] },
+      { role: 'tool', tool_call_id: 'c1', content: '10:00' }
+   ], {
+      config: baseConfig({ apiType: 'responses', endpoint: 'https://tools-resp.test/v1' }),
+      fetchImpl: responses.fetchImpl, tools
+   })
+   assert.deepEqual(responsesTurn.toolCalls, [{ id: 'c2', name: 'get_time', arguments: '{}' }])
+   const body = JSON.parse(responses.calls[0].options.body)
+   assert.deepEqual(body.input, [
+      { role: 'user', content: 'jam berapa' },
+      { type: 'function_call', call_id: 'c1', name: 'get_time', arguments: '{}' },
+      { type: 'function_call_output', call_id: 'c1', output: '10:00' }
+   ])
+   assert.deepEqual(body.tools, [{ type: 'function', name: 'get_time', description: 'waktu', parameters: { type: 'object', properties: {} } }])
 })
 
 test('AIFreeSession keeps history, stays silent unconfigured, refuses media', async t => {

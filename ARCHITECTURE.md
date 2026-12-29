@@ -31,8 +31,11 @@ offline checks/tests does not throw (`lib/config-validation.js`, called from
 `socket.js` before any connection). The agent calls its AI provider
 directly over HTTPS through `lib/ai-gateway.js`, configured by the
 `aiGateway` block in `config.js` (`apiKey`/`model` empty disables the agent
-safely; `endpoint` is a base URL and `apiType` selects Chat Completions vs
-Responses; HTTPS only except localhost development). There is no plaintext
+safely; `endpoint` may be a base URL or a full Chat Completions/Responses URL
+(never duplicated) and `apiType` is `auto` (infer full path, one 404
+fallback to the other shape, remembered per process) or explicit
+`chat`/`chat-completions`/`responses` (honored exactly, never silently
+switched); HTTPS only except localhost development). There is no plaintext
 HTTP proxy in that path and user media is not uploaded automatically. The
 owner may override model/endpoint/apiType from chat (`setmodel`,
 `setendpoint`, `setapitype`, status `aisetting`); overrides persist in the

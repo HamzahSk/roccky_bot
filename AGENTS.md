@@ -300,8 +300,11 @@ checks keep working; the startup test sets an explicit test owner override in
 its preload instead of any production bypass. agent AI goes through
 `lib/ai-gateway.js` using the `aiGateway` config block (`apiKey` only in the
 local gitignored `config.js`; empty `apiKey`/`model` disables the agent;
-`endpoint` is an HTTPS base URL, `apiType` is `chat-completions` or
-`responses`). Owner commands may override model/endpoint/apiType and a
+`endpoint` is an HTTPS base URL or full Chat Completions/Responses URL
+(never duplicated), `apiType` is `auto` (infer + one 404 fallback to the
+other shape, remembered per process) or explicit `chat`/`chat-completions`/
+`responses` honored exactly and never silently switched; HTTP errors name
+host+path/status plus a sanitized provider snippet, never the apiKey). Owner commands may override model/endpoint/apiType and a
 whitelist of safe config globals at runtime (`lib/owner-settings.js`,
 persisted in the database setting, applied in `socket.js` after the
 database read); never make secrets, numbers, paths, or `databaseUrl`

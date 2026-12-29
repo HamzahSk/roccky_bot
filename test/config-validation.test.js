@@ -65,7 +65,7 @@ test('import config.js.example tidak throw, tetapi owner placeholder-nya ditolak
       apiKey: '',
       model: '',
       endpoint: 'https://api.openai.com/v1',
-      apiType: 'chat-completions',
+      apiType: 'auto',
       timeoutMs: 60000,
       maxResponseBytes: 1048576
    })

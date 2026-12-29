@@ -39,12 +39,14 @@ di-upload otomatis oleh agent. Atur di blok `aiGateway` pada `config.js`:
   jangan pernah menulis key asli di `config.js.example` atau repo.
 - `model`: nama model di provider Anda. Bila `apiKey` atau `model` kosong/
   placeholder, agent nonaktif secara aman dan fitur lain tetap jalan.
-- `endpoint`: base URL provider, mis. `https://api.openai.com/v1`. Klien
-  menambahkan path sesuai `apiType`, atau memakai endpoint apa adanya bila
-  sudah berakhiran path tersebut. Wajib HTTPS; `http` hanya untuk
-  `localhost` saat development.
-- `apiType`: `'chat-completions'` (POST `.../v1/chat/completions`) atau
-  `'responses'` (POST `.../v1/responses`), sesuaikan dengan API provider.
+- `endpoint`: base URL provider (`https://api.openai.com/v1`) atau path
+  penuh (`.../v1/chat/completions` / `.../v1/responses`); segmen tidak
+  digandakan. Wajib HTTPS; `http` hanya untuk `localhost` saat development.
+- `apiType`: `'auto'` (default; menebak dari path penuh, dan bila HTTP 404
+  mencoba bentuk lain sekali lalu mengingat yang berhasil), atau eksplisit
+  `'chat'`/`'chat-completions'` / `'responses'` yang dihormati persis dan
+  tidak diganti diam-diam. Error HTTP menyebut host+path, status, dan
+  potongan respons provider yang tersanitasi (tanpa apiKey).
 - `timeoutMs` dan `maxResponseBytes`: batas waktu dan ukuran respons.
 - Setiap jawaban agent memotong 1 limit (partner/owner bebas biaya;
   limit dikembalikan bila gateway gagal atau jawaban kosong).

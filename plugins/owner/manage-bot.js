@@ -160,7 +160,7 @@ const formatAiStatus = (setting, isPrefix) => {
    if (status.missing.length)
       lines.push('', 'Yang belum diatur:', ...status.missing.map(item => `- ${item}`))
    lines.push('',
-      `Atur: ${isPrefix}setmodel <nama> · ${isPrefix}setendpoint <url> · ${isPrefix}setapitype <chat-completions|responses>`,
+      `Atur: ${isPrefix}setmodel <nama> · ${isPrefix}setendpoint <url> · ${isPrefix}setapitype <auto|chat|responses>`,
       `Reset override ke config.js: ${isPrefix}aisetting reset (atau per field: ${isPrefix}setmodel reset)`,
       `Aturan agent: file AGENT.md · instruksi tambahan: ${isPrefix}agent instruction <teks>`)
    return lines.join('\n')
