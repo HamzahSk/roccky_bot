@@ -146,3 +146,259 @@ test('editor thinking: throttle + coalesce, show langsung, stop membuang pending
    editor.stop()
    assert.equal(edits.length, 3)
 })
+
+import { setAgentListener, resolveCodePath } from '../lib/agent.js'
+import { CommandIndex, unindexModule } from '../lib/plugins.js'
+import { unlink } from 'node:fs/promises'
+import { join } from 'node:path'
+
+test('editor: thinking pertama immediate walau baru saja show status', async () => {
+   const edits = []
+   let clock = 50000
+   const editor = createThrottledEditor(async t => edits.push(t), 1200, () => clock)
+   await editor.show('🤖 berpikir…')
+   clock += 100
+   await editor.push('💭 thinking pertama', { immediate: true })
+   assert.deepEqual(edits, ['🤖 berpikir…', '💭 thinking pertama'])
+})
+
+test('run_command: dispatch langsung tanpa queue chat sendiri, limit + media dilaporkan', async () => {
+   CommandIndex.set('ujivideo', { command: ['ujivideo'], category: 'download', limit: 2, run() {} })
+   const user = { limit: 10, agentMemory: [], agentReminders: [] }
+   const sock = { async sendMessage(jid, content) { return { key: { id: 'x' } } } }
+   let queued = false
+   setAgentListener({
+      queue: { add: async () => { queued = true; throw new Error('queue tidak boleh dipakai agent') } },
+      message: async msg => {
+         assert.match(msg.message.conversation, /^\.ujivideo/)
+         user.limit -= 2 // listener asli memotong limit sebelum handler
+         await sock.sendMessage('62811@s.whatsapp.net', { video: Buffer.alloc(3), caption: 'video uji' })
+      }
+   })
+   try {
+      const tools = createAgentTools(ctx({ user, sock }))
+      const result = await tools.execute('run_command', { command: 'ujivideo https://vt.tiktok.com/x/' })
+      assert.equal(queued, false)
+      assert.match(result, /Limit pengguna: 10 -> 8 \(terpotong 2\)/)
+      assert.match(result, /video: video uji/)
+      assert.match(result, /jangan bilang fitur belum tersedia/)
+   } finally { setAgentListener(null); CommandIndex.delete('ujivideo') }
+})
+
+test('cek kode fitur: list/search/read + traversal & rahasia ditolak', async () => {
+   const tools = createAgentTools(ctx())
+   assert.match(await tools.execute('search_code', { query: 'createAgentTools' }), /lib\/agent\.js/)
+   assert.match(await tools.execute('read_feature_code', { target: 'plugins/ai/agent.js' }), /File: plugins\/ai\/agent\.js/)
+   assert.match(await tools.execute('read_feature_code', { target: '../config.js' }), /gagal/)
+   assert.match(await tools.execute('read_feature_code', { target: 'config.js' }), /gagal/)
+   assert.throws(() => resolveCodePath('.env'), /rahasia|hanya/)
+   assert.throws(() => resolveCodePath('../../etc/passwd'), /di luar repo|hanya/)
+})
+
+test('create_feature: non-owner ditolak, owner konfirmasi -> file + hot-reload, lalu dibersihkan', async () => {
+   const code = `export default {\n   command: ['ujifituragent'],\n   category: 'tools',\n   async run(m) { return m.reply('halo') }\n}\n`
+   const denied = createAgentTools(ctx({ isOwner: false }))
+   assert.match(await denied.execute('create_feature', { category: 'tools', filename: 'uji-fitur-agent.js', code }), /khusus owner/)
+   let confirmLabel = ''
+   const owner = createAgentTools(ctx({ isOwner: true, confirm: async label => { confirmLabel = label; return true } }))
+   const file = join(process.cwd(), 'plugins/tools/uji-fitur-agent.js')
+   try {
+      const result = await owner.execute('create_feature', { category: 'tools', filename: 'uji-fitur-agent.js', code, summary: 'fitur uji' })
+      assert.match(confirmLabel, /plugins\/tools\/uji-fitur-agent\.js/)
+      assert.match(result, /hot-reload aktif/)
+      assert.ok(CommandIndex.has('ujifituragent'))
+      // tidak menimpa tanpa overwrite eksplisit
+      assert.match(await owner.execute('create_feature', { category: 'tools', filename: 'uji-fitur-agent.js', code }), /sudah ada; tidak ditimpa/)
+   } finally {
+      unindexModule(file)
+      await unlink(file).catch(() => {})
+   }
+})
+
+import { agentUserContent, buildAgentMediaContext, describeAgentMedia, prepareAgentVision } from '../lib/agent.js'
+
+const stickerQuoted = () => ({
+   chat: '62811@s.whatsapp.net', sender: '62811@s.whatsapp.net', pushName: 'Uji',
+   type: 'extendedTextMessage', body: 'Coba ubah ke image',
+   quoted: {
+      type: 'stickerMessage', mimetype: 'image/webp', width: 512, height: 512,
+      directPath: '/v/sticker.enc', mediaKey: Buffer.alloc(32), id: 'STK1',
+      sender: '62811@s.whatsapp.net', chat: '62811@s.whatsapp.net', fromMe: false,
+      download: async () => Buffer.from('fake-webp-bytes')
+   }
+})
+
+test('quoted stiker: konteks + vision payload webp->png, sesi tanpa base64', async () => {
+   const m = stickerQuoted()
+   const media = buildAgentMediaContext(m)
+   assert.match(media.summary, /Pesan dikutip: stiker · image\/webp · 512x512/)
+   assert.match(media.summary, /bisa diunduh/)
+   const vision = await prepareAgentVision(m, {
+      convert: async (buffer, { sticker }) => {
+         assert.equal(sticker, true)
+         assert.equal(buffer.toString(), 'fake-webp-bytes')
+         return { buffer: Buffer.from('png-bytes'), mime: 'image/png' }
+      }
+   })
+   assert.equal(vision.images.length, 1)
+   assert.match(vision.images[0].dataUri, /^data:image\/png;base64,/)
+   const content = agentUserContent(media.summary, vision.images)
+   assert.equal(content[1].type, 'image_url')
+   // ringkasan sesi hanya teks
+   const setting = {}
+   const session = getAgentSession(setting, 'chat-vision', 1000)
+   appendAgentSession(session, media.summary, 'oke', ['run_command'], 2000)
+   assert.ok(!JSON.stringify(session).includes('base64'))
+})
+
+test('quoted teks + media langsung: konteks lengkap', async () => {
+   const quotedText = describeAgentMedia(
+      { type: 'extendedTextMessage', body: 'halo dunia', sender: '628123456789@s.whatsapp.net', fromMe: false },
+      { quoted: true })
+   assert.match(quotedText.summary, /Pesan dikutip: teks/)
+   assert.match(quotedText.summary, /halo dunia/)
+   assert.ok(!quotedText.summary.includes('628123456789')) // nomor tidak bocor utuh
+   const m = {
+      chat: '62811@s.whatsapp.net', sender: '62811@s.whatsapp.net', type: 'imageMessage',
+      msg: { mimetype: 'image/jpeg', caption: 'ini apa?', width: 800, height: 600, directPath: '/v/img.enc' },
+      body: 'ini apa?', download: async () => Buffer.from('jpeg-bytes')
+   }
+   const media = buildAgentMediaContext(m)
+   assert.match(media.summary, /Media dikirim langsung: gambar/)
+   assert.match(media.summary, /caption: "ini apa\?"/)
+   const vision = await prepareAgentVision(m, {
+      convert: async () => ({ buffer: Buffer.from('jpg'), mime: 'image/jpeg' })
+   })
+   assert.equal(vision.images[0].label, 'dikirim langsung')
+   // vision gagal -> catatan jujur, tetap jalan teks
+   // konversi gagal tapi jpeg asli kecil -> dipakai apa adanya
+   const fallback = await prepareAgentVision(m, { convert: async () => { throw new Error('sharp rusak') } })
+   assert.equal(fallback.images[0].mime, 'image/jpeg')
+   const failed = await prepareAgentVision({ ...m, download: async () => { throw new Error('unduh gagal') } })
+   assert.equal(failed.images.length, 0)
+   assert.match(failed.notes[0], /Vision gambar dikirim langsung gagal \(unduh gagal\)/)
+   assert.match(failed.notes[0], /jangan mengarang/)
+})
+
+test('gateway vision: chat image_url + responses input_image, ditolak -> retry teks sekali', async () => {
+   const content = agentUserContent('ubah ke image', [{ dataUri: 'data:image/png;base64,aGk=' }])
+   const bodies = []
+   const okFetch = async (url, options) => {
+      bodies.push(JSON.parse(options.body))
+      return new Response(JSON.stringify({ choices: [{ message: { content: 'stiker kucing' } }] }),
+         { headers: { 'content-type': 'application/json' } })
+   }
+   const cfg = { apiKey: 'sk-test-123456', model: 'vl', endpoint: 'https://gateway.test/v1' }
+   const chat = await askAiGatewayAgent([{ role: 'user', content }], { config: { ...cfg, apiType: 'chat-completions' }, fetchImpl: okFetch })
+   assert.equal(chat.text, 'stiker kucing')
+   assert.equal(bodies[0].messages[0].content[1].image_url.url, 'data:image/png;base64,aGk=')
+   const respFetch = async (url, options) => {
+      bodies.push(JSON.parse(options.body))
+      return new Response(JSON.stringify({ output_text: 'stiker kucing' }), { headers: { 'content-type': 'application/json' } })
+   }
+   await askAiGatewayAgent([{ role: 'user', content }], { config: { ...cfg, apiType: 'responses' }, fetchImpl: respFetch })
+   assert.deepEqual(bodies[1].input[0].content[1], { type: 'input_image', image_url: 'data:image/png;base64,aGk=' })
+   // model non-vision menolak 400 -> retry teks sekali + visionRejected
+   let calls = 0
+   const rejectFetch = async (url, options) => {
+      calls++
+      const body = JSON.parse(options.body)
+      if (JSON.stringify(body).includes('image_url'))
+         return new Response(JSON.stringify({ error: 'image input not supported by this model' }),
+            { status: 400, headers: { 'content-type': 'application/json' } })
+      assert.match(JSON.stringify(body), /tidak bisa dibaca model/)
+      return new Response(JSON.stringify({ choices: [{ message: { content: 'jawab teks saja' } }] }),
+         { headers: { 'content-type': 'application/json' } })
+   }
+   const retried = await askAiGatewayAgent([{ role: 'user', content }],
+      { config: { ...cfg, apiType: 'chat-completions' }, fetchImpl: rejectFetch })
+   assert.equal(calls, 2)
+   assert.equal(retried.text, 'jawab teks saja')
+   assert.equal(retried.visionRejected, true)
+})
+
+test('run_command mewarisi quoted stiker asli (toimage) + limit user', async () => {
+   CommandIndex.set('toimage', { command: ['toimage'], hidden: ['toimg'], category: 'tools', limit: 1, run() {} })
+   const user = { limit: 5, agentMemory: [], agentReminders: [] }
+   const sock = { async sendMessage() { return { key: { id: 'y' } } } }
+   let seen = null
+   setAgentListener({
+      message: async msg => {
+         seen = msg
+         user.limit -= 1
+         await sock.sendMessage('62811@s.whatsapp.net', { image: Buffer.alloc(3), caption: '' })
+      }
+   })
+   try {
+      const tools = createAgentTools(ctx({ m: stickerQuoted(), user, sock }))
+      const result = await tools.execute('run_command', { command: 'toimage' })
+      const ctxInfo = seen.message.extendedTextMessage.contextInfo
+      assert.equal(seen.message.extendedTextMessage.text, '.toimage')
+      assert.equal(ctxInfo.stanzaId, 'STK1')
+      assert.equal(ctxInfo.quotedMessage.stickerMessage.directPath, '/v/sticker.enc')
+      assert.equal(ctxInfo.quotedMessage.stickerMessage.mimetype, 'image/webp')
+      assert.match(result, /Media warisan: Pesan dikutip: stiker/)
+      assert.match(result, /Limit pengguna: 5 -> 4 \(terpotong 1\)/)
+      assert.match(result, /image/)
+   } finally { setAgentListener(null); CommandIndex.delete('toimage') }
+})
+
+test('model non-vision: vision 400 retry teks, quote stiker tetap convert via tools toimage', async () => {
+   const m = stickerQuoted()
+   const media = buildAgentMediaContext(m)
+   // hint aksi deterministik muncul di konteks, tanpa perlu vision
+   assert.match(media.summary, /Petunjuk aksi tools \(tanpa vision\): stiker->gambar run_command "toimage"/)
+   assert.match(media.summary, /vision hanya untuk melihat isi, bukan syarat convert/)
+   assert.match(describeAgentMedia({ type: 'imageMessage', download: async () => Buffer.alloc(1) }).summary, /gambar->stiker run_command "sticker"/)
+   assert.match(describeAgentMedia({ type: 'videoMessage', download: async () => Buffer.alloc(1) }).summary, /video->audio run_command "toaudio"/)
+   assert.match(describeAgentMedia({ type: 'audioMessage', download: async () => Buffer.alloc(1) }).summary, /audio->voice note run_command "tovn"/)
+   const userText = `[Konteks media]\n${media.summary}\n\nCoba ubah ke image`
+   const content = agentUserContent(userText, [{ dataUri: 'data:image/png;base64,aGk=' }])
+
+   CommandIndex.set('toimage', { command: ['toimage'], hidden: ['toimg'], category: 'tools', limit: 1, run() {} })
+   const user = { limit: 5, agentMemory: [], agentReminders: [] }
+   const sock = { async sendMessage() { return { key: { id: 'z' } } } }
+   let dispatched = null
+   setAgentListener({
+      message: async msg => {
+         dispatched = msg
+         user.limit -= 1
+         await sock.sendMessage(m.chat, { image: Buffer.alloc(3), caption: '' })
+      }
+   })
+   let gatewayCalls = 0
+   const fetchImpl = async (url, options) => {
+      gatewayCalls++
+      const body = JSON.parse(options.body)
+      const serialized = JSON.stringify(body)
+      if (serialized.includes('image_url')) // model non-vision menolak vision
+         return new Response(JSON.stringify({ error: 'image input not supported by this model' }),
+            { status: 400, headers: { 'content-type': 'application/json' } })
+      if (gatewayCalls === 2) { // retry teks: hint + catatan non-vision harus ada
+         assert.match(serialized, /Petunjuk aksi tools/)
+         assert.match(serialized, /tidak bisa melihat isi media ini, tapi media tetap bisa diproses tools\/run_command/)
+         assert.match(serialized, /jangan bilang tidak bisa convert/)
+         return new Response(JSON.stringify({ choices: [{ message: { content: '', tool_calls: [
+            { id: 'c1', function: { name: 'run_command', arguments: '{"command":"toimage"}' } }] } }] }),
+            { headers: { 'content-type': 'application/json' } })
+      }
+      assert.match(serialized, /Limit pengguna: 5 -> 4/)
+      return new Response(JSON.stringify({ choices: [{ message: { content: 'Sudah kuubah stikernya jadi gambar.' } }] }),
+         { headers: { 'content-type': 'application/json' } })
+   }
+   try {
+      const tools = createAgentTools(ctx({ m, user, sock }))
+      const result = await runAgentLoop({
+         ask: (messages, definitions, opts) => askAiGatewayAgent(messages, {
+            config: { apiKey: 'sk-test-123456', model: 'non-vision', endpoint: 'https://gateway.test/v1', apiType: 'chat-completions' },
+            fetchImpl, tools: definitions, ...opts
+         }),
+         system: 'sys', userText, userContent: content, tools
+      })
+      assert.equal(gatewayCalls, 3) // vision 400 -> retry teks tool call -> jawaban
+      assert.equal(dispatched.message.extendedTextMessage.text, '.toimage')
+      assert.equal(dispatched.message.extendedTextMessage.contextInfo.quotedMessage.stickerMessage.directPath, '/v/sticker.enc')
+      assert.equal(user.limit, 4)
+      assert.match(result.answer, /Sudah kuubah stikernya jadi gambar/)
+   } finally { setAgentListener(null); CommandIndex.delete('toimage') }
+})

@@ -1,5 +1,5 @@
 import { askAiGatewayAgent, isAiGatewayConfigured, aiGatewayStatus } from '../../lib/ai-gateway.js'
-import { agentSessionHistory, appendAgentSession, buildAgentSystemPrompt, createAgentTools, createThrottledEditor, getAgentSession, reloadAgentRules, resetAgentSession, runAgentLoop } from '../../lib/agent.js'
+import { agentSessionHistory, agentUserContent, appendAgentSession, buildAgentMediaContext, buildAgentSystemPrompt, createAgentTools, createThrottledEditor, getAgentSession, prepareAgentVision, reloadAgentRules, resetAgentSession, runAgentLoop } from '../../lib/agent.js'
 import { reportError } from '../../lib/runtime.js'
 
 // Agent mode (replaces the old passive text-only mode): premium users chat
@@ -60,8 +60,8 @@ const sendAnswer = async (sock, m, answer, suggestions, prefix) => {
 const THINKING_EDIT_MS = 1200
 const THINKING_TAIL_CHARS = 1500
 
-const runAgent = async (m, context, userText) => {
-   const { sock, setting, user, db, isPartner, isPrefix } = context
+const runAgent = async (m, context, userText, userContent) => {
+   const { sock, setting, user, db, isPartner, isOwner, isPrefix } = context
    const prefix = isPrefix || setting?.prefixes?.[0] || '.'
    const flightKey = `${m.chat}:${m.sender || ''}`
    const flight = { cancelled: false, abort: new AbortController() }
@@ -78,9 +78,20 @@ const runAgent = async (m, context, userText) => {
    // Thinking shown here is the provider's own streamed reasoning, verbatim
    // (tail only). No reasoning from the provider = honest status, no fake
    // thinking text.
+   const startedAt = Date.now()
+   let firstDeltaAt = 0, firstEditAt = 0
    const onThinking = thinking => {
       const tail = String(thinking || '').slice(-THINKING_TAIL_CHARS).trim()
       if (!tail) return
+      if (!firstDeltaAt) {
+         firstDeltaAt = Date.now()
+         // First thinking edit goes out IMMEDIATELY (no throttle wait);
+         // later deltas coalesce at THINKING_EDIT_MS.
+         Promise.resolve(editor.push(`💭 *Thinking (dari provider)*\n${tail}`, { immediate: true }))
+            .then(() => { firstEditAt = Date.now(); console.info(`[agent] thinking first-delta +${firstDeltaAt - startedAt}ms first-edit +${firstEditAt - startedAt}ms`) })
+            .catch(() => {})
+         return
+      }
       editProgress(`💭 *Thinking (dari provider)*\n${tail}`)
    }
    try {
@@ -89,7 +100,7 @@ const runAgent = async (m, context, userText) => {
          ? '🤖 Agent berpikir…'
          : '🤖 Agent berpikir… (menunggu thinking dari provider)')
       const tools = createAgentTools({
-         m, user, db, sock, prefix,
+         m, user, db, sock, prefix, isOwner: Boolean(isOwner),
          confirm: askConfirm(sock, m, prefix),
          scheduleReminder
       })
@@ -101,6 +112,7 @@ const runAgent = async (m, context, userText) => {
          system: await buildAgentSystemPrompt(setting),
          history,
          userText,
+         userContent,
          tools,
          onProgress: text => editor.show(text),
          onThinking,
@@ -211,7 +223,7 @@ const commandPlugin = {
          '🤖 *Mode Agent ROCCKY*',
          `• Status: ${setting.agentMode ? 'on' : 'off'} (owner: ${prefix}agent on/off)`,
          `• Gateway: ${status.configured ? '✅ terkonfigurasi' : '❌ belum lengkap'} (${status.model.value || 'model belum diatur'})`,
-         '• Tools: command bot, fetch/search web, kalkulator, ingatan, pengingat',
+         '• Tools: command bot (limit kepake, media dikutip diwarisi), vision gambar/stiker dikutip, cek kode fitur, bikin fitur (owner), fetch/search web, kalkulator, ingatan, pengingat',
          `• Thinking realtime provider: ${(setting.agentStreamThinking ?? status.streamThinking) ? 'on' : 'off'} (${prefix}agent thinking on/off)`,
          `• Aturan: ${prefix}agent rules · reload: ${prefix}agent reload`,
          `Agent on = merespons tanpa command/prefix. Pribadi: semua pesan. Grup: mention/quote bot agar tidak spam. Sesi per chat seperti side chat (${prefix}agent session/new), ketik "batal" untuk menghentikan.`
@@ -265,10 +277,18 @@ const passivePlugin = {
          reserved = false
       }
       try {
-         const quotedText = m.quoted?.text?.trim()
+         // Quoted/direct media is real context: type, caption, sender and
+         // (image/sticker) the pixels via vision. Session stores only the
+         // text summary — never base64 media.
+         const media = buildAgentMediaContext(m)
          const attributed = m.isGroup ? `[${m.pushName || 'Pengguna'}] ${text}` : text
-         const userText = (quotedText ? `[Dikutip]\n${quotedText.slice(0, 2000)}\n\n${attributed}` : attributed).slice(0, 4000)
-         return await runAgent(m, context, userText)
+         const vision = await prepareAgentVision(m)
+         const notes = [...vision.notes]
+         if (vision.images.length)
+            notes.push(`Gambar/stiker (${vision.images.map(img => `${img.kind} ${img.label}`).join(', ')}) terlampir untuk vision; lihat isinya. Vision hanya untuk melihat isi — aksi convert/proses tetap lewat tools/run_command yang mewarisi media yang sama (mis. toimage untuk stiker dikutip), dan tetap wajib dicoba walau vision gagal/ditolak.`)
+         const userText = [media.summary && `[Konteks media]\n${media.summary}`,
+            ...notes.map(note => `[${note}]`), attributed].filter(Boolean).join('\n\n').slice(0, 4000)
+         return await runAgent(m, context, userText, agentUserContent(userText, vision.images))
       } catch (error) {
          reportError('agent', error)
          refund()

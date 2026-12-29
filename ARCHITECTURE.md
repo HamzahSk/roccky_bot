@@ -64,7 +64,7 @@ to the working directory) are printed, never the message, so a Bun
 message, groups mention/quote only) keeps a persistent per-chat session in
 `setting.agentSessions` — side-chat concept: one history per chat surviving
 restarts, sender attribution in groups, max 40 messages with older turns
-folded into a summary, 6h idle reset, `.agent session/new` — and reserves
+folded into a summary, 6h idle reset, `.agent session/new` — dispatches run_command directly through the real listener (never the per-chat queue it already runs inside — that self-deadlocked), reports limit delta + sent media to the model, inspects feature code read-only, owner-only create_feature with confirm/validate/hot-reload, reads quoted/direct media as context (type/caption/sender; image/sticker attached as capped multimodal vision — chat `image_url`, responses `input_image`, webp→PNG, non-vision rejection retries text-only once; vision is only for seeing content — media context carries deterministic per-type action hints so non-vision models still convert/process via tools) and run_command inherits that quoted media so e.g. quoted sticker + "to image" runs `.toimage` as the user; sessions store text summaries only, never base64, and reserves
 1 limit per answered request (partners bypass; refunded when the gateway
 fails) with a short per-sender cooldown.
 Downloader and other AI providers remain in `lib/scrapers/` and their existing plugins.
@@ -288,7 +288,7 @@ SDP caps, zone host validated public host:port, private/metadata hosts
 rejected), guest sessions are serialized through a global mutex with a
 short queue (parallel guest logins cancel each other), and output is an
 allowlist (no raw tags). The plugin caches a target for 5 minutes for
-its stats/hero/match buttons and reserves 1 limit manually, refunding
+its stats/hero/match buttons dispatches run_command directly through the real listener (never the per-chat queue it already runs inside — that self-deadlocked), reports limit delta + sent media to the model, inspects feature code read-only, owner-only create_feature with confirm/validate/hot-reload, reads quoted/direct media as context (type/caption/sender; image/sticker attached as capped multimodal vision — chat `image_url`, responses `input_image`, webp→PNG, non-vision rejection retries text-only once; vision is only for seeing content — media context carries deterministic per-type action hints so non-vision models still convert/process via tools) and run_command inherits that quoted media so e.g. quoted sticker + "to image" runs `.toimage` as the user; sessions store text summaries only, never base64, and reserves 1 limit manually, refunding
 on total failure. Protocol/client version can break on game updates;
 outbound TCP from the panel is required.
 ChatGPT web (`.chatgpt`, `plugins/ai/chatgpt.js`) uses each user's own
