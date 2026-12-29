@@ -48,6 +48,14 @@ di-upload otomatis oleh agent. Atur di blok `aiGateway` pada `config.js`:
   tidak diganti diam-diam. Error HTTP menyebut host+path, status, dan
   potongan respons provider yang tersanitasi (tanpa apiKey).
 - `timeoutMs` dan `maxResponseBytes`: batas waktu dan ukuran respons.
+- `streamThinking` (default `true`): agent men-stream SSE dan menampilkan
+  thinking/reasoning asli dari provider secara realtime (diedit langsung di
+  pesan progres, label 💭, ekor maks ~1500 karakter, edit ter-throttle).
+  Chat Completions membaca `reasoning_content`/`reasoning`/`thinking`
+  (mis. NVIDIA Nemotron), Responses membaca reasoning summary delta.
+  Provider tanpa reasoning hanya menampilkan status berpikir (thinking tidak
+  dikarang); stream yang ditolak 400/404 jatuh ke non-streaming sekali.
+  Owner bisa toggle `.agent thinking on/off/reset`.
 - Setiap jawaban agent memotong 1 limit (partner/owner bebas biaya;
   limit dikembalikan bila gateway gagal atau jawaban kosong).
 - Owner bisa mengoverride `model`/`endpoint`/`apiType` dari chat

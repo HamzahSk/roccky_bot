@@ -66,6 +66,7 @@ test('import config.js.example tidak throw, tetapi owner placeholder-nya ditolak
       model: '',
       endpoint: 'https://api.openai.com/v1',
       apiType: 'auto',
+      streamThinking: true,
       timeoutMs: 60000,
       maxResponseBytes: 1048576
    })

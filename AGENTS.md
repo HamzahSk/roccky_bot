@@ -35,8 +35,8 @@ lib/
   snapshot-file.js          local snapshots and pending cloud-upload markers
   cloud-database.js         lazy MongoDB/PostgreSQL connection and retry cooldown
   http.js / request.js      bounded HTTP transport (public-URL + redirect validation by default) / external API helpers
-  ai-gateway.js             agent AI provider client (HTTPS, config aiGateway + owner overrides, native tool-calling)
-  agent.js                  agent mode loop + allowlisted tools + AGENT.md rules loader (run_command as requesting user, blocked dangerous commands)
+  ai-gateway.js             agent AI provider client (HTTPS, config aiGateway + owner overrides, native tool-calling, SSE streamThinking realtime provider reasoning)
+  agent.js                  agent mode loop + allowlisted tools + AGENT.md rules loader + throttled thinking editor (run_command as requesting user, blocked dangerous commands)
   owner-settings.js         owner chat overrides: AI gateway fields + whitelisted config globals
   pintarnya-session.js      per-user Pintarnya cookie sessions, AES-256-GCM at rest (sessionSecret)
   busuu-session.js          per-user Busuu cookie sessions, AES-256-GCM at rest (sessionSecret)

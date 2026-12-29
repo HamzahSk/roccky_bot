@@ -1,5 +1,5 @@
 import { askAiGatewayAgent, isAiGatewayConfigured, aiGatewayStatus } from '../../lib/ai-gateway.js'
-import { agentSessionHistory, appendAgentSession, buildAgentSystemPrompt, createAgentTools, getAgentSession, reloadAgentRules, resetAgentSession, runAgentLoop } from '../../lib/agent.js'
+import { agentSessionHistory, appendAgentSession, buildAgentSystemPrompt, createAgentTools, createThrottledEditor, getAgentSession, reloadAgentRules, resetAgentSession, runAgentLoop } from '../../lib/agent.js'
 import { reportError } from '../../lib/runtime.js'
 
 // Agent mode (replaces the old passive text-only mode): premium users chat
@@ -11,7 +11,7 @@ import { reportError } from '../../lib/runtime.js'
 
 const LIMIT_COST = 1
 const COOLDOWN_MS = 5000
-const inFlight = new Map() // chat:sender -> { cancelled }
+const inFlight = new Map() // chat:sender -> { cancelled, abort }
 const cooldownUntil = new Map()
 const pendingConfirms = new Map() // id -> { resolve, chat, sender, timer }
 const reminderTimers = new Set()
@@ -57,21 +57,37 @@ const sendAnswer = async (sock, m, answer, suggestions, prefix) => {
    }
 }
 
+const THINKING_EDIT_MS = 1200
+const THINKING_TAIL_CHARS = 1500
+
 const runAgent = async (m, context, userText) => {
    const { sock, setting, user, db, isPartner, isPrefix } = context
    const prefix = isPrefix || setting?.prefixes?.[0] || '.'
    const flightKey = `${m.chat}:${m.sender || ''}`
-   const flight = { cancelled: false }
+   const flight = { cancelled: false, abort: new AbortController() }
    inFlight.set(flightKey, flight)
    let progress = null
-   const editProgress = async text => {
+   const editor = createThrottledEditor(async text => {
       try {
          if (!progress?.key) progress = await sock.sendMessage(m.chat, { text }, { quoted: m })
          else await sock.sendMessage(m.chat, { text, edit: progress.key })
       } catch { /* progress is best-effort */ }
+   }, THINKING_EDIT_MS)
+   const editProgress = text => editor.push(text)
+   const stopEdits = () => editor.stop()
+   // Thinking shown here is the provider's own streamed reasoning, verbatim
+   // (tail only). No reasoning from the provider = honest status, no fake
+   // thinking text.
+   const onThinking = thinking => {
+      const tail = String(thinking || '').slice(-THINKING_TAIL_CHARS).trim()
+      if (!tail) return
+      editProgress(`💭 *Thinking (dari provider)*\n${tail}`)
    }
    try {
-      await editProgress('🤖 Agent berpikir…')
+      const streamThinking = setting.agentStreamThinking ?? undefined
+      await editor.show(streamThinking === false
+         ? '🤖 Agent berpikir…'
+         : '🤖 Agent berpikir… (menunggu thinking dari provider)')
       const tools = createAgentTools({
          m, user, db, sock, prefix,
          confirm: askConfirm(sock, m, prefix),
@@ -80,20 +96,31 @@ const runAgent = async (m, context, userText) => {
       const session = getAgentSession(setting, m.chat)
       const history = agentSessionHistory(session)
       const result = await runAgentLoop({
-         ask: (messages, definitions) => askAiGatewayAgent(messages, { tools: definitions }),
+         ask: (messages, definitions, { onThinking: report, signal } = {}) =>
+            askAiGatewayAgent(messages, { tools: definitions, onThinking: report, signal, streamThinking }),
          system: await buildAgentSystemPrompt(setting),
          history,
          userText,
          tools,
-         onProgress: editProgress,
+         onProgress: text => editor.show(text),
+         onThinking,
+         signal: flight.abort.signal,
          isCancelled: () => flight.cancelled
       })
+      stopEdits()
       if (progress?.key) await sock.sendMessage(m.chat, { delete: progress.key }).catch(() => {})
       if (result.cancelled) return m.reply('🛑 Agent dibatalkan.')
       appendAgentSession(session, userText, result.answer, tools.audit.map(item => item.tool))
       db?.requestWrite?.()
       return sendAnswer(sock, m, result.answer, result.suggestions, prefix)
+   } catch (error) {
+      stopEdits()
+      if (progress?.key) await sock.sendMessage(m.chat, { delete: progress.key }).catch(() => {})
+      if (flight.cancelled || error?.code === 'AI_GATEWAY_ABORTED')
+         return m.reply('🛑 Agent dibatalkan.')
+      throw error
    } finally {
+      stopEdits()
       inFlight.delete(flightKey)
       if (!isPartner) cooldownUntil.set(m.sender || m.chat, Date.now() + COOLDOWN_MS)
    }
@@ -126,6 +153,22 @@ const commandPlugin = {
          return m.reply(sub === 'on'
             ? '✅ Mode agent aktif. Pengguna premium bisa chat natural; agent memakai tools sesuai AGENT.md.'
             : '✅ Mode agent dimatikan.')
+      }
+      if (sub === 'thinking') {
+         if (!isOwner) return m.reply('Hanya owner yang bisa mengatur thinking agent.')
+         const value = (args[1] || '').toLowerCase()
+         if (value === 'on' || value === 'off') {
+            setting.agentStreamThinking = value === 'on'
+            return m.reply(value === 'on'
+               ? '✅ Thinking realtime dari provider ditampilkan (diedit langsung di pesan progres).'
+               : '✅ Thinking realtime dimatikan; agent hanya menampilkan status berpikir.')
+         }
+         if (value === 'reset') {
+            delete setting.agentStreamThinking
+            return m.reply('✅ Thinking agent kembali ke config aiGateway.streamThinking (default on).')
+         }
+         const current = setting.agentStreamThinking ?? aiGatewayStatus().streamThinking
+         return m.reply(`💭 Thinking realtime provider: *${current ? 'on' : 'off'}*\nAtur: ${prefix}agent thinking on/off/reset`)
       }
       if (sub === 'new' || sub === 'reset') {
          resetAgentSession(setting, m.chat)
@@ -160,7 +203,7 @@ const commandPlugin = {
       }
       if (sub === 'batal' || sub === 'cancel-task') {
          const flight = inFlight.get(`${m.chat}:${m.sender || ''}`)
-         if (flight) flight.cancelled = true
+         if (flight) { flight.cancelled = true; flight.abort?.abort() }
          return m.reply(flight ? '🛑 Membatalkan agent…' : 'Tidak ada tugas agent berjalan.')
       }
       const status = aiGatewayStatus()
@@ -169,6 +212,7 @@ const commandPlugin = {
          `• Status: ${setting.agentMode ? 'on' : 'off'} (owner: ${prefix}agent on/off)`,
          `• Gateway: ${status.configured ? '✅ terkonfigurasi' : '❌ belum lengkap'} (${status.model.value || 'model belum diatur'})`,
          '• Tools: command bot, fetch/search web, kalkulator, ingatan, pengingat',
+         `• Thinking realtime provider: ${(setting.agentStreamThinking ?? status.streamThinking) ? 'on' : 'off'} (${prefix}agent thinking on/off)`,
          `• Aturan: ${prefix}agent rules · reload: ${prefix}agent reload`,
          `Agent on = merespons tanpa command/prefix. Pribadi: semua pesan. Grup: mention/quote bot agar tidak spam. Sesi per chat seperti side chat (${prefix}agent session/new), ketik "batal" untuk menghentikan.`
       ].join('\n'))
@@ -199,7 +243,7 @@ const passivePlugin = {
       const flightKey = `${m.chat}:${m.sender || ''}`
       if (/^(batal|stop)$/i.test(text)) {
          const flight = inFlight.get(flightKey)
-         if (flight) { flight.cancelled = true; return m.reply('🛑 Membatalkan agent…') }
+         if (flight) { flight.cancelled = true; flight.abort?.abort(); return m.reply('🛑 Membatalkan agent…') }
          return
       }
       if (inFlight.has(flightKey)) return m.reply('Tunggu sebentar, agent masih mengerjakan pesan sebelumnya. Ketik "batal" untuk menghentikan.')

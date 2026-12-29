@@ -84,6 +84,12 @@ Object.assign(globalThis, {
       // Wajib HTTPS; http hanya diterima untuk localhost saat development.
       endpoint: 'https://api.openai.com/v1',
       apiType: 'auto', // atau 'chat' / 'chat-completions' / 'responses'
+      // Thinking realtime: agent men-stream SSE dan menampilkan reasoning
+      // asli dari provider (reasoning_content / reasoning summary) yang
+      // diedit langsung di pesan progres. Provider tanpa reasoning hanya
+      // menampilkan status berpikir. Owner bisa toggle: .agent thinking
+      // on/off. Set false untuk selalu non-streaming.
+      streamThinking: true,
       timeoutMs: 60000,
       maxResponseBytes: 1048576
    },

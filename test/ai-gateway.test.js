@@ -376,3 +376,113 @@ test('agent and gateway sources contain no code execution or plaintext proxy', a
       assert.doesNotMatch(source, /http:\/\/(?!localhost|127\.0\.0\.1|\[::1\])/, file)
    }
 })
+
+const sseResponse = events => new Response(
+   events.map(event => `data: ${typeof event === 'string' ? event : JSON.stringify(event)}\n\n`).join(''),
+   { headers: { 'content-type': 'text/event-stream' } })
+
+test('streaming chat: reasoning_content realtime + content + tool_calls incremental', async () => {
+   const thinkingSeen = []
+   const { calls, fetchImpl } = recordingFetch(() => sseResponse([
+      { choices: [{ delta: { reasoning_content: 'Pikirkan ' } }] },
+      { choices: [{ delta: { reasoning_content: 'dulu…' } }] },
+      { choices: [{ delta: { tool_calls: [{ index: 0, id: 'c1', function: { name: 'calc', arguments: '{"ex' } }] } }] },
+      { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: 'pression":"1+1"}' } }] } }] },
+      '[DONE]'
+   ]))
+   const turn = await askAiGatewayAgent('hitung', {
+      config: baseConfig({ endpoint: 'https://stream-chat.test/v1' }),
+      fetchImpl,
+      tools: [{ type: 'function', function: { name: 'calc', description: 'x', parameters: { type: 'object', properties: {} } } }],
+      onThinking: thinking => thinkingSeen.push(thinking)
+   })
+   assert.equal(JSON.parse(calls[0].options.body).stream, true)
+   assert.deepEqual(thinkingSeen, ['Pikirkan ', 'Pikirkan dulu…'])
+   assert.equal(turn.thinking, 'Pikirkan dulu…')
+   assert.deepEqual(turn.toolCalls, [{ id: 'c1', name: 'calc', arguments: '{"expression":"1+1"}' }])
+})
+
+test('streaming responses: reasoning summary delta + output text + function call', async () => {
+   const thinkingSeen = []
+   const { calls, fetchImpl } = recordingFetch(() => sseResponse([
+      { type: 'response.reasoning_summary_text.delta', delta: 'Rencana: ' },
+      { type: 'response.reasoning_summary_text.delta', delta: 'jawab singkat.' },
+      { type: 'response.output_text.delta', delta: 'Halo ' },
+      { type: 'response.output_text.delta', delta: 'dunia' },
+      { type: 'response.completed', response: { output: [{ type: 'message', content: [{ type: 'output_text', text: 'Halo dunia' }] }] } }
+   ]))
+   const turn = await askAiGatewayAgent('halo', {
+      config: baseConfig({ apiType: 'responses', endpoint: 'https://stream-resp.test/v1' }),
+      fetchImpl,
+      onThinking: thinking => thinkingSeen.push(thinking)
+   })
+   const body = JSON.parse(calls[0].options.body)
+   assert.equal(body.stream, true)
+   assert.deepEqual(body.reasoning, { summary: 'auto' })
+   assert.deepEqual(thinkingSeen, ['Rencana: ', 'Rencana: jawab singkat.'])
+   assert.equal(turn.text, 'Halo dunia')
+})
+
+test('streaming tanpa reasoning: thinking kosong, tidak dikarang', async () => {
+   const thinkingSeen = []
+   const { fetchImpl } = recordingFetch(() => sseResponse([
+      { choices: [{ delta: { content: 'langsung jawab' } }] },
+      '[DONE]'
+   ]))
+   const turn = await askAiGatewayAgent('halo', {
+      config: baseConfig({ endpoint: 'https://stream-plain.test/v1' }),
+      fetchImpl,
+      onThinking: thinking => thinkingSeen.push(thinking)
+   })
+   assert.equal(turn.text, 'langsung jawab')
+   assert.equal(turn.thinking, '')
+   assert.deepEqual(thinkingSeen, [])
+})
+
+test('stream ditolak 400: fallback non-streaming sekali', async () => {
+   const { calls, fetchImpl } = recordingFetch((url, options, count) => count === 1
+      ? new Response('{"error":"stream unsupported"}', { status: 400 })
+      : chatReply('dari fallback'))
+   const turn = await askAiGatewayAgent('halo', {
+      config: baseConfig({ endpoint: 'https://stream-reject.test/v1' }),
+      fetchImpl,
+      onThinking: () => {}
+   })
+   assert.equal(turn.text, 'dari fallback')
+   assert.equal(calls.length, 2)
+   assert.equal(JSON.parse(calls[0].options.body).stream, true)
+   assert.equal(JSON.parse(calls[1].options.body).stream, undefined)
+})
+
+test('streamThinking false: tidak stream sama sekali', async () => {
+   const { calls, fetchImpl } = recordingFetch(() => chatReply('biasa'))
+   const turn = await askAiGatewayAgent('halo', {
+      config: baseConfig({ endpoint: 'https://no-stream.test/v1', streamThinking: false }),
+      fetchImpl,
+      onThinking: () => assert.fail('onThinking tidak boleh dipanggil')
+   })
+   assert.equal(turn.text, 'biasa')
+   assert.equal(JSON.parse(calls[0].options.body).stream, undefined)
+})
+
+test('batal menghentikan stream (abort)', async () => {
+   const controller = new AbortController()
+   const fetchImpl = async (url, options) => new Response(new ReadableStream({
+      start(stream) {
+         stream.enqueue(new TextEncoder().encode(
+            `data: ${JSON.stringify({ choices: [{ delta: { reasoning_content: 'mulai…' } }] })}\n\n`))
+         options.signal.addEventListener('abort', () => stream.error(new DOMException('aborted', 'AbortError')))
+      }
+   }), { headers: { 'content-type': 'text/event-stream' } })
+   const seen = []
+   await assert.rejects(
+      askAiGatewayAgent('halo', {
+         config: baseConfig({ endpoint: 'https://stream-abort.test/v1' }),
+         fetchImpl,
+         signal: controller.signal,
+         onThinking: thinking => { seen.push(thinking); controller.abort() }
+      }),
+      error => error.code === 'AI_GATEWAY_ABORTED'
+   )
+   assert.deepEqual(seen, ['mulai…'])
+})

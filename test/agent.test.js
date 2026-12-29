@@ -126,3 +126,23 @@ test('batas riwayat sesi: 40 pesan, sisanya diringkas', () => {
    assert.match(history[0].content, /Ringkasan sesi/)
    assert.equal(history.length, 41)
 })
+
+import { createThrottledEditor } from '../lib/agent.js'
+
+test('editor thinking: throttle + coalesce, show langsung, stop membuang pending', async () => {
+   const edits = []
+   let clock = 10000
+   const editor = createThrottledEditor(async text => edits.push(text), 1200, () => clock)
+   await editor.push('thinking 1')
+   await editor.push('thinking 2')
+   await editor.push('thinking 3')
+   assert.deepEqual(edits, ['thinking 1']) // sisanya coalesce, belum diedit
+   clock += 1300
+   await editor.push('thinking 4')
+   assert.deepEqual(edits, ['thinking 1', 'thinking 4'])
+   await editor.show('🛠️ tool…')
+   assert.deepEqual(edits, ['thinking 1', 'thinking 4', '🛠️ tool…'])
+   await editor.push('thinking 5')
+   editor.stop()
+   assert.equal(edits.length, 3)
+})

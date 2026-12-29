@@ -37,7 +37,13 @@ fallback to the other shape, remembered per process) or explicit
 `chat`/`chat-completions`/`responses` (honored exactly, never silently
 switched); HTTPS only except localhost development). There is no plaintext
 HTTP proxy in that path and user media is not uploaded automatically. The
-owner may override model/endpoint/apiType from chat (`setmodel`,
+agent turns stream SSE by default (`aiGateway.streamThinking`, owner
+toggle `.agent thinking on/off`) and edit the progress message with the
+provider's own realtime reasoning deltas (Chat Completions
+`reasoning_content`/`reasoning`/`thinking`, Responses reasoning summary
+deltas; throttled edits, ~1500-char tail, no fabricated thinking when the
+provider sends none, one non-streaming fallback on stream 400/404, cancel
+aborts the stream). The owner may override model/endpoint/apiType from chat (`setmodel`,
 `setendpoint`, `setapitype`, status `aisetting`); overrides persist in the
 database setting and are registered into `lib/ai-gateway.js` at startup by
 `lib/owner-settings.js`, which also applies a whitelist of safe config
