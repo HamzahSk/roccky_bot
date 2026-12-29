@@ -535,7 +535,7 @@ test('learn scraper: POST sessions + PUT submit bentuk komunitas', async () => {
    assert.ok(postBody.challengeTypes.includes('match'))
    assert.ok(postBody.challengeTypes.includes('extendedMatch'))
    assert.ok(!postBody.challengeTypes.includes('speak'))
-   assert.equal(postBody.enableBonusPoints, false)
+   assert.equal(postBody.enableBonusPoints, true)
 
    const result = await submitDuolingoSession(COOKIE, session, {
       answers: [{ correct: true, answerText: 'the weather' }, { correct: false, answerText: 'salah' }],
@@ -550,7 +550,7 @@ test('learn scraper: POST sessions + PUT submit bentuk komunitas', async () => {
    assert.equal(putBody.endTime, 1700000060)
    assert.equal(putBody.failed, false)
    assert.equal(putBody.heartsLeft, 0)
-   assert.equal(putBody.enableBonusPoints, false)
+   assert.equal(putBody.enableBonusPoints, true)
    assert.equal(putBody.shouldLearnThings, true)
    assert.ok(putBody.maxInLessonStreak >= 1)
    // Challenges dikembalikan utuh persis respons POST, tanpa mutasi
@@ -1020,15 +1020,21 @@ test('plugin auto: semua soal listening tetap submit + laporan jujur', async () 
             submits.push(answers)
             return { xpGained: 0 }
          }
-      }
+      },
+      aiReply: () => '1', // selectTranscription tidak bisa skip: jawab asalan
    })
    await run(`login ${COOKIE}`)
    await run('auto')
    await waitFor(() => /Auto learn selesai/.test(allText(sent)), 'auto semua listening selesai')
    assert.equal(submits.length, 1)
-   assert.ok(submits[0].every(answer => answer.skipped && answer.listeningSkipped))
+   // listen (tanpa payload) di-skip; selectTranscription (pilihan ada) jawab asalan via AI
+   assert.equal(submits[0][0].skipped, true)
+   assert.equal(submits[0][0].listeningSkipped, true)
+   assert.equal(submits[0][0].answerText, '')
+   assert.equal(submits[0][1].skipped, false)
+   assert.equal(submits[0][1].answerText, 'the weather')
    assert.match(allText(sent), /Sesi selesai disubmit: 1\/1/)
-   assert.match(allText(sent), /Soal dengarkan dilewati \(tidak bisa mendengar sekarang\): 2/)
+   assert.match(allText(sent), /Soal dengarkan dilewati \(tidak bisa mendengar sekarang\): 1/)
 })
 
 test('plugin auto: batal saat delay tidak submit + refund', async () => {

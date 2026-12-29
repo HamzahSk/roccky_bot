@@ -197,7 +197,11 @@ keep `GLOBAL_PRACTICE` (labelled repetition practice) submitted
 echoing the POST session unchanged plus `heartsLeft:0` — the shape
 verified from community XP tools (rfoel gist, kenzn2/Duolingo-Lazy);
 mutating challenges and omitting heartsLeft made live practice XP
-not credit (2026-12-28). XP is reported only from the server response
+not credit (2026-12-28). `enableBonusPoints` dipertahankan `true`
+ dari POST agar boost double XP yang aktif di aplikasi
+ (Streak Society / Happy Hour / XP Boost / Plus) tetap diterapkan
+ server; server mengabaikan bila akun tidak punya boost aktif, jadi
+ XP normal tidak berubah. XP is reported only from the server response
 (`xpGain`, not `xpGained`), submit failure refunds the limit, keeps the finished
 state for `.duolingo submit` retry, and never claims XP rose. Only
 chat-answerable challenge types are requested (select/assist/form/
