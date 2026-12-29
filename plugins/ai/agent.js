@@ -1,5 +1,5 @@
 import { askAiGatewayAgent, isAiGatewayConfigured, aiGatewayStatus } from '../../lib/ai-gateway.js'
-import { agentSessionHistory, agentUserContent, appendAgentSession, buildAgentMediaContext, buildAgentSystemPrompt, createAgentTools, createThrottledEditor, getAgentSession, prepareAgentVision, reloadAgentRules, resetAgentSession, runAgentLoop } from '../../lib/agent.js'
+import { AGENT_INTERNAL_COMMAND, agentSessionHistory, agentUserContent, appendAgentSession, buildAgentMediaContext, buildAgentSystemPrompt, createAgentTools, createThrottledEditor, getAgentSession, prepareAgentVision, reloadAgentRules, resetAgentSession, runAgentLoop } from '../../lib/agent.js'
 import { reportError } from '../../lib/runtime.js'
 
 // Agent mode (replaces the old passive text-only mode): premium users chat
@@ -64,7 +64,7 @@ const runAgent = async (m, context, userText, userContent) => {
    const { sock, setting, user, db, isPartner, isOwner, isPrefix } = context
    const prefix = isPrefix || setting?.prefixes?.[0] || '.'
    const flightKey = `${m.chat}:${m.sender || ''}`
-   const flight = { cancelled: false, abort: new AbortController() }
+   const flight = { cancelled: false, abort: new AbortController(), busyNotified: false }
    inFlight.set(flightKey, flight)
    let progress = null
    const editor = createThrottledEditor(async text => {
@@ -240,6 +240,9 @@ const passivePlugin = {
    },
    async run(m, context) {
       const { sock, body, setting, user, db, isPremium, isPartner, isPrefix } = context
+      // Synthetic run_command dispatch is internal, never a new user
+      // request: skip totally (no busy reply, no session entry).
+      if (context.internalAgentCommand || m[AGENT_INTERNAL_COMMAND]) return
       if (globalThis[Symbol.for('roccky.owner-agent.runtime')]?.activeChats?.has(m.chat)) return
       if (user?.chatgpt?.autoReply?.chatJid === m.chat && user?.chatgptSession) return
       if (user?.busuuLearn?.chatJid === m.chat && user.busuuLearn.expiresAt > Date.now()) return
@@ -258,7 +261,15 @@ const passivePlugin = {
          if (flight) { flight.cancelled = true; flight.abort?.abort(); return m.reply('🛑 Membatalkan agent…') }
          return
       }
-      if (inFlight.has(flightKey)) return m.reply('Tunggu sebentar, agent masih mengerjakan pesan sebelumnya. Ketik "batal" untuk menghentikan.')
+      const running = inFlight.get(flightKey)
+      if (running) {
+         // Real second user message while busy: notify ONCE per task,
+         // then stay silent; this notice is not an agent answer and is
+         // never appended to the session.
+         if (running.busyNotified) return
+         running.busyNotified = true
+         return m.reply('Tunggu sebentar, agent masih mengerjakan pesan sebelumnya. Ketik "batal" untuk menghentikan.')
+      }
       const senderKey = m.sender || m.chat
       if (!isPartner && (cooldownUntil.get(senderKey) || 0) > Date.now())
          return m.reply(`Tunggu ${Math.ceil(((cooldownUntil.get(senderKey) || 0) - Date.now()) / 1000)} detik sebelum meminta agent lagi.`)

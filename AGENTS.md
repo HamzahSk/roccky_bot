@@ -36,7 +36,7 @@ lib/
   cloud-database.js         lazy MongoDB/PostgreSQL connection and retry cooldown
   http.js / request.js      bounded HTTP transport (public-URL + redirect validation by default) / external API helpers
   ai-gateway.js             agent AI provider client (HTTPS, config aiGateway + owner overrides, native tool-calling, SSE streamThinking realtime provider reasoning)
-  agent.js                  agent mode loop + allowlisted tools + AGENT.md rules loader + throttled thinking editor (run_command as requesting user inheriting quoted/direct media, quoted-media context + capped vision prep, blocked dangerous commands)
+  agent.js                  agent mode loop + allowlisted tools + AGENT.md rules loader + throttled thinking editor (run_command as requesting user inheriting quoted/direct media, synthetic dispatch flagged internal so it never re-enters passive handlers/busy reply, interactive list/button results summarized back to the model, quoted-media context + capped vision prep, blocked dangerous commands)
   owner-settings.js         owner chat overrides: AI gateway fields + whitelisted config globals
   pintarnya-session.js      per-user Pintarnya cookie sessions, AES-256-GCM at rest (sessionSecret)
   busuu-session.js          per-user Busuu cookie sessions, AES-256-GCM at rest (sessionSecret)

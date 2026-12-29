@@ -402,3 +402,109 @@ test('model non-vision: vision 400 retry teks, quote stiker tetap convert via to
       assert.match(result.answer, /Sudah kuubah stikernya jadi gambar/)
    } finally { setAgentListener(null); CommandIndex.delete('toimage') }
 })
+
+import { AGENT_INTERNAL_COMMAND, summarizeSentMessage } from '../lib/agent.js'
+import agentPlugins from '../plugins/ai/agent.js'
+
+test('reproduksi: agent run_command capcut cari -> internal, list sampai ke model, tanpa pesan sibuk', async () => {
+   CommandIndex.set('capcut', { command: ['capcut', 'ccrender'], hidden: ['cc'], category: 'maker', limit: false, run() {} })
+   const user = { limit: 10, agentMemory: [], agentReminders: [] }
+   const chatSent = []
+   const sock = {
+      async sendList(jid, content) { chatSent.push(content); return { key: { id: 'list1' } } },
+      async sendMessage(jid, content) { chatSent.push(content); return { key: { id: 'm1' } } }
+   }
+   let dispatched = null
+   setAgentListener({
+      message: async msg => {
+         dispatched = msg
+         // Listener asli: flag internal -> force-dispatch, passive dilewati.
+         assert.equal(msg[AGENT_INTERNAL_COMMAND], true)
+         assert.equal(Object.prototype.propertyIsEnumerable.call(msg, AGENT_INTERNAL_COMMAND), false)
+         user.limit -= 1 // biaya cari manual
+         await sock.sendList('62811@s.whatsapp.net', {
+            title: '🎬 Template CapCut',
+            text: 'Hasil untuk "jedag jedug smooth" — ketuk untuk detail:',
+            buttonText: 'Pilih template',
+            sections: [{ title: 'jedag jedug smooth', rows: [
+               { title: 'JJ Smooth 1 Foto', description: 'Gratis • 0:12 • 1 foto', id: '.capcut detail 111' },
+               { title: 'Jedag Jedug Halus', description: 'Gratis • 0:15 • 1 foto', id: '.capcut detail 222' }
+            ] }],
+            fallbackText: 'daftar fallback yang tidak boleh menggeser baris list'
+         })
+      }
+   })
+   try {
+      const tools = createAgentTools(ctx({ user, sock }))
+      let turn = 0
+      const result = await runAgentLoop({
+         ask: async messages => {
+            turn++
+            if (turn === 1) return { text: '', toolCalls: [{ id: 'c1', name: 'run_command', arguments: '{"command":"capcut cari jedag jedug smooth"}' }] }
+            const toolResult = messages.at(-1).content
+            assert.match(toolResult, /JJ Smooth 1 Foto/)
+            assert.match(toolResult, /\.capcut detail 111/)
+            assert.match(toolResult, /Jedag Jedug Halus/)
+            assert.match(toolResult, /sajikan pilihan itu/)
+            assert.doesNotMatch(toolResult, /masih mengerjakan|fallback yang tidak boleh/)
+            return { text: 'Ketemu 2 template 1 gambar: JJ Smooth 1 Foto dan Jedag Jedug Halus. Mau yang mana?', toolCalls: [] }
+         },
+         system: 'sys', userText: 'Coba cari template yang jedag jedug smooth tapi cuma 1 gambar', tools
+      })
+      assert.equal(dispatched.message.conversation, '.capcut cari jedag jedug smooth')
+      assert.equal(user.limit, 9)
+      assert.ok(!JSON.stringify(chatSent).includes('masih mengerjakan'))
+      assert.match(result.answer, /JJ Smooth 1 Foto/)
+   } finally { setAgentListener(null); CommandIndex.delete('capcut') }
+   // ringkasan tombol/teks string juga tertangkap
+   assert.match(summarizeSentMessage('sendButton', { text: 'Pilih:', buttons: [{ text: 'Ya', id: '.x ya' }] }), /tombol: Ya \[id: \.x ya\]/)
+   assert.match(summarizeSentMessage('sendText', 'halo dunia'), /text: halo dunia/)
+})
+
+test('passive agent: pesan internal dilewati total, sibuk hanya sekali per tugas', async () => {
+   const passive = agentPlugins[1]
+   const replies = []
+   const baseM = () => ({
+      chat: '62811@s.whatsapp.net', sender: '62811@s.whatsapp.net', pushName: 'Uji',
+      fromMe: false, isGroup: false, type: 'conversation',
+      reply: async text => { replies.push(text); return { key: { id: 'r' } } }
+   })
+   const setting = { agentMode: true, agentStreamThinking: false, prefixes: ['.'] }
+   const context = body => ({
+      sock: { user: {}, sendMessage: async () => ({ key: { id: 'p1' } }) },
+      body, setting, user: { limit: 10 }, db: { requestWrite() {} },
+      isPremium: true, isPartner: true, isPrefix: '.'
+   })
+   // internal synthetic: no reply at all, even with a command body
+   const internalM = baseM()
+   Object.defineProperty(internalM, AGENT_INTERNAL_COMMAND, { value: true })
+   assert.equal(await passive.run(internalM, { ...context('.capcut cari jedag'), internalAgentCommand: true }), undefined)
+   assert.equal(replies.length, 0)
+
+   // busy notice: once per running task, then silent
+   const prevGateway = globalThis.aiGateway
+   const prevFetch = globalThis.fetch
+   globalThis.aiGateway = { apiKey: 'sk-test-123456', model: 'm', endpoint: 'https://gateway.test/v1', apiType: 'chat-completions' }
+   let release
+   globalThis.fetch = () => new Promise(resolve => {
+      release = () => resolve(new Response(JSON.stringify({ choices: [{ message: { content: 'siap' } }] }),
+         { headers: { 'content-type': 'application/json' } }))
+   })
+   try {
+      const first = passive.run(baseM(), context('cari template jedag jedug'))
+      // wait until the gateway call is in flight
+      for (let i = 0; i < 100 && !release; i++) await new Promise(r => setTimeout(r, 10))
+      assert.ok(release, 'gateway terpanggil')
+      await passive.run(baseM(), context('pesan kedua'))
+      await passive.run(baseM(), context('pesan ketiga'))
+      assert.equal(replies.filter(t => t.includes('masih mengerjakan')).length, 1)
+      release()
+      await first
+      assert.ok(replies.includes('siap'))
+      // busy notice never entered the session as an agent answer
+      assert.ok(!JSON.stringify(setting.agentSessions).includes('masih mengerjakan'))
+   } finally {
+      globalThis.aiGateway = prevGateway
+      globalThis.fetch = prevFetch
+   }
+})
