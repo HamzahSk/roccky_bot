@@ -29,11 +29,26 @@ npm run start:node
 - Field secret lain (`apiUser`/`apiSecret` untuk anti-porn)
   dikosongkan di contoh; isi hanya di `config.js` lokal Anda.
 
-### AI gateway (agent)
+### Backend agent: ChatGPT pengguna / AI gateway owner
 
-agent memanggil provider AI langsung via HTTPS melalui
-`lib/ai-gateway.js` — tanpa proxy HTTP plaintext, dan media pengguna tidak
-di-upload otomatis oleh agent. Atur di blok `aiGateway` pada `config.js`:
+Pengguna biasa otomatis memakai **ChatGPT akunnya sendiri** (sesi
+`.chatgpt` terenkripsi per pengguna; belum login diarahkan login di chat
+pribadi, limit tidak terpotong — kunci gateway owner tidak dipakai orang
+lain kecuali owner menyalakan `.agent backend fallback on`). Owner bisa
+memilih backend untuk dirinya: `.agent backend chatgpt/gateway/auto`
+(auto = ChatGPT bila login, selain itu gateway), persisten. Backend
+ChatGPT (`lib/agent-chatgpt.js`) men-stream thinking asli ChatGPT
+realtime (channel analysis/thoughts; tanpa reasoning hanya status
+berpikir + teks jawaban yang di-stream), memakai tools lewat protokol
+JSON satu-tool-per-giliran (semua tools agent, hasil tool dikirim balik
+di percakapan yang sama), dan gambar/stiker dikutip diunggah sebagai
+attachment ChatGPT akun pengguna (gagal upload tetap convert lewat
+tools). Percakapan ChatGPT agent terpisah per chat+pengguna, tidak
+mencampuri `.chatgpt`/`.chatgpt auto`.
+
+Backend gateway memanggil provider AI langsung via HTTPS melalui
+`lib/ai-gateway.js` — tanpa proxy HTTP plaintext. Atur di blok
+`aiGateway` pada `config.js`:
 
 - `apiKey`: key provider Anda. Hanya di `config.js` lokal (gitignored),
   jangan pernah menulis key asli di `config.js.example` atau repo.
@@ -57,7 +72,7 @@ di-upload otomatis oleh agent. Atur di blok `aiGateway` pada `config.js`:
   dikarang); stream yang ditolak 400/404 jatuh ke non-streaming sekali.
   Owner bisa toggle `.agent thinking on/off/reset`.
 - Setiap jawaban agent memotong 1 limit (partner/owner bebas biaya;
-  limit dikembalikan bila gateway gagal atau jawaban kosong).
+  limit dikembalikan bila backend gagal atau jawaban kosong).
 - Owner bisa mengoverride `model`/`endpoint`/`apiType` dari chat
   (`setmodel <nama>`, `setendpoint <url>`, `setapitype <tipe>`, status
   `aisetting`, reset `aisetting reset`); override persisten di database dan

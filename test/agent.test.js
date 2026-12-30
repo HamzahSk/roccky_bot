@@ -473,7 +473,8 @@ test('passive agent: pesan internal dilewati total, sibuk hanya sekali per tugas
    const context = body => ({
       sock: { user: {}, sendMessage: async () => ({ key: { id: 'p1' } }) },
       body, setting, user: { limit: 10 }, db: { requestWrite() {} },
-      isPremium: true, isPartner: true, isPrefix: '.'
+      // Owner mode auto belum login ChatGPT -> backend gateway (mock).
+      isPremium: true, isPartner: true, isOwner: true, isPrefix: '.'
    })
    // internal synthetic: no reply at all, even with a command body
    const internalM = baseM()
@@ -695,8 +696,17 @@ test('sinkron SEMUA fitur: provider generik, job DB, chatgpt auto, tombol gas', 
    // ChatGPT auto mengonsumsi pesan natural di chatnya.
    assert.equal(infos.find(info => info.id === 'chatgpt-auto').consumes, true)
 
-   // Tombol gas render ditekan -> tercatat, konteks tahu, run_command
-   // render/gas yang sama ditahan (tidak eksekusi dobel).
+   // Tombol gas render ditekan selagi sesi rendering aktif -> tercatat,
+   // konteks tahu, run_command render/gas yang sama ditahan (tidak
+   // eksekusi dobel). Event tombol tanpa sesi aktif tidak memblokir
+   // (lihat test/feature-sessions-audit.test.js).
+   const capcutTap = createCapcutPlugin()
+   capcutTap.sessions.set(chat, {
+      sender: chat, chat, state: 'rendering', templateId: '7603763810632994101',
+      detail: { title: '2 KLIP KECE', photoSlots: 2 }, photos: [{}, {}],
+      photoMode: 'normal', prefix: 'R'
+   })
+   registerFeatureSessionProvider('capcut-render', capcutTap.featureSessionInfo)
    const tapM = {
       chat, sender: chat, fromMe: false, type: 'interactiveResponseMessage',
       msg: { nativeFlowResponseMessage: { name: 'quick_reply',

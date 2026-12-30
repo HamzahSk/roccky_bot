@@ -16,7 +16,7 @@ import {
 import { downloadLimit } from '../../lib/http.js'
 import { reportError } from '../../lib/runtime.js'
 import { completeJob, createJob, registerJobHandler } from '../../lib/job-recovery.js'
-import { registerFeatureSessionProvider } from '../../lib/feature-sessions.js'
+import { messageOwnedByFeatureSession, registerFeatureSessionProvider } from '../../lib/feature-sessions.js'
 
 const LIMIT_COST = 1
 const COOLDOWN_MS = 5000
@@ -473,6 +473,13 @@ export const createChatgptPlugin = (deps = {}) => {
                botIds.includes(m.quoted?.sender) || botIds.includes(m.quoted?.senderLid)
             if (!mentioned && !quotedBot) return
          }
+         // Passive ini termuat sebelum pemilik sesi (busuu/capcut/
+         // duolingo/amrender): gas/jawaban learn/foto sesi aktif bukan
+         // prompt ChatGPT, mengalah supaya pemilik sesi yang menjawab.
+         if (messageOwnedByFeatureSession({
+            m, user, group: context.group, setting: context.setting,
+            db: context.db, body: context.body
+         }, { excludeIds: ['chatgpt-auto', 'chatgpt'] })) return
          const flightKey = m.sender || m.chat
          if (inFlight.has(flightKey)) return
          if (!context.isPartner && (cooldownUntil.get(flightKey) || 0) > now()) return

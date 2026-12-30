@@ -11,6 +11,7 @@ import { sendDownloaderFile, sendDownloaderMedia } from '../../lib/functions/dow
 import { isURL } from '../../lib/functions/common.js'
 import { reportError } from '../../lib/runtime.js'
 import { completeJob, createJob, registerJobHandler } from '../../lib/job-recovery.js'
+import { messageOwnedByFeatureSession } from '../../lib/feature-sessions.js'
 
 // Platform detection is by parsed hostname only (exact or subdomain), so a
 // supported host name appearing in another URL's path/query cannot trigger
@@ -89,6 +90,7 @@ export default {
       sock,
       db,
       user,
+      group,
       setting,
       isPartner,
       isPremium,
@@ -107,6 +109,9 @@ export default {
       const url = match[0].replace(/[),.!?;]+$/, '')
       const platform = detectAutoDownloadPlatform(url)
       if (!platform) return
+      // Link yang merupakan jawaban learn / milik sesi aktif bukan
+      // unduhan: mengalah ke pemilik sesi (passive ini termuat lebih dulu).
+      if (messageOwnedByFeatureSession({ m, user, group, setting, db, body })) return
       // Link ini milik auto-download; agent jangan download ulang
       // (return true di akhir = pesan dikonsumsi).
       // Charge only once a supported download is about to start, and refund

@@ -1,6 +1,7 @@
 import { askAiGatewayAgent, isAiGatewayConfigured, aiGatewayStatus } from '../../lib/ai-gateway.js'
 import { AGENT_INTERNAL_COMMAND, agentSessionHistory, agentUserContent, appendAgentSession, buildAgentMediaContext, buildAgentSystemPrompt, createAgentTools, createThrottledEditor, getAgentSession, prepareAgentVision, reloadAgentRules, resetAgentSession, runAgentLoop } from '../../lib/agent.js'
 import { reportError } from '../../lib/runtime.js'
+import { AGENT_BACKEND_MODES, agentChatgptLoginGuidance, clearAgentChatgptConversation, createChatgptAgentAsk, resolveAgentBackend } from '../../lib/agent-chatgpt.js'
 import { featureSessionConsumesMessage, formatFeatureSessionsContext, getActiveFeatureSessions, registerFeatureSessionProvider } from '../../lib/feature-sessions.js'
 
 // Prefix asli pengguna: untuk pesan natural m.prefix adalah huruf pertama
@@ -67,9 +68,13 @@ const sendAnswer = async (sock, m, answer, suggestions, prefix) => {
 const THINKING_EDIT_MS = 1200
 const THINKING_TAIL_CHARS = 1500
 
-const runAgent = async (m, context, userText, userContent) => {
+const runAgent = async (m, context, userText, userContent, visionImages = []) => {
    const { sock, setting, user, db, isPartner, isOwner, isPrefix } = context
    const prefix = resolvePrefix(m, setting, isPrefix)
+   // Backend: pengguna biasa otomatis ChatGPT akunnya sendiri; owner
+   // memilih chatgpt/gateway/auto untuk dirinya (.agent backend).
+   const backend = resolveAgentBackend({ setting, user, isOwner: Boolean(isOwner), gatewayConfigured: isAiGatewayConfigured() })
+   const backendLabel = backend.backend === 'chatgpt' ? 'ChatGPT' : 'provider'
    const flightKey = `${m.chat}:${m.sender || ''}`
    const flight = { cancelled: false, abort: new AbortController(), busyNotified: false }
    inFlight.set(flightKey, flight)
@@ -94,18 +99,29 @@ const runAgent = async (m, context, userText, userContent) => {
          firstDeltaAt = Date.now()
          // First thinking edit goes out IMMEDIATELY (no throttle wait);
          // later deltas coalesce at THINKING_EDIT_MS.
-         Promise.resolve(editor.push(`💭 *Thinking (dari provider)*\n${tail}`, { immediate: true }))
+         Promise.resolve(editor.push(`💭 *Thinking (dari ${backendLabel})*\n${tail}`, { immediate: true }))
             .then(() => { firstEditAt = Date.now(); console.info(`[agent] thinking first-delta +${firstDeltaAt - startedAt}ms first-edit +${firstEditAt - startedAt}ms`) })
             .catch(() => {})
          return
       }
-      editProgress(`💭 *Thinking (dari provider)*\n${tail}`)
+      editProgress(`💭 *Thinking (dari ${backendLabel})*\n${tail}`)
+   }
+   // ChatGPT tanpa reasoning stream: tampilkan teks jawaban yang sedang
+   // di-stream apa adanya (bukan thinking karangan). JSON tool tidak
+   // ditampilkan — itu protokol internal, bukan jawaban.
+   let sawThinking = false
+   const onThinkingTracked = thinking => { sawThinking = true; onThinking(thinking) }
+   const onAnswerText = text => {
+      if (sawThinking) return
+      const trimmed = String(text || '').trim()
+      if (!trimmed || trimmed.startsWith('{') || trimmed.startsWith('```')) return
+      editProgress(`✍️ *${backendLabel} menjawab…*\n${trimmed.slice(-THINKING_TAIL_CHARS)}`)
    }
    try {
       const streamThinking = setting.agentStreamThinking ?? undefined
       await editor.show(streamThinking === false
          ? '🤖 Agent berpikir…'
-         : '🤖 Agent berpikir… (menunggu thinking dari provider)')
+         : `🤖 Agent berpikir… (menunggu thinking dari ${backendLabel})`)
       const tools = createAgentTools({
          m, user, db, sock, prefix, prefixes: setting?.prefixes,
          // Sesi fitur aktif dibaca segar tiap tool call: tahap bisa
@@ -117,16 +133,20 @@ const runAgent = async (m, context, userText, userContent) => {
       })
       const session = getAgentSession(setting, m.chat)
       const history = agentSessionHistory(session)
+      const chatgptAsk = backend.backend === 'chatgpt'
+         ? createChatgptAgentAsk({ user, sender: m.sender, chat: m.chat, prefix, images: visionImages, db })
+         : null
       const result = await runAgentLoop({
-         ask: (messages, definitions, { onThinking: report, signal } = {}) =>
-            askAiGatewayAgent(messages, { tools: definitions, onThinking: report, signal, streamThinking }),
+         ask: chatgptAsk || ((messages, definitions, { onThinking: report, signal } = {}) =>
+            askAiGatewayAgent(messages, { tools: definitions, onThinking: report, signal, streamThinking })),
          system: await buildAgentSystemPrompt(setting),
          history,
          userText,
          userContent,
          tools,
          onProgress: text => editor.show(text),
-         onThinking,
+         onThinking: streamThinking === false ? undefined : onThinkingTracked,
+         onText: streamThinking === false ? undefined : onAnswerText,
          signal: flight.abort.signal,
          isCancelled: () => flight.cancelled
       })
@@ -139,7 +159,7 @@ const runAgent = async (m, context, userText, userContent) => {
    } catch (error) {
       stopEdits()
       if (progress?.key) await sock.sendMessage(m.chat, { delete: progress.key }).catch(() => {})
-      if (flight.cancelled || error?.code === 'AI_GATEWAY_ABORTED')
+      if (flight.cancelled || error?.code === 'AI_GATEWAY_ABORTED' || error?.code === 'CHATGPT_ABORTED')
          return m.reply('🛑 Agent dibatalkan.')
       throw error
    } finally {
@@ -168,14 +188,44 @@ const commandPlugin = {
       }
       if (sub === 'on' || sub === 'off') {
          if (!isOwner) return m.reply('Hanya owner yang bisa mengubah mode agent global.')
-         if (sub === 'on' && !isAiGatewayConfigured()) {
-            const status = aiGatewayStatus()
-            return m.reply(`❌ Agent belum bisa diaktifkan, AI gateway belum lengkap:\n${status.missing.map(item => `- ${item}`).join('\n')}\n\nCek: ${prefix}aisetting`)
-         }
          setting.agentMode = sub === 'on'
          return m.reply(sub === 'on'
-            ? '✅ Mode agent aktif. Pengguna premium bisa chat natural; agent memakai tools sesuai AGENT.md.'
+            ? `✅ Mode agent aktif. Pengguna premium chat natural memakai ChatGPT akunnya sendiri (login: ${prefix}chatgpt login); owner bisa memilih backend: ${prefix}agent backend chatgpt/gateway/auto.`
             : '✅ Mode agent dimatikan.')
+      }
+      if (sub === 'backend') {
+         const value = (args[1] || '').toLowerCase()
+         if (value === 'fallback') {
+            if (!isOwner) return m.reply('Hanya owner yang bisa mengatur fallback gateway agent.')
+            const toggle = (args[2] || '').toLowerCase()
+            if (toggle === 'on' || toggle === 'off') {
+               setting.agentGatewayFallback = toggle === 'on'
+               return m.reply(toggle === 'on'
+                  ? '✅ Fallback gateway aktif: pengguna belum login ChatGPT memakai AI gateway owner.'
+                  : '✅ Fallback gateway mati: pengguna belum login ChatGPT diarahkan login, kunci gateway owner tidak dipakai orang lain.')
+            }
+            return m.reply(`Fallback gateway untuk pengguna belum login ChatGPT: *${setting.agentGatewayFallback ? 'on' : 'off'}*\nAtur: ${prefix}agent backend fallback on/off`)
+         }
+         if (AGENT_BACKEND_MODES.includes(value)) {
+            if (!isOwner)
+               return m.reply(`Backend agent pengguna biasa otomatis ChatGPT akunmu sendiri. Login: ${prefix}chatgpt login <cookie> (chat pribadi). Hanya owner yang bisa mengganti backend untuk dirinya.`)
+            context.user.agentBackend = value
+            context.db?.requestWrite?.()
+            return m.reply(value === 'chatgpt'
+               ? '✅ Backend agent owner: *ChatGPT* akunmu sendiri (thinking + tools + vision lewat sesi .chatgpt kamu).'
+               : value === 'gateway'
+                  ? '✅ Backend agent owner: *AI gateway* (config aiGateway).'
+                  : '✅ Backend agent owner: *auto* — ChatGPT bila kamu login, selain itu AI gateway.')
+         }
+         const resolved = resolveAgentBackend({ setting, user: context.user, isOwner: Boolean(isOwner), gatewayConfigured: isAiGatewayConfigured() })
+         return m.reply([
+            '🧠 *Backend Agent*',
+            `• Kamu: mode *${resolved.mode}* -> backend *${resolved.backend}*${resolved.fallback ? ' (fallback)' : ''}`,
+            `• Login ChatGPT kamu: ${resolved.loggedIn ? '✅' : `❌ belum (${prefix}chatgpt login di chat pribadi)`}`,
+            '• Pengguna biasa: otomatis ChatGPT akunnya sendiri',
+            `• Owner ganti mode dirinya: ${prefix}agent backend chatgpt/gateway/auto`,
+            `• Fallback gateway user belum login: ${setting.agentGatewayFallback ? 'on' : 'off'} (owner: ${prefix}agent backend fallback on/off)`
+         ].join('\n'))
       }
       if (sub === 'thinking') {
          if (!isOwner) return m.reply('Hanya owner yang bisa mengatur thinking agent.')
@@ -195,7 +245,9 @@ const commandPlugin = {
       }
       if (sub === 'new' || sub === 'reset') {
          resetAgentSession(setting, m.chat)
-         return m.reply('🆕 Sesi agent chat ini dimulai baru. Riwayat percakapan sebelumnya dibuang.')
+         clearAgentChatgptConversation(context.user, m.chat)
+         context.db?.requestWrite?.()
+         return m.reply('🆕 Sesi agent chat ini dimulai baru (termasuk percakapan ChatGPT agent chat ini). Riwayat sebelumnya dibuang.')
       }
       if (sub === 'session') {
          const session = getAgentSession(setting, m.chat)
@@ -233,7 +285,8 @@ const commandPlugin = {
       return m.reply([
          '🤖 *Mode Agent ROCCKY*',
          `• Status: ${setting.agentMode ? 'on' : 'off'} (owner: ${prefix}agent on/off)`,
-         `• Gateway: ${status.configured ? '✅ terkonfigurasi' : '❌ belum lengkap'} (${status.model.value || 'model belum diatur'})`,
+         `• Backend: pengguna biasa otomatis ChatGPT akunnya sendiri; owner chatgpt/gateway/auto (${prefix}agent backend)`,
+         `• Gateway owner: ${status.configured ? '✅ terkonfigurasi' : '❌ belum lengkap'} (${status.model.value || 'model belum diatur'}) · fallback user belum login: ${setting.agentGatewayFallback ? 'on' : 'off'}`,
          '• Tools: command bot (limit kepake, media dikutip diwarisi), vision gambar/stiker dikutip, cek kode fitur, bikin fitur (owner), fetch/search web, kalkulator, ingatan, pengingat',
          `• Thinking realtime provider: ${(setting.agentStreamThinking ?? status.streamThinking) ? 'on' : 'off'} (${prefix}agent thinking on/off)`,
          `• Aturan: ${prefix}agent rules · reload: ${prefix}agent reload`,
@@ -267,7 +320,17 @@ const passivePlugin = {
       const featureSessions = getActiveFeatureSessions({ m, user, group: context.group, setting, db, prefix, body })
       if (featureSessionConsumesMessage(featureSessions)) return
       if (!setting?.agentMode || !isPremium || m.fromMe) return
-      if (!isAiGatewayConfigured()) return
+      const backend = resolveAgentBackend({ setting, user, isOwner: Boolean(context.isOwner), gatewayConfigured: isAiGatewayConfigured() })
+      if (backend.needsLogin) {
+         const text0 = (body || '').trim()
+         if (!text0 || /^(batal|stop)$/i.test(text0)) return
+         if (m.isGroup) {
+            const botIds0 = [sock?.user?.decodedId, sock?.user?.decodedLid, sock?.user?.id].filter(Boolean)
+            if (!(m.mentionedJid || []).some(jid => botIds0.includes(jid)) && !m.quoted?.fromMe) return
+         }
+         return m.reply(agentChatgptLoginGuidance(prefix))
+      }
+      if (backend.backend === 'gateway' && !isAiGatewayConfigured()) return
       const text = (body || '').trim()
       if (!text) return
       if (m.isGroup) {
@@ -322,11 +385,15 @@ const passivePlugin = {
          const userText = [sessionContext,
             media.summary && `[Konteks media]\n${media.summary}`,
             ...notes.map(note => `[${note}]`), attributed].filter(Boolean).join('\n\n').slice(0, 4000)
-         return await runAgent(m, context, userText, agentUserContent(userText, vision.images))
+         return await runAgent(m, context, userText, agentUserContent(userText, vision.images), vision.images)
       } catch (error) {
          reportError('agent', error)
          refund()
-         return m.reply('❌ Agent gagal menghubungi AI gateway. Limit kamu tidak terpotong.')
+         if (error?.code?.startsWith('CHATGPT_'))
+            return m.reply(`❌ ${error.message} Limit kamu tidak terpotong.`)
+         return m.reply(backend.backend === 'chatgpt'
+            ? '❌ Agent gagal menghubungi ChatGPT akunmu. Limit kamu tidak terpotong.'
+            : '❌ Agent gagal menghubungi AI gateway. Limit kamu tidak terpotong.')
       }
    }
 }

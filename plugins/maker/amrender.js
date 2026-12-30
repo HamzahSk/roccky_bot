@@ -26,7 +26,7 @@ import {
 } from '../../lib/photo-fit.js'
 import { albumCache, isAlbumQuoted } from '../../lib/album-cache.js'
 import { reportError } from '../../lib/runtime.js'
-import { registerFeatureSessionProvider } from '../../lib/feature-sessions.js'
+import { messageOwnedByFeatureSession, registerFeatureSessionProvider } from '../../lib/feature-sessions.js'
 import { catbox, quax, uguu } from '../../lib/scrapers/uploader.js'
 
 const LIMIT_COST = 1
@@ -1048,10 +1048,33 @@ export const createAmrenderPlugin = (deps = {}) => {
          const session = sessions.get(m.sender)
          if (!session || session.chat !== m.chat || m.fromMe) return
          const body = String(m.body || m.text || '').trim().toLowerCase()
-         if (['gas', 'render sekarang', 'batal', 'cancel', 'status', 'add'].includes(body) ||
+         const broadClaim = ['gas', 'render sekarang', 'batal', 'cancel', 'status', 'add'].includes(body) ||
             /^mode(\s+\S+)?$/.test(body) ||
             (session.state === 'collecting' && mediaKind(m)) ||
-            (session.state === 'choosing' && parseResolutionChoice(body, resolutionOptions(session.tier, session.config)))) {
+            (session.state === 'choosing' && parseResolutionChoice(body, resolutionOptions(session.tier, session.config)))
+         // Klaim akurat sesi ini (selaras featureSessionInfo) untuk
+         // deteksi dua sesi render aktif sekaligus di chat yang sama:
+         // gas/status/batal/foto polos tidak ditebak milik siapa.
+         const consumesHere = ['gas', 'render sekarang', 'batal', 'cancel', 'status'].includes(body) ||
+            (/^mode(\s+\S+)?$/.test(body) && ['inspecting', 'collecting', 'choosing', 'queued'].includes(session.state)) ||
+            (session.state === 'collecting' && (body === 'add' || mediaKind(m))) ||
+            (session.state === 'choosing' && parseResolutionChoice(body, resolutionOptions(session.tier, session.config)))
+         if (broadClaim) {
+            const other = messageOwnedByFeatureSession({
+               m, user: context?.user, group: context?.group,
+               setting: context?.setting, db: context?.db, body: m.body
+            }, { excludeIds: ['amrender'], onlyIds: ['capcut-render'] })
+            if (other && !consumesHere) return // milik sesi CapCut sebelah
+            if (other && consumesHere) {
+               if (context) context.handled = true
+               const prefix = session.prefix || context?.setting?.prefixes?.[0] || '.'
+               return m.reply([
+                  `⚠️ Kamu punya dua sesi render aktif di chat ini (CapCut *${other.title || ''}* dan Alight Motion *${session.metadata?.title || ''}*), jadi pesan polos ini tidak aku tebak milik yang mana.`,
+                  `• CapCut: ${prefix}capcut gas (foto: quote foto lalu ${prefix}capcut add)`,
+                  `• Alight Motion: ${prefix}amrender gas (media: quote media lalu ${prefix}amrender add)`,
+                  `Atau batalkan salah satu: ${prefix}capcut batal / ${prefix}amrender batal`
+               ].join('\n'))
+            }
             if (context) context.handled = true
          }
          const modeMatch = body.match(/^mode(?:\s+(\S+))?$/)

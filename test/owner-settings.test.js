@@ -71,18 +71,16 @@ const runOwner = async (command, text, setting) => {
    return { replies, sections, output: [...replies, ...sections.map(section => section.text)].join('\n') }
 }
 
-test('agent gate memakai AI gateway; permukaan lama sudah dihapus', async t => {
+test('agent on tanpa gateway tetap bisa (backend ChatGPT user); permukaan lama sudah dihapus', async t => {
    withGlobals(t, { aiGateway: gateway({ apiKey: '', model: '' }) })
    const setting = freshSetting()
    const agentCommand = agentPlugins[0]
    const replies = []
    const m = { chat: 'owner@s.whatsapp.net', sender: 'owner@s.whatsapp.net', reply: async msg => { replies.push(String(msg)); return msg } }
-   await agentCommand.run(m, { sock: {}, setting, isOwner: true, isPrefix: '.', args: ['on'], text: 'on' })
-   assert.equal(setting.agentMode, false)
-   assert.match(replies.join(' '), /apiKey \(isi di config\.js/)
-   globalThis.aiGateway = gateway()
-   await agentCommand.run(m, { sock: {}, setting, isOwner: true, isPrefix: '.', args: ['on'], text: 'on' })
+   await agentCommand.run(m, { sock: {}, setting, user: {}, db: { requestWrite() {} }, isOwner: true, isPrefix: '.', args: ['on'], text: 'on' })
    assert.equal(setting.agentMode, true)
+   assert.match(replies.join(' '), /ChatGPT akunnya sendiri/)
+   assert.match(replies.join(' '), /agent backend chatgpt\/gateway\/auto/)
    assert.ok(!manageBot.command.includes('chat' + 'bot'))
    assert.ok(!manageBot.command.includes('setinstruction'))
 })
