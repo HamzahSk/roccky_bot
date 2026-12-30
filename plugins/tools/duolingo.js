@@ -700,7 +700,8 @@ Limit tidak terpotong.`,
                const started = await api.startDuolingoPathSession(cookie, pathNode, pair)
                session = started.session
                if (started.fallbackPractice) {
-                  pathLabel += ' — sesi path ditolak server, ini latihan pengulangan (node tidak maju)'
+                  pathLabel += ' — sesi path ditolak server, ini latihan pengulangan (node tidak maju)' +
+                     (started.attempts?.length ? `\nPercobaan: ${started.attempts.join('; ').slice(0, 600)}` : '')
                   pathNode = null
                } else if (pathNode.type === 'practice')
                   pathLabel += ` (node practice, sesi ${started.requestType})`
@@ -877,7 +878,8 @@ Limit tidak terpotong.`,
                      const startedPath = await api.startDuolingoPathSession(cookie, pathNode, pair)
                      session = startedPath.session
                      if (startedPath.fallbackPractice) {
-                        modeLabel += ' — sesi path ditolak server, ini latihan pengulangan (node tidak maju)'
+                        modeLabel += ' — sesi path ditolak server, ini latihan pengulangan (node tidak maju)' +
+                           (startedPath.attempts?.length ? `\nPercobaan: ${startedPath.attempts.join('; ').slice(0, 600)}` : '')
                         pathNode = null
                      } else if (pathNode.type === 'practice')
                         modeLabel += ` (node practice, sesi ${startedPath.requestType})`

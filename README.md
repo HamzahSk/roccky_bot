@@ -383,7 +383,7 @@ Dashboard Duolingo, kategori `tools`, memakai cookie sesi pengguna sendiri:
 - `.duolingo learn` — kerjakan lesson path terbaru yang belum
   selesai (node aktif `currentCourse.pathSectioned`, bukti live
   2026-12-28; path kursus besar dibaca dengan cap khusus 16 MiB
-  untuk request itu saja, request lain tetap 2 MiB; pasangan bahasa sesi dari currentCourse pemilik path (bukan pilihan lama); sesi LESSON/LEVEL_REVIEW/LEXEME_PRACTICE/UNIT_REVIEW, varian terakhir GLOBAL_PRACTICE polos berlabel node tidak maju
+  untuk request itu saja, request lain tetap 2 MiB; pasangan bahasa sesi dari currentCourse pemilik path (bukan pilihan lama); sesi LESSON/LEVEL_REVIEW/LEXEME_PRACTICE/UNIT_REVIEW, varian crownLevelIndex/skillId clientData + bentuk web + pathLevel dicoba sebelum GLOBAL_PRACTICE polos terakhir berlabel node tidak maju + diagnostik percobaan
   sesuai tipe node (node practice yang ditolak 400 dicoba
   GLOBAL_PRACTICE ber-skillIds node lalu LESSON anchorSkillId,
   berlabel jujur di UI), node story/chest/dll. diarahkan ke aplikasi +

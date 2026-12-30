@@ -138,9 +138,11 @@ through the bounded transport: hosts locked to `www.duolingo.com`
 (cookie) and `android-api-cf.duolingo.com` (path sessions start
 there exactly as duobot: Duodroid UA + X-Amzn-Trace-Id + Bearer
 jwt only, never the cookie; www/minimal-challengeTypes variants
-only on HTTP 400, final error carries a sanitized server-body
-snippet; POST start never carries pathLevelId/Specifics and
-levelIndex is the active level's index within its unit),
+only on HTTP 400; skill nodes then try crownLevelIndex +
+pathLevelClientData skillId, web shape, and pathLevel variants,
+raw numeric/string skill ids preserved, fallback practice carries
+attempt diagnostics; first levelIndex is the active level's index
+within its unit),
 redirects only to the same host, 2 MiB/25 s caps, named Indonesian
 errors, cookie never echoed. Live web-session mapping on 2026-12-27
 (read-only) verified all 15 extended fields accepted together —
