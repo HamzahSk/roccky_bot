@@ -24,6 +24,7 @@ export default {
          await sock.sendMedia(m.chat, buffer, '', m, {
             sticker: true
          })
+         return true // media dikonsumsi auto-sticker; agent diam
       }
    },
    group: true

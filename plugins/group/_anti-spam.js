@@ -25,7 +25,7 @@ export default {
             body.length > 2048
          )
       ) {
-         await handleWarning(m, {
+         return await handleWarning(m, {
             sock,
             group,
             participant: group.participants?.[m.sender],

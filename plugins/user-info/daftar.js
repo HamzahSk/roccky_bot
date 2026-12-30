@@ -11,6 +11,7 @@ import {
 } from '../../lib/form-app.js'
 import { formRelayClient } from '../../lib/form-relay-client.js'
 import { reportError } from '../../lib/runtime.js'
+import { registerFeatureSessionProvider } from '../../lib/feature-sessions.js'
 import { sendFormMessage } from '../../lib/functions/message.js'
 
 const COOLDOWN_MS = 60 * 1000
@@ -160,6 +161,7 @@ export const createDaftarPlugin = (deps = {}) => {
          if (!paramsJson) return
          const answers = parseA2UIFormAnswers(paramsJson)
          if (!looksLikeRegistrationAnswers(answers)) return
+         if (ctx) ctx.handled = true // form dikonsumsi; agent diam
          const key = sessionKey(m.chat, m.sender)
          const session = sessions.get(key)
          if (!session)
@@ -178,7 +180,25 @@ export const createDaftarPlugin = (deps = {}) => {
       }
    }
 
-   return [commandHandler, answerHandler]
+   // Ringkasan sesi untuk agent (lib/feature-sessions.js): form aktif =
+   // jangan kirim form baru; jawaban form milik passive ini.
+   const featureSessionInfo = ({ m, prefix = '.' } = {}) => {
+      const session = sessions.get(sessionKey(m?.chat, m?.sender))
+      if (!session || session.used || session.exp <= now()) return null
+      const paramsJson = m?.type === 'interactiveResponseMessage'
+         ? m.msg?.nativeFlowResponseMessage?.paramsJson : null
+      return {
+         id: 'daftar', feature: 'Form pendaftaran', state: 'form',
+         title: 'Form Pendaftaran', detail: 'menunggu form diisi pengguna',
+         chat: m?.chat, sameChat: true,
+         consumes: Boolean(paramsJson) && looksLikeRegistrationAnswers(parseA2UIFormAnswers(paramsJson)),
+         commands: { status: `${prefix}daftar` }
+      }
+   }
+
+   return Object.assign([commandHandler, answerHandler], { featureSessionInfo })
 }
 
-export default createDaftarPlugin()
+const daftarPlugin = createDaftarPlugin()
+registerFeatureSessionProvider('daftar', daftarPlugin.featureSessionInfo)
+export default daftarPlugin

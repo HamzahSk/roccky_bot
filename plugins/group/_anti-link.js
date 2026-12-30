@@ -62,7 +62,7 @@ export default {
       if (isPartner || isAdmin) return
       // Exactly one warning per message, even if both rules match.
       if (group.antiWALink && isWhatsAppURL(body)) {
-         await handleWarning(m, {
+         return await handleWarning(m, {
             sock,
             group,
             participant: group.participants?.[m.sender],
@@ -71,7 +71,7 @@ export default {
          })
       }
       else if (group.antiLink && isURL(body)) {
-         await handleWarning(m, {
+         return await handleWarning(m, {
             sock,
             group,
             participant: group.participants?.[m.sender],

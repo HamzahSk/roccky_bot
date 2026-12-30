@@ -34,7 +34,7 @@ export default {
             await SightEngine.detectImage(filePath) :
             await SightEngine.detectVideo(filePath)
          if (isPorn) {
-            await handleWarning(m, {
+            return await handleWarning(m, {
                sock,
                group,
                participant: group.participants?.[m.sender],

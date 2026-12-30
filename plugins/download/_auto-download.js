@@ -107,6 +107,8 @@ export default {
       const url = match[0].replace(/[),.!?;]+$/, '')
       const platform = detectAutoDownloadPlatform(url)
       if (!platform) return
+      // Link ini milik auto-download; agent jangan download ulang
+      // (return true di akhir = pesan dikonsumsi).
       // Charge only once a supported download is about to start, and refund
       // on any failure (provider error, send error, over-long video).
       let charged = false
@@ -114,8 +116,10 @@ export default {
          if (user.limit > 0) {
             user.limit -= 1
             charged = true
-         } else
-            return m.reply(`⚠️ Your limit is not enough to use auto download, try \`${setting.prefixes[0]}claim\` command to claim limit.`)
+         } else {
+            await m.reply(`⚠️ Your limit is not enough to use auto download, try \`${setting.prefixes[0]}claim\` command to claim limit.`)
+            return true
+         }
       }
       let job = null
       try {
@@ -139,5 +143,6 @@ export default {
       finally {
          if (job) await completeJob(db, job.id).catch(() => {})
       }
+      return true
    }
 }

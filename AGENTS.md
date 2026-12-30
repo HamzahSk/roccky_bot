@@ -36,6 +36,7 @@ lib/
   cloud-database.js         lazy MongoDB/PostgreSQL connection and retry cooldown
   http.js / request.js      bounded HTTP transport (public-URL + redirect validation by default) / external API helpers
   ai-gateway.js             agent AI provider client (HTTPS, config aiGateway + owner overrides, native tool-calling, SSE streamThinking realtime provider reasoning)
+  feature-sessions.js       generic active session/task registry for ALL features (provider contract, DB/job detection, button-tap events, consumes, duplicate-start guard)
   agent.js                  agent mode loop + allowlisted tools + AGENT.md rules loader + throttled thinking editor (run_command as requesting user inheriting quoted/direct media, synthetic dispatch flagged internal so it never re-enters passive handlers/busy reply, interactive list/button results summarized back to the model, quoted-media context + capped vision prep, blocked dangerous commands)
   owner-settings.js         owner chat overrides: AI gateway fields + whitelisted config globals
   pintarnya-session.js      per-user Pintarnya cookie sessions, AES-256-GCM at rest (sessionSecret)
@@ -319,7 +320,7 @@ login private-chat only, cookie string or Netscape file, foreign domains
 dropped, verified before storing, rotated cookies saved back encrypted);
 chat/image work runs in the background with manual limit reserve/refund,
 conversation auto-resets after 6h idle, agent mode replies without command/prefix when on (private: every message; groups mention/quote only to avoid spam), with a persistent per-chat session in `setting.agentSessions` (side-chat concept: history per chat, sender attribution in groups, max 40 messages then summary, 6h idle reset, `.agent session/new`), and the gateway
-agent must skip senders whose ChatGPT mode owns that chat. Alight Motion rendering
+agent must skip senders whose ChatGPT mode owns that chat. Agent and real features share active-session state via `lib/feature-sessions.js` (capcut/amrender render collecting/queued/rendering + photo slots, busuu/duolingo learn, daftar form, quiz): the summary enters the agent context every turn with the user's real prefix (natural messages carry no prefix — resolve from setting, never the message's first letter), run_command refuses duplicate session/render/search starts and returns the real status + status/gas/batal direction instead (a running render is never suggested for cancellation; suggestions use the real prefix), feature passive handlers answer bare gas/batal/status in every session state, and messages consumed by a feature session (gas/batal/status/mode/add/photo/learn answer/form answer) are skipped by the passive agent — one message, one handler. Alight Motion rendering
 (`.amrender`/`.jjam`) runs on GitHub Actions in the owner's separate render
 repo via `lib/amrender.js` + `.github/workflows/amrender.yml` (copy that
 workflow into the render repo); `global.amrender.githubToken` is a

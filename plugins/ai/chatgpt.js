@@ -16,6 +16,7 @@ import {
 import { downloadLimit } from '../../lib/http.js'
 import { reportError } from '../../lib/runtime.js'
 import { completeJob, createJob, registerJobHandler } from '../../lib/job-recovery.js'
+import { registerFeatureSessionProvider } from '../../lib/feature-sessions.js'
 
 const LIMIT_COST = 1
 const COOLDOWN_MS = 5000
@@ -480,6 +481,7 @@ export const createChatgptPlugin = (deps = {}) => {
          if (!text && !media) return
          const prompt = text.replace(/@\d{5,16}/g, '').trim() || 'Jelaskan media ini.'
          track(executeChat(m, context, { prompt, mode: 'chat', prefix: isPrefix || '.' }))
+         return true // consumed: agent must not double-reply
       }
    }
 
@@ -507,9 +509,24 @@ export const createChatgptPlugin = (deps = {}) => {
       if (!ok) throw Object.assign(new Error('permintaan ChatGPT gagal dilanjutkan'), { silent: true })
    }
 
-   return { commandHandler, passiveHandler, whenIdle, resumeJob }
+   const featureSessionInfo = ({ m, user, prefix = '.' } = {}) => {
+      const infos = []
+      if (inFlight.has(m?.sender) || inFlight.has(m?.chat))
+         infos.push({
+            id: 'chatgpt', feature: 'ChatGPT', state: 'job',
+            title: 'Permintaan ChatGPT berjalan',
+            detail: 'hasil tetap dikirim; jangan kirim prompt yang sama lagi',
+            chat: m?.chat, sameChat: true, consumes: false,
+            startCommands: [{ names: ['chatgpt', 'gpt'],
+               isStart: rest => !/^(akun|status|help|bantuan|menu|logout|auto\s+off)\b/i.test(rest) }],
+            commands: { status: `${prefix}chatgpt akun` }
+         })
+      return infos
+   }
+   return { commandHandler, passiveHandler, whenIdle, resumeJob, featureSessionInfo }
 }
 
 const instance = createChatgptPlugin()
 registerJobHandler('chatgpt', instance.resumeJob, { label: 'ChatGPT', ttlMs: 6 * 60 * 60 * 1000 })
+registerFeatureSessionProvider('chatgpt', instance.featureSessionInfo)
 export default [instance.commandHandler, instance.passiveHandler]

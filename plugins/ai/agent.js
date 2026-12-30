@@ -1,6 +1,13 @@
 import { askAiGatewayAgent, isAiGatewayConfigured, aiGatewayStatus } from '../../lib/ai-gateway.js'
 import { AGENT_INTERNAL_COMMAND, agentSessionHistory, agentUserContent, appendAgentSession, buildAgentMediaContext, buildAgentSystemPrompt, createAgentTools, createThrottledEditor, getAgentSession, prepareAgentVision, reloadAgentRules, resetAgentSession, runAgentLoop } from '../../lib/agent.js'
 import { reportError } from '../../lib/runtime.js'
+import { featureSessionConsumesMessage, formatFeatureSessionsContext, getActiveFeatureSessions, registerFeatureSessionProvider } from '../../lib/feature-sessions.js'
+
+// Prefix asli pengguna: untuk pesan natural m.prefix adalah huruf pertama
+// pesan itu sendiri (parseCommand), BUKAN prefix bot — ambil dari setting
+// kecuali pesan memang berprefix. (Live: prefix "R", saran harus Rcapcut.)
+const resolvePrefix = (m, setting, isPrefix) =>
+   (m?.isHasPrefix && isPrefix) || setting?.prefixes?.[0] || '.'
 
 // Agent mode (replaces the old passive text-only mode): premium users chat
 // naturally and the AI executes allowlisted tools (bot commands as the
@@ -62,7 +69,7 @@ const THINKING_TAIL_CHARS = 1500
 
 const runAgent = async (m, context, userText, userContent) => {
    const { sock, setting, user, db, isPartner, isOwner, isPrefix } = context
-   const prefix = isPrefix || setting?.prefixes?.[0] || '.'
+   const prefix = resolvePrefix(m, setting, isPrefix)
    const flightKey = `${m.chat}:${m.sender || ''}`
    const flight = { cancelled: false, abort: new AbortController(), busyNotified: false }
    inFlight.set(flightKey, flight)
@@ -100,7 +107,11 @@ const runAgent = async (m, context, userText, userContent) => {
          ? '🤖 Agent berpikir…'
          : '🤖 Agent berpikir… (menunggu thinking dari provider)')
       const tools = createAgentTools({
-         m, user, db, sock, prefix, isOwner: Boolean(isOwner),
+         m, user, db, sock, prefix, prefixes: setting?.prefixes,
+         // Sesi fitur aktif dibaca segar tiap tool call: tahap bisa
+         // berubah selama loop (collecting -> rendering, dst).
+         featureSessions: () => getActiveFeatureSessions({ m, user, group: context.group, setting, db, prefix }),
+         isOwner: Boolean(isOwner),
          confirm: askConfirm(sock, m, prefix),
          scheduleReminder
       })
@@ -144,7 +155,7 @@ const commandPlugin = {
    limit: false,
    async run(m, context) {
       const { sock, setting, isOwner, isPrefix, args, text } = context
-      const prefix = isPrefix || '.'
+      const prefix = resolvePrefix(m, setting, isPrefix)
       const sub = (args[0] || 'status').toLowerCase()
       if (sub === 'confirm' || sub === 'cancel') {
          const pending = pendingConfirms.get(args[1])
@@ -232,6 +243,9 @@ const commandPlugin = {
 }
 
 const passivePlugin = {
+   // Listener runs passive features first, agent last; a handled
+   // message never reaches here.
+   agentPassive: true,
    onConnect(sock) { reminderSock = sock },
    onDisconnect() {
       reminderSock = null
@@ -245,7 +259,13 @@ const passivePlugin = {
       if (context.internalAgentCommand || m[AGENT_INTERNAL_COMMAND]) return
       if (globalThis[Symbol.for('roccky.owner-agent.runtime')]?.activeChats?.has(m.chat)) return
       if (user?.chatgpt?.autoReply?.chatJid === m.chat && user?.chatgptSession) return
-      if (user?.busuuLearn?.chatJid === m.chat && user.busuuLearn.expiresAt > Date.now()) return
+      // Sinkron fitur asli: pesan yang dikonsumsi sesi fitur aktif
+      // (gas/batal/status/mode/add/foto sesi render, jawaban learn, form
+      // daftar) milik passive fitur itu — agent diam, satu pesan satu
+      // penangan, walau agent sedang sibuk sekalipun.
+      const prefix = resolvePrefix(m, setting, isPrefix)
+      const featureSessions = getActiveFeatureSessions({ m, user, group: context.group, setting, db, prefix, body })
+      if (featureSessionConsumesMessage(featureSessions)) return
       if (!setting?.agentMode || !isPremium || m.fromMe) return
       if (!isAiGatewayConfigured()) return
       const text = (body || '').trim()
@@ -297,7 +317,10 @@ const passivePlugin = {
          const notes = [...vision.notes]
          if (vision.images.length)
             notes.push(`Gambar/stiker (${vision.images.map(img => `${img.kind} ${img.label}`).join(', ')}) terlampir untuk vision; lihat isinya. Vision hanya untuk melihat isi — aksi convert/proses tetap lewat tools/run_command yang mewarisi media yang sama (mis. toimage untuk stiker dikutip), dan tetap wajib dicoba walau vision gagal/ditolak.`)
-         const userText = [media.summary && `[Konteks media]\n${media.summary}`,
+         const sessionContext = formatFeatureSessionsContext(
+            getActiveFeatureSessions({ m, user, group: context.group, setting, db, prefix, body }), prefix)
+         const userText = [sessionContext,
+            media.summary && `[Konteks media]\n${media.summary}`,
             ...notes.map(note => `[${note}]`), attributed].filter(Boolean).join('\n\n').slice(0, 4000)
          return await runAgent(m, context, userText, agentUserContent(userText, vision.images))
       } catch (error) {
@@ -307,5 +330,20 @@ const passivePlugin = {
       }
    }
 }
+
+// Pending destructive-action confirmations are shared session state:
+// the agent knows a Ya/Batal button is outstanding for this user/chat.
+registerFeatureSessionProvider('agent-confirm', ({ m, prefix = '.' } = {}) => {
+   for (const [id, pending] of pendingConfirms)
+      if (pending.chat === m?.chat && pending.sender === m?.sender)
+         return {
+            id: 'agent-confirm', feature: 'Konfirmasi agent', state: 'pending',
+            title: 'Menunggu tombol Ya/Batal pengguna',
+            detail: 'aksi berdampak belum dijalankan; jangan jalankan ulang sebelum pengguna memilih',
+            chat: m.chat, sameChat: true, consumes: false,
+            commands: { status: `${prefix}agent confirm ${id}`, batal: `${prefix}agent cancel ${id}` }
+         }
+   return null
+})
 
 export default [commandPlugin, passivePlugin]

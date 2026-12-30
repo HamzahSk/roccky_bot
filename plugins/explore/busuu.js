@@ -641,7 +641,9 @@ export const createBusuuPlugin = (deps = {}) => {
          const prefixes = Array.isArray(ctx.setting?.prefixes) && ctx.setting.prefixes.length
             ? ctx.setting.prefixes : ['.']
          if (!body || m.isHasPrefix || prefixes.some(prefix => body.startsWith(prefix))) return
-         return run(m, { ...ctx, isPrefix: prefixes[0], text: `jawab ${body}` })
+         const result = await run(m, { ...ctx, isPrefix: prefixes[0], text: `jawab ${body}` })
+         await result?.send?.()
+         return true // jawaban learn dikonsumsi; agent diam
       }
    }
 

@@ -26,6 +26,7 @@ import {
 } from '../../lib/photo-fit.js'
 import { albumCache, isAlbumQuoted } from '../../lib/album-cache.js'
 import { reportError } from '../../lib/runtime.js'
+import { registerFeatureSessionProvider } from '../../lib/feature-sessions.js'
 import { catbox, quax, uguu } from '../../lib/scrapers/uploader.js'
 
 const LIMIT_COST = 1
@@ -907,6 +908,27 @@ export const createAmrenderPlugin = (deps = {}) => {
          (prefix ? ` (atau ${prefix}amrender add).` : '.'))
    }
 
+   const sessionStatusText = session => {
+      const stateText = {
+         inspecting: 'sedang mengecek preset',
+         collecting: `menunggu media (${session.media.length}/${session.metadata?.slotCount ?? '?'})`,
+         choosing: 'menunggu pilihan resolusi',
+         queued: `antre render global ke-${renderQueue.indexOf(session) + 1} dari ${renderQueue.length}`,
+         rendering: 'sedang render di GitHub'
+      }[session.state] || session.state
+      return `🎬 Sesi render *${session.metadata?.title || session.presetUrl}*: ${stateText}. Mode foto: *${PHOTO_FIT_LABELS[session.photoMode || 'normal']}*.` +
+         (session.lastProgress ? `\n\n${session.lastProgress}` : '')
+   }
+   const cancelSession = async (session, m) => {
+      if (session.state === 'rendering')
+         return m.reply('Render sudah berjalan di GitHub dan tidak bisa dibatalkan dari sini; hasilnya tetap dikirim bila selesai.')
+      const queueIndex = renderQueue.indexOf(session)
+      if (queueIndex >= 0) renderQueue.splice(queueIndex, 1)
+      closeSession(session, { refundLimit: true })
+      updateQueuePositions()
+      return m.reply('❌ Sesi render dibatalkan. Limit dikembalikan.')
+   }
+
    const commandHandler = {
       command: ['amrender', 'jjam'],
       category: 'maker',
@@ -919,25 +941,11 @@ export const createAmrenderPlugin = (deps = {}) => {
 
          if (['batal', 'cancel'].includes(sub)) {
             if (!existing) return m.reply('Tidak ada sesi render aktif.')
-            if (existing.state === 'rendering')
-               return m.reply('Render sudah berjalan di GitHub dan tidak bisa dibatalkan dari sini; hasilnya tetap dikirim bila selesai.')
-            const queueIndex = renderQueue.indexOf(existing)
-            if (queueIndex >= 0) renderQueue.splice(queueIndex, 1)
-            closeSession(existing, { refundLimit: true })
-            updateQueuePositions() // posisi di belakangnya naik
-            return m.reply('❌ Sesi render dibatalkan. Limit dikembalikan.')
+            return cancelSession(existing, m)
          }
          if (sub === 'status') {
             if (!existing) return m.reply(`Tidak ada sesi render aktif. Mulai dengan ${prefix}amrender <url preset>.`)
-            const stateText = {
-               inspecting: 'sedang mengecek preset',
-               collecting: `menunggu media (${existing.media.length}/${existing.metadata.slotCount})`,
-               choosing: 'menunggu pilihan resolusi',
-               queued: `antre render global ke-${renderQueue.indexOf(existing) + 1} dari ${renderQueue.length}`,
-               rendering: 'sedang render di GitHub'
-            }[existing.state] || existing.state
-            return m.reply(`🎬 Sesi render *${existing.metadata?.title || existing.presetUrl}*: ${stateText}. Mode foto: *${PHOTO_FIT_LABELS[existing.photoMode || 'normal']}*.` +
-               (existing.lastProgress ? `\n\n${existing.lastProgress}` : ''))
+            return m.reply(sessionStatusText(existing))
          }
          if (sub === 'mode') {
             if (!existing || existing.chat !== m.chat)
@@ -1035,24 +1043,41 @@ export const createAmrenderPlugin = (deps = {}) => {
    // .add sudah dipakai admin-tools, jadi jalur quote-nya passive ini
    // plus subcommand .amrender add.)
    const mediaHandler = {
-      async run(m, { sock }) {
+      async run(m, context) {
+         const { sock } = context || {}
          const session = sessions.get(m.sender)
          if (!session || session.chat !== m.chat || m.fromMe) return
          const body = String(m.body || m.text || '').trim().toLowerCase()
+         if (['gas', 'render sekarang', 'batal', 'cancel', 'status', 'add'].includes(body) ||
+            /^mode(\s+\S+)?$/.test(body) ||
+            (session.state === 'collecting' && mediaKind(m)) ||
+            (session.state === 'choosing' && parseResolutionChoice(body, resolutionOptions(session.tier, session.config)))) {
+            if (context) context.handled = true
+         }
          const modeMatch = body.match(/^mode(?:\s+(\S+))?$/)
          if (modeMatch && ['inspecting', 'collecting', 'choosing', 'queued'].includes(session.state))
             return setPhotoMode(session, m, modeMatch[1])
+         // Kata sesi di semua tahap milik fitur ini (agent melewatinya):
+         // gas/render sekarang saat queued/rendering = status nyata,
+         // bukan render kedua; batal saat rendering dijelaskan jujur.
+         if (body === 'status') return m.reply(sessionStatusText(session))
+         if (body === 'batal' || body === 'cancel') return cancelSession(session, m)
+         if (body === 'gas' || body === 'render sekarang') {
+            if (session.state === 'inspecting') return m.reply('Preset masih dicek, tunggu sebentar.')
+            if (session.state === 'choosing') return askResolution(session)
+            if (session.state === 'collecting') {
+               if (!session.media.length)
+                  return m.reply('Kirim minimal 1 foto/video dulu, baru ketik *gas*.')
+               return confirmRender(session)
+            }
+            return m.reply(`🎬 Render *${session.metadata?.title || ''}* sudah ${session.state === 'queued' ? 'antre' : 'berjalan di GitHub'}; hasilnya tetap dikirim ke chat ini. Cek: ketik *status*.`)
+         }
          if (session.state === 'choosing') {
             const chosen = parseResolutionChoice(body, resolutionOptions(session.tier, session.config))
             if (chosen) return confirmRender(session, chosen)
             return
          }
          if (session.state !== 'collecting') return
-         if (body === 'gas') {
-            if (!session.media.length)
-               return m.reply('Kirim minimal 1 foto/video dulu, baru ketik *gas*.')
-            return confirmRender(session)
-         }
          if (body === 'add') return handleAdd(session, m)
          if (mediaKind(m)) return acceptMedia(session, m, m)
       },
@@ -1153,15 +1178,38 @@ export const createAmrenderPlugin = (deps = {}) => {
       return { keepJob: true }
    }
 
+   // Ringkasan sesi untuk agent (lib/feature-sessions.js).
+   const featureSessionInfo = ({ m, prefix = '.', body } = {}) => {
+      const session = sessions.get(m?.sender)
+      if (!session) return null
+      const text = String(body ?? m?.body ?? m?.text ?? '').trim().toLowerCase()
+      const sameChat = session.chat === m?.chat
+      const consumes = sameChat && !m?.fromMe && (
+         ['gas', 'render sekarang', 'batal', 'cancel', 'status'].includes(text) ||
+         (/^mode(\s+\S+)?$/.test(text) && ['inspecting', 'collecting', 'choosing', 'queued'].includes(session.state)) ||
+         (session.state === 'choosing' && Boolean(parseResolutionChoice(text, resolutionOptions(session.tier, session.config)))) ||
+         (session.state === 'collecting' && (text === 'add' || Boolean(mediaKind(m)))))
+      return {
+         id: 'amrender', feature: 'Render Alight Motion', state: session.state,
+         title: session.metadata?.title || session.presetUrl,
+         detail: `media ${session.media.length}/${session.metadata?.slotCount ?? '?'}, mode ${session.photoMode || 'normal'}` +
+            (session.state === 'queued' ? `, antre ke-${renderQueue.indexOf(session) + 1}` : ''),
+         chat: session.chat, sameChat, consumes,
+         commands: { status: `${prefix}amrender status`, gas: `${prefix}amrender gas`, batal: `${prefix}amrender batal` }
+      }
+   }
+
    return {
       handlers: [commandHandler, mediaHandler],
       sessions,
       renderQueue,
       resumeJob,
+      featureSessionInfo,
       whenIdle: async () => { while (background.size) await Promise.allSettled([...background]) }
    }
 }
 
 const plugin = createAmrenderPlugin()
+registerFeatureSessionProvider('amrender', plugin.featureSessionInfo)
 registerJobHandler('amrender', plugin.resumeJob, { label: 'render Alight Motion', ttlMs: 24 * 60 * 60 * 1000 })
 export default plugin.handlers

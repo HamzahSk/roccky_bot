@@ -1305,8 +1305,11 @@ Limit tidak terpotong.`,
          const prefixes0 = Array.isArray(ctx.setting?.prefixes) && ctx.setting.prefixes.length
             ? ctx.setting.prefixes : ['.']
          if (ctx.user?.duolingoAuto?.active && ctx.user.duolingoAuto.chatJid === m.chat &&
-            /^(batal|stop|cancel)$/i.test(body0) && !m.isHasPrefix)
-            return run(m, { ...ctx, isPrefix: prefixes0[0], text: 'batal' })
+            /^(batal|stop|cancel)$/i.test(body0) && !m.isHasPrefix) {
+            const result = await run(m, { ...ctx, isPrefix: prefixes0[0], text: 'batal' })
+            await result?.send?.()
+            return true
+         }
          const state = ctx.user?.duolingoLearn
          if (!state || state.chatJid !== m.chat || state.finished ||
             !state.expiresAt || state.expiresAt < Date.now()) return
@@ -1314,9 +1317,14 @@ Limit tidak terpotong.`,
          const prefixes = Array.isArray(ctx.setting?.prefixes) && ctx.setting.prefixes.length
             ? ctx.setting.prefixes : ['.']
          if (!body || m.isHasPrefix || prefixes.some(prefix => body.startsWith(prefix))) return
-         if (/^(batal|stop|cancel)$/i.test(body))
-            return run(m, { ...ctx, isPrefix: prefixes[0], text: 'batal' })
-         return run(m, { ...ctx, isPrefix: prefixes[0], text: `jawab ${body}` })
+         if (/^(batal|stop|cancel)$/i.test(body)) {
+            const result = await run(m, { ...ctx, isPrefix: prefixes[0], text: 'batal' })
+            await result?.send?.()
+            return true
+         }
+         const result = await run(m, { ...ctx, isPrefix: prefixes[0], text: `jawab ${body}` })
+         await result?.send?.()
+         return true // jawaban learn dikonsumsi; agent diam
       }
    }
 

@@ -41,6 +41,7 @@ import {
 } from '../../lib/photo-fit.js'
 import { albumCache, isAlbumQuoted } from '../../lib/album-cache.js'
 import { reportError } from '../../lib/runtime.js'
+import { registerFeatureSessionProvider } from '../../lib/feature-sessions.js'
 import { catbox, quax, uguu } from '../../lib/scrapers/uploader.js'
 
 export const CAPCUT_RENDER_LIMIT_COST = 3
@@ -938,6 +939,25 @@ export const createCapcutPlugin = (deps = {}) => {
       await promptPhotos(session)
    }
 
+   const sessionStatusText = session => {
+      const stateText = {
+         collecting: `menunggu foto (${session.photos.length}/${capcutPhotoSlots(session.detail)})`,
+         queued: `antre render ke-${renderQueue.indexOf(session) + 1} dari ${renderQueue.length}`,
+         rendering: 'sedang render di CapCut'
+      }[session.state] || session.state
+      return `🎬 Sesi render *${session.detail?.title || session.templateId}*: ${stateText}. Mode foto: *${PHOTO_FIT_LABELS[session.photoMode || 'normal']}*.` +
+         (session.lastProgress ? `\n\n${session.lastProgress}` : '')
+   }
+   const cancelSession = async (session, m) => {
+      if (session.state === 'rendering')
+         return m.reply('Render sudah berjalan di CapCut dan tidak bisa dibatalkan dari sini; hasilnya tetap dikirim bila selesai.')
+      const queueIndex = renderQueue.indexOf(session)
+      if (queueIndex >= 0) renderQueue.splice(queueIndex, 1)
+      closeSession(session, { refundLimit: true })
+      updateQueuePositions()
+      return m.reply('❌ Sesi render CapCut dibatalkan. Limit dikembalikan.')
+   }
+
    const confirmRender = async session => {
       if (!session.photos.length)
          return session.m.reply('Kirim minimal 1 foto dulu, baru ketik *gas*.')
@@ -1310,46 +1330,44 @@ export const createCapcutPlugin = (deps = {}) => {
          }
          if (sub === 'batal' || sub === 'cancel') {
             if (!existing) return m.reply('Tidak ada sesi render CapCut aktif.')
-            if (existing.state === 'rendering')
-               return m.reply('Render sudah berjalan di CapCut dan tidak bisa dibatalkan dari sini; hasilnya tetap dikirim bila selesai.')
-            const queueIndex = renderQueue.indexOf(existing)
-            if (queueIndex >= 0) renderQueue.splice(queueIndex, 1)
-            closeSession(existing, { refundLimit: true })
-            updateQueuePositions()
-            return m.reply('❌ Sesi render CapCut dibatalkan. Limit dikembalikan.')
+            return cancelSession(existing, m)
          }
          if (sub === 'status') {
             if (!existing) return m.reply(`Tidak ada sesi render CapCut aktif. Mulai dengan ${prefix}capcut render <id/url>.`)
-            const stateText = {
-               collecting: `menunggu foto (${existing.photos.length}/${capcutPhotoSlots(existing.detail)})`,
-               queued: `antre render ke-${renderQueue.indexOf(existing) + 1} dari ${renderQueue.length}`,
-               rendering: 'sedang render di CapCut'
-            }[existing.state] || existing.state
-            return m.reply(`🎬 Sesi render *${existing.detail?.title || existing.templateId}*: ${stateText}. Mode foto: *${PHOTO_FIT_LABELS[existing.photoMode || 'normal']}*.` +
-               (existing.lastProgress ? `\n\n${existing.lastProgress}` : ''))
+            return m.reply(sessionStatusText(existing))
          }
          // Legacy: .capcut <url>
          return legacyDownload(m, ctx, rest.split(/\s+/)[0])
       }
    }
 
-   // Passive: foto langsung, quote foto + "add", "gas" — hanya bila
-   // pengirim punya sesi collecting di chat ini (pola amrender).
+   // Passive: foto langsung, quote foto + "add", dan kata sesi
+   // gas/batal/status/mode di SEMUA tahap (collecting/queued/rendering)
+   // — hanya bila pengirim punya sesi di chat ini. Agent melewati pesan
+   // yang sama (lib/feature-sessions.js), jadi satu pesan satu penangan:
+   // "Render sekarang"/gas saat rendering dijawab status nyata di sini,
+   // bukan render kedua dari agent.
    const mediaHandler = {
-      async run(m) {
+      async run(m, context) {
          const session = sessions.get(m.sender)
          if (!session || session.chat !== m.chat || m.fromMe) return
          const body = String(m.body || m.text || '').trim().toLowerCase()
+         const modeWord = /^mode(\s+\S+)?$/.test(body)
+         if (['gas', 'render sekarang', 'batal', 'cancel', 'status', 'add'].includes(body) || modeWord ||
+            (session.state === 'collecting' && imageKind(m))) {
+            if (context) context.handled = true
+         }
          const modeMatch = body.match(/^mode(?:\s+(\S+))?$/)
          if (modeMatch && ['collecting', 'queued'].includes(session.state))
             return setPhotoMode(session, m, modeMatch[1])
-         if (session.state !== 'collecting') return
-         if (body === 'gas') return confirmRender(session)
-         if (body === 'add') return handleAdd(session, m)
-         if (body === 'batal') {
-            closeSession(session, { refundLimit: true })
-            return m.reply('❌ Sesi render CapCut dibatalkan. Limit dikembalikan.')
+         if (body === 'status') return m.reply(sessionStatusText(session))
+         if (body === 'batal' || body === 'cancel') return cancelSession(session, m)
+         if (body === 'gas' || body === 'render sekarang') {
+            if (session.state === 'collecting') return confirmRender(session)
+            return m.reply(`🎬 Render *${session.detail?.title || ''}* sudah ${session.state === 'queued' ? 'antre' : 'berjalan di CapCut'}; hasilnya tetap dikirim ke chat ini. Cek: ketik *status*.`)
          }
+         if (session.state !== 'collecting') return
+         if (body === 'add') return handleAdd(session, m)
          if (imageKind(m)) return acceptPhoto(session, m, m)
       },
       onDisconnect() {
@@ -1443,13 +1461,35 @@ export const createCapcutPlugin = (deps = {}) => {
       return { keepJob: true }
    }
 
+   // Ringkasan sesi untuk agent (lib/feature-sessions.js): agent tahu
+   // tahap/slot/command sesi ini dan pesan mana yang milik passive ini.
+   const featureSessionInfo = ({ m, prefix = '.', body } = {}) => {
+      const session = sessions.get(m?.sender)
+      if (!session) return null
+      const text = String(body ?? m?.body ?? m?.text ?? '').trim().toLowerCase()
+      const sameChat = session.chat === m?.chat
+      const consumes = sameChat && !m?.fromMe && (
+         ['gas', 'render sekarang', 'batal', 'cancel', 'status'].includes(text) ||
+         (/^mode(\s+\S+)?$/.test(text) && ['collecting', 'queued'].includes(session.state)) ||
+         (session.state === 'collecting' && (text === 'add' || imageKind(m))))
+      return {
+         id: 'capcut-render', feature: 'Render CapCut', state: session.state,
+         title: session.detail?.title || session.templateId,
+         detail: `foto ${session.photos.length}/${capcutPhotoSlots(session.detail)}, mode ${session.photoMode || 'normal'}` +
+            (session.state === 'queued' ? `, antre ke-${renderQueue.indexOf(session) + 1}` : ''),
+         chat: session.chat, sameChat, consumes,
+         commands: { status: `${prefix}capcut status`, gas: `${prefix}capcut gas`, batal: `${prefix}capcut batal` }
+      }
+   }
+
    return {
       handlers: [commandHandler, mediaHandler],
-      sessions, renderQueue, resumeJob,
+      sessions, renderQueue, resumeJob, featureSessionInfo,
       whenIdle: async () => { while (background.size) await Promise.allSettled([...background]) }
    }
 }
 
 const plugin = createCapcutPlugin()
+registerFeatureSessionProvider('capcut-render', plugin.featureSessionInfo)
 registerJobHandler('capcut-render', plugin.resumeJob, { label: 'render CapCut', ttlMs: 24 * 60 * 60 * 1000 })
 export default plugin.handlers

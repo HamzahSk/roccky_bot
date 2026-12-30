@@ -508,3 +508,240 @@ test('passive agent: pesan internal dilewati total, sibuk hanya sekali per tugas
       globalThis.fetch = prevFetch
    }
 })
+
+import { createCapcutPlugin } from '../plugins/maker/capcut.js'
+import { createAmrenderPlugin } from '../plugins/maker/amrender.js'
+import {
+   formatFeatureSessionsContext, getActiveFeatureSessions,
+   guardDuplicateFeatureCommand, registerFeatureSessionProvider
+} from '../lib/feature-sessions.js'
+
+test('reproduksi: sesi capcut rendering + "Render sekarang" -> status, bukan render kedua/batal', async () => {
+   const chat = '62811@s.whatsapp.net'
+   const capcut = createCapcutPlugin()
+   capcut.sessions.set(chat, {
+      sender: chat, chat, state: 'rendering', templateId: '7603763810632994101',
+      detail: { title: '2 KLIP KECE', photoSlots: 2 }, photos: [{}, {}],
+      photoMode: 'normal', prefix: 'R', lastProgress: '🎬 2 KLIP KECE\nTahap: Render di CapCut'
+   })
+   registerFeatureSessionProvider('capcut-render', capcut.featureSessionInfo)
+   const m = { chat, sender: chat, pushName: 'Uji', fromMe: false, isGroup: false, type: 'conversation', body: 'Render sekarang' }
+   const setting = { agentMode: true, prefixes: ['R'] }
+   const user = { limit: 10, agentMemory: [], agentReminders: [] }
+
+   // Konteks agent tahu sesi + prefix asli R.
+   const infos = getActiveFeatureSessions({ m, user, setting, prefix: 'R', body: 'Render sekarang' })
+   assert.equal(infos.length, 1)
+   assert.equal(infos[0].state, 'rendering')
+   assert.equal(infos[0].consumes, true) // milik passive capcut, agent diam
+   const context = formatFeatureSessionsContext(infos, 'R')
+   assert.match(context, /2 KLIP KECE/)
+   assert.match(context, /SEDANG RENDER/)
+   assert.match(context, /foto 2\/2/)
+   assert.match(context, /Rcapcut status/)
+   assert.match(context, /JANGAN menyuruh batal/)
+
+   // Passive capcut menjawab status nyata; passive agent melewatinya total.
+   const replies = []
+   const replyM = { ...m, reply: async text => { replies.push(text); return { key: { id: 'x' } } } }
+   await capcut.handlers[1].run(replyM, {})
+   assert.match(replies[0], /sudah berjalan di CapCut/)
+   const passive = agentPlugins[1]
+   const agentReplies = []
+   const agentM = { ...m, reply: async text => { agentReplies.push(text); return { key: { id: 'y' } } } }
+   assert.equal(await passive.run(agentM, {
+      sock: { user: {}, sendMessage: async () => ({ key: { id: 'p' } }) },
+      body: 'Render sekarang', setting, user, db: { requestWrite() {} },
+      isPremium: true, isPartner: true, isPrefix: 'R'
+   }), undefined)
+   assert.equal(agentReplies.length, 0)
+
+   // run_command render/search duplikat TIDAK didispatch; model dapat status.
+   CommandIndex.set('capcut', { command: ['capcut', 'ccrender'], hidden: ['cc'], category: 'maker', limit: false, run() {} })
+   let dispatched = 0
+   setAgentListener({ message: async () => { dispatched++ } })
+   try {
+      const tools = createAgentTools(ctx({
+         m, user, prefix: 'R', prefixes: ['R'],
+         featureSessions: () => getActiveFeatureSessions({ m, user, setting, prefix: 'R' })
+      }))
+      let turn = 0
+      const result = await runAgentLoop({
+         ask: async messages => {
+            turn++
+            if (turn === 1) return { text: '', toolCalls: [{ id: 'c1', name: 'run_command', arguments: '{"command":"capcut render 7603763810632994101"}' }] }
+            const toolResult = messages.at(-1).content
+            assert.match(toolResult, /TIDAK dijalankan/)
+            assert.match(toolResult, /SUDAH berjalan/)
+            assert.match(toolResult, /JANGAN menyuruh batal/)
+            return { text: 'Render *2 KLIP KECE* sudah berjalan di CapCut, hasilnya tetap dikirim ke chat ini.\nSUGGESTIONS: Rcapcut batal | .capcut status', toolCalls: [] }
+         },
+         system: 'sys', userText: 'Render sekarang', tools
+      })
+      assert.equal(dispatched, 0)
+      assert.match(result.answer, /sudah berjalan/)
+      // Saran batal render berjalan diganti status; prefix titik dinormalisasi ke R.
+      assert.deepEqual(result.suggestions, ['Rcapcut status'])
+      // Guard juga menahan search baru; status/gas/batal tetap boleh lewat.
+      assert.match(guardDuplicateFeatureCommand(infos, 'capcut cari jedag', 'R'), /TIDAK dijalankan/)
+      assert.equal(guardDuplicateFeatureCommand(infos, 'capcut status', 'R'), null)
+      assert.equal(guardDuplicateFeatureCommand(infos, 'capcut batal', 'R'), null)
+   } finally { setAgentListener(null); CommandIndex.delete('capcut') }
+})
+
+test('sinkron sesi: gas collecting milik fitur saja; ringkasan amrender + busuu masuk konteks', async () => {
+   const chat = '62811@s.whatsapp.net'
+   const capcut = createCapcutPlugin()
+   let confirmed = false
+   capcut.sessions.set(chat, {
+      sender: chat, chat, state: 'collecting', templateId: '111',
+      detail: { title: 'JJ Smooth', photoSlots: 1 }, photos: [{}],
+      photoMode: 'normal', prefix: 'R',
+      m: { chat, reply: async () => {} }, sock: {}, user: {}, db: null,
+      config: { maxConcurrentRenders: 2, sessionTimeoutMs: 60000 },
+      tier: 'premium', charged: 0, reservation: { charged: 0, refund() {} }
+   })
+   registerFeatureSessionProvider('capcut-render', capcut.featureSessionInfo)
+   const setting = { agentMode: true, prefixes: ['R'] }
+   const user = { limit: 10 }
+   const gasM = { chat, sender: chat, fromMe: false, isGroup: false, type: 'conversation', body: 'gas',
+      reply: async () => ({ key: { id: 'g' } }) }
+   const infos = getActiveFeatureSessions({ m: gasM, user, setting, prefix: 'R', body: 'gas' })
+   assert.equal(infos[0].consumes, true)
+   // Agent diam untuk gas; fitur asli yang memproses (queueRender gagal
+   // akun di mock ini tidak penting — yang dibuktikan: agent tidak dobel).
+   const passive = agentPlugins[1]
+   assert.equal(await passive.run(gasM, {
+      sock: { user: {}, sendMessage: async () => ({ key: { id: 'p' } }) },
+      body: 'gas', setting, user, db: { requestWrite() {} },
+      isPremium: true, isPartner: true, isPrefix: 'R'
+   }), undefined)
+
+   // Amrender collecting + busuu learn: ringkasan konteks lengkap.
+   const amrender = createAmrenderPlugin()
+   amrender.sessions.set(chat, {
+      sender: chat, chat, state: 'collecting', presetUrl: 'https://alight.link/x',
+      metadata: { title: 'Preset JJ', slotCount: 3 }, media: [{}], photoMode: 'blur',
+      tier: 'premium', config: { maxRes: 1080 }
+   })
+   registerFeatureSessionProvider('amrender', amrender.featureSessionInfo)
+   capcut.sessions.delete(chat)
+   const learnUser = { limit: 10, busuuLearn: {
+      chatJid: chat, index: 2, expiresAt: Date.now() + 60000,
+      lesson: { objectiveTitle: 'Using the present tense', exerciseCount: 16 }
+   } }
+   const m = { chat, sender: chat, fromMe: false, type: 'conversation', body: 'halo' }
+   const all = getActiveFeatureSessions({ m, user: learnUser, setting, prefix: 'R', body: 'halo' })
+   const text = formatFeatureSessionsContext(all, 'R')
+   assert.match(text, /Render Alight Motion: "Preset JJ".*media 1\/3, mode blur/)
+   assert.match(text, /Ramrender status/)
+   assert.match(text, /Busuu learn: "Using the present tense".*soal 3\/16/)
+   assert.match(text, /Rbusuu batal/)
+   // Jawaban learn dikonsumsi busuu; agent tidak dobel.
+   assert.equal(all.find(info => info.id === 'busuu-learn').consumes, true)
+   assert.match(guardDuplicateFeatureCommand(all, 'busuu learn', 'R'), /TIDAK dijalankan/)
+   assert.match(guardDuplicateFeatureCommand(all, 'amrender https://alight.link/y', 'R'), /TIDAK dijalankan/)
+   amrender.sessions.delete(chat)
+})
+
+import {
+   clearButtonEvents, extractButtonEvent, recordButtonEvent
+} from '../lib/feature-sessions.js'
+
+test('sinkron SEMUA fitur: provider generik, job DB, chatgpt auto, tombol gas', async () => {
+   clearButtonEvents()
+   const chat = '62822@s.whatsapp.net'
+   const setting = { agentMode: true, prefixes: ['R'], autoDownload: true }
+   const m = { chat, sender: chat, fromMe: false, isGroup: false, type: 'conversation', body: 'halo' }
+   // Fitur baru apa pun cukup mendaftar provider + startCommands.
+   registerFeatureSessionProvider('fitur-baru-uji', ({ prefix = '.' }) => ({
+      id: 'fitur-baru-uji', feature: 'Fitur Baru Uji', state: 'job',
+      title: 'Task uji berjalan', detail: 'jangan dobel', chat, sameChat: true,
+      startCommands: [{ names: ['fiturbaru'], isStart: rest => !/^status\b/i.test(rest) }],
+      commands: { status: `${prefix}fiturbaru status` }
+   }))
+   const user = {
+      limit: 10,
+      chatgptSession: { v: 1 },
+      chatgpt: { autoReply: { chatJid: chat } },
+      agentReminders: [{ text: 'minum obat', at: Date.now() + 60000, chat }]
+   }
+   const db = { jobs: new Map([
+      ['j1', { id: 'j1', type: 'mindgrasp', status: 'running', sender: chat, chatJid: chat,
+         createdAt: Date.now(), expiresAt: Date.now() + 60000, payload: { tool: 'summarize', input: 'RAHASIA-INPUT' } }],
+      ['j2', { id: 'j2', type: 'fitur-masa-depan', status: 'running', sender: chat, chatJid: chat,
+         createdAt: Date.now(), expiresAt: Date.now() + 60000, payload: { command: 'masadepan', title: 'Task masa depan' } }],
+      ['j3', { id: 'j3', type: 'chatgpt', status: 'running', sender: 'lain@s.whatsapp.net',
+         chatJid: 'lain@s.whatsapp.net', createdAt: Date.now(), expiresAt: Date.now() + 60000, payload: { prompt: 'RAHASIA' } }]
+   ]) }
+   const infos = getActiveFeatureSessions({ m, user, setting, db, prefix: 'R', body: 'halo' })
+   const ids = infos.map(info => info.id)
+   assert.ok(ids.includes('fitur-baru-uji'))
+   assert.ok(ids.includes('mindgrasp'))
+   assert.ok(ids.includes('job-fitur-masa-depan')) // tipe job baru otomatis tercakup
+   assert.ok(ids.includes('chatgpt-auto'))
+   assert.ok(ids.includes('agent-reminders'))
+   assert.ok(!ids.includes('chatgpt')) // job orang lain tidak bocor
+   const context = formatFeatureSessionsContext(infos, 'R')
+   assert.doesNotMatch(context, /RAHASIA/)
+   assert.match(context, /ChatGPT auto/)
+   // Anti-dobel generik: provider, job dikenal, job masa depan, chatgpt auto.
+   assert.match(guardDuplicateFeatureCommand(infos, 'fiturbaru mulai', 'R'), /TIDAK dijalankan/)
+   assert.equal(guardDuplicateFeatureCommand(infos, 'fiturbaru status', 'R'), null)
+   assert.match(guardDuplicateFeatureCommand(infos, 'ringkas teks ini', 'R'), /Mindgrasp/)
+   assert.match(guardDuplicateFeatureCommand(infos, 'masadepan jalan', 'R'), /Task masa depan/)
+   assert.match(guardDuplicateFeatureCommand(infos, 'chatgpt halo', 'R'), /ChatGPT auto/)
+   assert.equal(guardDuplicateFeatureCommand(infos, 'chatgpt akun', 'R'), null)
+   // ChatGPT auto mengonsumsi pesan natural di chatnya.
+   assert.equal(infos.find(info => info.id === 'chatgpt-auto').consumes, true)
+
+   // Tombol gas render ditekan -> tercatat, konteks tahu, run_command
+   // render/gas yang sama ditahan (tidak eksekusi dobel).
+   const tapM = {
+      chat, sender: chat, fromMe: false, type: 'interactiveResponseMessage',
+      msg: { nativeFlowResponseMessage: { name: 'quick_reply',
+         paramsJson: JSON.stringify({ id: 'Rcapcut gas' }) } }
+   }
+   assert.equal(extractButtonEvent(tapM).id, 'Rcapcut gas')
+   const event = recordButtonEvent(tapM, { setting })
+   assert.equal(event.featureId, 'capcut-render')
+   assert.equal(event.startsTask, true)
+   const afterTap = getActiveFeatureSessions({ m, user: { limit: 10 }, setting, prefix: 'R', body: 'render sekarang' })
+   assert.match(formatFeatureSessionsContext(afterTap, 'R'), /task SUDAH dimulai dari tombol/)
+   assert.match(guardDuplicateFeatureCommand(afterTap, 'capcut gas', 'R'), /TIDAK dijalankan/)
+   assert.match(guardDuplicateFeatureCommand(afterTap, 'capcut render 123456', 'R'), /TIDAK dijalankan/)
+   assert.equal(guardDuplicateFeatureCommand(afterTap, 'capcut status', 'R'), null)
+   // List + form + saran agent juga tercatat.
+   recordButtonEvent({ chat, sender: chat, fromMe: false, type: 'listResponseMessage',
+      msg: { singleSelectReply: { selectedRowId: 'Rmenu tools' } } }, { setting })
+   recordButtonEvent({ chat, sender: chat, fromMe: false, type: 'interactiveResponseMessage',
+      msg: { nativeFlowResponseMessage: { name: 'form_message',
+         paramsJson: JSON.stringify({ response: '{"nama":"RAHASIA-FORM"}' }) } } }, { setting })
+   recordButtonEvent({ chat, sender: chat, fromMe: false, type: 'interactiveResponseMessage',
+      msg: { nativeFlowResponseMessage: { name: 'quick_reply',
+         paramsJson: JSON.stringify({ id: 'Cari template 1 foto' }) } } }, { setting })
+   const withButtons = formatFeatureSessionsContext(
+      getActiveFeatureSessions({ m, user: { limit: 10 }, setting, prefix: 'R', body: 'lanjut' }), 'R')
+   assert.match(withButtons, /Rmenu tools/)
+   assert.match(withButtons, /form dikirim pengguna/)
+   assert.match(withButtons, /Saran agent/)
+   assert.doesNotMatch(withButtons, /RAHASIA-FORM/)
+   clearButtonEvents()
+})
+
+test('satu pesan satu penangan generik: handled menghentikan passive berikutnya, agent terakhir', async () => {
+   await import('../config.js') // globals config (salinan example di verifikasi)
+   const { runPlugin, sortPassiveEvents } = await import('../lib/listener.js')
+   const order = []
+   const feature = { async run() { order.push('fitur'); return true } }
+   const observer = { async run() { order.push('observer') } }
+   const agent = { agentPassive: true, async run() { order.push('agent'); return true } }
+   assert.deepEqual(sortPassiveEvents([agent, feature, observer]), [feature, observer, agent])
+   const context = { db: { requestWrite() {} }, sock: { sendText: async () => {} }, handled: false }
+   for (const event of sortPassiveEvents([agent, feature, observer])) {
+      if (context.handled) break
+      await runPlugin(event, { chat: 'x' }, context)
+   }
+   assert.deepEqual(order, ['fitur'])
+   assert.equal(context.handled, true)
+})
