@@ -323,7 +323,11 @@ text streams as the answer; abort cancels the stream. ChatGPT web has
 no native function calling, so tools are set up via a strict
 one-tool-per-turn JSON protocol in the prompt (all agent tools,
 tolerant parser, tool results sent back as the next message in the
-same conversation, same 6-step loop). Quoted/direct image/sticker is
+same conversation, same 6-step loop; tool JSON never reaches the user —
+the answer stream is gated/classified, a truncated tool JSON is
+re-requested once, and the final answer is never raw tool JSON).
+Generated ChatGPT images are downloaded and forwarded to WhatsApp
+(picture_v2 hint on image requests). Quoted/direct image/sticker is
 uploaded as a ChatGPT attachment on the user's account (upload failure
 keeps the non-vision tool-convert path). Agent ChatGPT conversations
 are stored per chat+user (`user.agentChatgptConversations`, 6h idle),

@@ -193,3 +193,92 @@ test('.agent backend: owner ganti mode, user biasa otomatis ChatGPT', async () =
    })
    assert.match(replies.at(-1), /otomatis ChatGPT akunmu sendiri/)
 })
+
+test('reproduksi live: stream JSON tool terpotong tidak bocor, retry lalu list_features jalan', async () => {
+   const user = loggedInUser()
+   const prompts = []
+   let turn = 0
+   const createSession = options => ({
+      cookies: { toArray: () => options.cookies },
+      conversationId: 'conv-trunc', parentMessageId: 'msg-trunc',
+      async uploadFile() { throw new Error('tidak ada gambar') },
+      async chat(prompt, { onDelta }) {
+         prompts.push(prompt)
+         turn++
+         if (turn === 1) {
+            // Persis screenshot: stream berhenti di potongan JSON tool.
+            onDelta({ text: '{"tool":".', thinking: '' })
+            return { text: '{"tool":".', thinking: '' }
+         }
+         if (turn === 2) {
+            onDelta({ text: '{"tool":"list_features","arguments":{}}', thinking: '' })
+            return { text: '{"tool":"list_features","arguments":{}}', thinking: '' }
+         }
+         onDelta({ text: 'Ada banyak fitur command yang tersedia di bot ini.', thinking: '' })
+         return { text: 'Ada banyak fitur command yang tersedia di bot ini.', thinking: '' }
+      }
+   })
+   const streamed = []
+   let toolPending = 0
+   const ask = createChatgptAgentAsk({ user, sender: SENDER, chat: 'chat-1', prefix: 'R', createSession })
+   const result = await runAgentLoop({
+      ask, system: 'SISTEM', history: [],
+      userText: 'Coba cek berapa fitur command yang tersedia',
+      tools: createAgentTools(toolsCtx(user)),
+      onText: text => streamed.push(text),
+      onToolPending: () => { toolPending++ }
+   })
+   assert.ok(streamed.every(text => !text.includes('"tool"')), `JSON tool bocor ke stream: ${streamed}`)
+   assert.ok(toolPending >= 1)
+   assert.match(prompts[1], /FORMAT TOOL TIDAK LENGKAP/)
+   assert.match(prompts[2], /\[HASIL TOOL\]/)
+   assert.equal(result.answer, 'Ada banyak fitur command yang tersedia di bot ini.')
+})
+
+test('JSON tool terpotong dua kali: jawaban jujur, bukan potongan JSON', async () => {
+   const user = loggedInUser()
+   const createSession = options => ({
+      cookies: { toArray: () => options.cookies },
+      conversationId: 'conv-trunc2', parentMessageId: 'msg-trunc2',
+      async uploadFile() { throw new Error('tidak ada gambar') },
+      async chat(prompt, { onDelta }) {
+         onDelta({ text: '{"tool":"list_', thinking: '' })
+         return { text: '{"tool":"list_', thinking: '' }
+      }
+   })
+   const ask = createChatgptAgentAsk({ user, sender: SENDER, chat: 'chat-1', prefix: 'R', createSession })
+   const result = await runAgentLoop({
+      ask, system: 'SISTEM', history: [], userText: 'cek fitur',
+      tools: createAgentTools(toolsCtx(user))
+   })
+   assert.doesNotMatch(result.answer, /\{"tool"/)
+   assert.match(result.answer, /terpotong/)
+})
+
+test('gambar hasil ChatGPT diteruskan: picture_v2 hint + unduh asset', async () => {
+   const user = loggedInUser()
+   const png = Buffer.from([137, 80, 78, 71, 1, 2, 3])
+   let hints = null
+   const createSession = options => ({
+      cookies: { toArray: () => options.cookies },
+      conversationId: 'conv-img', parentMessageId: 'msg-img',
+      async uploadFile() { throw new Error('tidak ada lampiran') },
+      async downloadFile(fileId) {
+         assert.equal(fileId, 'file-kucing')
+         return { fileId, mimeType: 'image/png', data: png }
+      },
+      async chat(prompt, options2) {
+         hints = options2.systemHints
+         return { text: 'Nihh, kucingnya gemoy banget 🐱', thinking: '', images: [{ fileId: 'file-kucing' }] }
+      }
+   })
+   const ask = createChatgptAgentAsk({ user, sender: SENDER, chat: 'chat-1', prefix: 'R', createSession })
+   const result = await runAgentLoop({
+      ask, system: 'SISTEM', history: [], userText: 'Coba bikin gambar kucing lucu',
+      tools: createAgentTools(toolsCtx(user))
+   })
+   assert.deepEqual(hints, ['picture_v2'])
+   assert.equal(result.images.length, 1)
+   assert.deepEqual(result.images[0].data, png)
+   assert.match(result.answer, /kucingnya gemoy/)
+})

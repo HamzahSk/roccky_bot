@@ -1,5 +1,5 @@
 import { askAiGatewayAgent, isAiGatewayConfigured, aiGatewayStatus } from '../../lib/ai-gateway.js'
-import { AGENT_INTERNAL_COMMAND, agentSessionHistory, agentUserContent, appendAgentSession, buildAgentMediaContext, buildAgentSystemPrompt, createAgentTools, createThrottledEditor, getAgentSession, prepareAgentVision, reloadAgentRules, resetAgentSession, runAgentLoop } from '../../lib/agent.js'
+import { AGENT_INTERNAL_COMMAND, agentSessionHistory, agentUserContent, appendAgentSession, buildAgentMediaContext, buildAgentSystemPrompt, classifyToolJsonPrefix, createAgentTools, createThrottledEditor, getAgentSession, prepareAgentVision, reloadAgentRules, resetAgentSession, runAgentLoop } from '../../lib/agent.js'
 import { reportError } from '../../lib/runtime.js'
 import { AGENT_BACKEND_MODES, agentChatgptLoginGuidance, clearAgentChatgptConversation, createChatgptAgentAsk, resolveAgentBackend } from '../../lib/agent-chatgpt.js'
 import { featureSessionConsumesMessage, formatFeatureSessionsContext, getActiveFeatureSessions, registerFeatureSessionProvider } from '../../lib/feature-sessions.js'
@@ -52,7 +52,18 @@ const askConfirm = (sock, m, prefix) => label => new Promise(resolve => {
    Promise.resolve(send).catch(() => m.reply(fallbackText).catch(() => {}))
 })
 
-const sendAnswer = async (sock, m, answer, suggestions, prefix) => {
+const sendAnswer = async (sock, m, answer, suggestions, prefix, images = []) => {
+   // Gambar hasil provider (mis. generate ChatGPT) diteruskan sebagai
+   // media, jawaban jadi caption gambar pertama.
+   const media = (images || []).filter(image => Buffer.isBuffer(image?.data) && image.data.length)
+   if (media.length && sock.sendMedia) {
+      for (const [index, image] of media.entries())
+         await sock.sendMedia(m.chat, image.data,
+            index === 0 ? answer.slice(0, 1000) : '', m,
+            { mimetype: image.mimeType || 'image/png' })
+      if (!suggestions.length) return
+      answer = 'Saran lanjutan:'
+   }
    if (!suggestions.length || !sock.sendButton) return m.reply(answer)
    const fallbackText = `${answer}\n\nSaran:\n${suggestions.map((s, i) => `${i + 1}. ${s}`).join('\n')}`
    try {
@@ -114,7 +125,8 @@ const runAgent = async (m, context, userText, userContent, visionImages = []) =>
    const onAnswerText = text => {
       if (sawThinking) return
       const trimmed = String(text || '').trim()
-      if (!trimmed || trimmed.startsWith('{') || trimmed.startsWith('```')) return
+      // JSON tool (persis/fenced/tertanam/terpotong) tidak pernah tampil.
+      if (!trimmed || classifyToolJsonPrefix(trimmed) !== 'text') return
       editProgress(`✍️ *${backendLabel} menjawab…*\n${trimmed.slice(-THINKING_TAIL_CHARS)}`)
    }
    try {
@@ -147,6 +159,8 @@ const runAgent = async (m, context, userText, userContent, visionImages = []) =>
          onProgress: text => editor.show(text),
          onThinking: streamThinking === false ? undefined : onThinkingTracked,
          onText: streamThinking === false ? undefined : onAnswerText,
+         // JSON tool terdeteksi di stream: sembunyikan, tampilkan status.
+         onToolPending: () => editor.show('🛠️ Agent menyiapkan tool…'),
          signal: flight.abort.signal,
          isCancelled: () => flight.cancelled
       })
@@ -155,7 +169,7 @@ const runAgent = async (m, context, userText, userContent, visionImages = []) =>
       if (result.cancelled) return m.reply('🛑 Agent dibatalkan.')
       appendAgentSession(session, userText, result.answer, tools.audit.map(item => item.tool))
       db?.requestWrite?.()
-      return sendAnswer(sock, m, result.answer, result.suggestions, prefix)
+      return sendAnswer(sock, m, result.answer, result.suggestions, prefix, result.images)
    } catch (error) {
       stopEdits()
       if (progress?.key) await sock.sendMessage(m.chat, { delete: progress.key }).catch(() => {})

@@ -41,7 +41,11 @@ ChatGPT (`lib/agent-chatgpt.js`) men-stream thinking asli ChatGPT
 realtime (channel analysis/thoughts; tanpa reasoning hanya status
 berpikir + teks jawaban yang di-stream), memakai tools lewat protokol
 JSON satu-tool-per-giliran (semua tools agent, hasil tool dikirim balik
-di percakapan yang sama), dan gambar/stiker dikutip diunggah sebagai
+di percakapan yang sama; JSON tool tidak pernah tampil ke pengguna —
+stream ditahan/diklasifikasi, JSON terpotong diminta ulang sekali,
+jawaban akhir tidak pernah JSON mentah), gambar hasil generate ChatGPT
+diteruskan ke WhatsApp (hint picture_v2 untuk permintaan gambar), dan
+gambar/stiker dikutip diunggah sebagai
 attachment ChatGPT akun pengguna (gagal upload tetap convert lewat
 tools). Percakapan ChatGPT agent terpisah per chat+pengguna, tidak
 mencampuri `.chatgpt`/`.chatgpt auto`.

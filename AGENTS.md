@@ -328,7 +328,10 @@ off); owner selects own backend `.agent backend chatgpt/gateway/auto`
 (persisted `user.agentBackend`, auto = ChatGPT when logged in else
 gateway). ChatGPT backend streams real thinking (analysis/thoughts
 SSE, `onDelta`, abortable; no reasoning = honest status + streamed
-answer text, tool JSON never shown), tools via strict
+answer text, tool JSON never shown — stream gated by
+`classifyToolJsonPrefix`, truncated tool JSON re-requested once,
+final answer never raw tool JSON; generated images downloaded and
+forwarded, picture_v2 hint on image requests), tools via strict
 one-tool-per-turn JSON protocol (all agent tools, results returned in
 the same conversation), quoted image/sticker uploaded as attachment
 to the user's account (failure keeps tool-convert), conversations
