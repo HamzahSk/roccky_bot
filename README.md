@@ -528,10 +528,23 @@ lewat DeepArena (deeparena.ai) memakai API web-nya langsung:
 - Premium: `.deeparena gambar <prompt> [--model <kode>]` (limit 2,
   refund bila gagal; partner/owner bebas), `.deeparena login` akun
   temp-mail otomatis (email sementara + OTP, pola CapCut, provider
-  TempMail.id, lalu GPTMail, maks. buat akun 1x/jam setelah berhasil; percobaan gagal hanya jeda 1 menit, owner/partner bebas), `.deeparena login cookie <cookie>` akun sendiri di chat
+  TempMail.id, generator.email, lalu GPTMail, maks. buat akun 1x/jam setelah berhasil; percobaan gagal hanya jeda 1 menit, owner/partner bebas), `.deeparena login cookie <cookie>` akun sendiri di chat
   pribadi, `.deeparena akun`, `.deeparena recreate`, `.deeparena logout`.
 - Sesi per pengguna terenkripsi (`sessionSecret` wajib); server yang
   meminta captcha ditolak jujur, tidak dibypass.
+
+## Temp Mail generator.email (WhatsApp)
+
+`.tempmail` (alias `.emailgen`/`.genemail`, kategori `tools`) inbox
+sementara generator.email (domain `.com` dll, dari snippet HaidarCodes):
+`.tempmail buat [nama] [@domain]`, `.tempmail domain`, `.tempmail inbox`,
+`.tempmail baca <nomor>`, `.tempmail otp` (tunggu kode maks. 60 detik),
+`.tempmail hapus`. Gratis semua user (limit 1 buat/inbox/baca/otp,
+refund bila gagal; menu/domain gratis, partner/owner bebas). Inbox-nya
+publik: siapa pun yang tahu alamatnya bisa membaca, jadi jangan sebar
+alamatnya dan jangan pakai untuk akun penting. Provider yang sama juga
+jadi fallback login OTP di `lib/temp-mail.js` (TempMail.id,
+generator.email, lalu GPTMail).
 
 ## Template & render CapCut (WhatsApp)
 

@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { tempMailReceiveCode, TEMP_MAIL_DEFAULT_ORDER, TEMP_MAIL_PROVIDERS } from '../lib/temp-mail.js'
 
-test('temp-mail: urutan default TempMail.id lalu GPTMail', () => {
-   assert.deepEqual(TEMP_MAIL_DEFAULT_ORDER, ['temp-mail-id', 'gptmail'])
+test('temp-mail: urutan default TempMail.id, generator.email, lalu GPTMail', () => {
+   assert.deepEqual(TEMP_MAIL_DEFAULT_ORDER, ['temp-mail-id', 'generator-email', 'gptmail'])
    assert.equal(TEMP_MAIL_PROVIDERS['temp-mail-id'].label, 'TempMail.id')
 })
 
