@@ -515,7 +515,7 @@ lewat DeepArena (deeparena.ai) memakai API web-nya langsung:
 - Premium: `.deeparena gambar <prompt> [--model <kode>]` (limit 2,
   refund bila gagal; partner/owner bebas), `.deeparena login` akun
   temp-mail otomatis (email sementara + OTP, pola CapCut, provider
-  TempMail.ee, TempMail.id, lalu GPTMail, maks. buat akun 1x/jam setelah berhasil; percobaan gagal hanya jeda 1 menit, owner/partner bebas), `.deeparena login cookie <cookie>` akun sendiri di chat
+  TempMail.id, lalu GPTMail, maks. buat akun 1x/jam setelah berhasil; percobaan gagal hanya jeda 1 menit, owner/partner bebas), `.deeparena login cookie <cookie>` akun sendiri di chat
   pribadi, `.deeparena akun`, `.deeparena recreate`, `.deeparena logout`.
 - Sesi per pengguna terenkripsi (`sessionSecret` wajib); server yang
   meminta captcha ditolak jujur, tidak dibypass.

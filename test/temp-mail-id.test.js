@@ -178,7 +178,7 @@ test('temp-mail-id: ekstraksi OTP konservatif dan registrasi provider', () => {
    assert.equal(tempMailIdExtractCode('Kode verifikasi Anda: 654321'), '654321')
    assert.equal(tempMailIdExtractCode('111111 atau 222222 tanpa konteks'), null)
    assert.equal(tempMailIdExtractCode('Tidak ada kode di sini'), null)
-   assert.deepEqual(TEMP_MAIL_DEFAULT_ORDER, ['tempmail-ee', 'temp-mail-id', 'gptmail'])
+   assert.deepEqual(TEMP_MAIL_DEFAULT_ORDER, ['temp-mail-id', 'gptmail'])
    assert.equal(TEMP_MAIL_PROVIDERS['temp-mail-id'].label, 'TempMail.id')
    assert.equal(typeof TEMP_MAIL_PROVIDERS['temp-mail-id'].createInbox, 'function')
    assert.equal(typeof TEMP_MAIL_PROVIDERS['temp-mail-id'].waitForCode, 'function')

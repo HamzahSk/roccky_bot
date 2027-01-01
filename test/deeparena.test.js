@@ -170,7 +170,7 @@ test('plugin deeparena: login temp-mail OTP pola capcut', async () => {
       deeparenaSendEmailCode: async () => ({ sent: true, cookies: {} }),
       tempMailReceiveCode: async sendCode => {
          await sendCode('temp123@example.com')
-         return { email: 'temp123@example.com', provider: 'tempmail-ee', code: '654321' }
+         return { email: 'temp123@example.com', provider: 'temp-mail-id', code: '654321' }
       },
       deeparenaEmailLogin: async (email, code) => {
          assert.equal(code, '654321')
@@ -197,7 +197,7 @@ test('plugin deeparena: gagal tidak membakar cooldown 1 jam, sukses kena, owner 
          attempts++
          if (fail) throw new Error('domain temp-mail ditolak DeepArena')
          await sendCode('temp123@example.com')
-         return { email: 'temp123@example.com', provider: 'tempmail-ee', code: '654321' }
+         return { email: 'temp123@example.com', provider: 'temp-mail-id', code: '654321' }
       },
       deeparenaEmailLogin: async () => ({ cookies: { arena_sid: 'sesi-baru' }, nickname: 'Rocky' })
    }
