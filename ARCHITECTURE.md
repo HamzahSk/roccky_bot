@@ -82,8 +82,10 @@ quality choice, so a video quality other than 720p asks YTDownloaderHub before i
 `douyin.js`, `google-drive.js`, `mediafire.js` and `videy.js` serve their own
 commands; `capcut.js` (template search/detail/stalk, free-template
 no-watermark download, account register/login, workspace and cloud render)
-plus `gptmail.js` (GPTMail temp-mail inbox + OTP polling) back the maker
-plugin below, `tempmail-ee.js` and `temp-mail-id.js` (TempMail.id
+plus `gptmail.js` (GPTMail temp-mail inbox + OTP polling via the official
+`/api` with daily public-key auto-refresh; the legacy browser-verification/
+Turnstile flow now fails 428, so it is not used) back the maker
+plugin below and the shared fallback, `tempmail-ee.js` and `temp-mail-id.js` (TempMail.id
 Livewire v3 HTTP-only, no browser) back the shared temp-mail fallback
 in `lib/temp-mail.js`, while the legacy `capcut()` preview export keeps its old
 `DOWNLOADER_*` error contract for auto-download and `.capcut <url>`. `lib/functions/downloader.js` sends media, albums and files.
@@ -426,7 +428,7 @@ fail-closed captcha handling; only templates whose `biz_vip_pay` is
 exactly `0`/`'0'` are free — Pro or unknown status (`free`/`premium`
 null, shown honestly in cards) is rejected before origin/upload is
 touched. Login is per user: an automatic temp-mail account via
-`lib/scrapers/gptmail.js` (register OTP, 1 successful create/hour/user cooldown — failed attempts only a 1-minute anti-spam gap, owner/partner exempt — that
+`lib/scrapers/gptmail.js` (official `/api` + daily public-key auto-refresh, register OTP, 1 successful create/hour/user cooldown — failed attempts only a 1-minute anti-spam gap, owner/partner exempt — that
 survives logout, `.capcut recreate` for a fresh account) or the user's
 own cookie in private chat only. Sessions live encrypted on the user
 record (`lib/capcut-session.js`, AES-256-GCM/HKDF from

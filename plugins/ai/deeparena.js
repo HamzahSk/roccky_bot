@@ -4,7 +4,8 @@
 // tidak menjalankan Chromium. Generate + login KHUSUS premium (kredit
 // akun DeepArena terpakai, pola .capcut): akun temp-mail dibuat
 // otomatis per user (email + OTP 6 digit, tanpa password; provider
-// TempMail.ee dulu lalu GPTMail, domain GPTMail ditolak DeepArena),
+// TempMail.ee, TempMail.id, lalu GPTMail; domain GPTMail ditolak
+// DeepArena),
 // recreate,
 // atau cookie sendiri di chat pribadi. Menu/daftar model publik gratis.
 // Generate: limit 2 manual refund bila gagal; partner/owner bebas.
@@ -189,7 +190,7 @@ export const createDeeparenaPlugin = (deps = {}) => {
    const fingerprint = () => `roccky-${randomBytes(12).toString('hex')}`
 
    // Login temp-mail pola CapCut: inbox provider temp-mail
-   // (TempMail.ee -> GPTMail) -> kirim OTP DeepArena -> tunggu kode
+   // (TempMail.ee -> TempMail.id -> GPTMail) -> kirim OTP DeepArena -> tunggu kode
    // -> login email+OTP -> simpan sesi terenkripsi.
    const loginTempMail = async (m, ctx, { recreate = false } = {}) => {
       const prefix = ctx.isPrefix || '.'
