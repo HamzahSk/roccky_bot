@@ -411,7 +411,7 @@ guessing, a per-photo processing failure falls back to the original
 with a caption note, and only the mode string rides the job payload —
 recovery reprocesses from the original URLs, never double-processes,
 and an already-found GitHub run / created CapCut task is resumed
-as-is. DeepArena (`.deeparena`, `plugins/ai/deeparena.js`, category `ai`, `limit: false` manual costs) generates images via the deeparena.ai web API (`lib/scrapers/deeparena.js`, deeparena.ai host allowlist, bounded transport, captcha fail-closed): public model list for everyone, generate + login premium-only (limit 2 manual refund-on-failure, partner/owner free). Login per user via temp-mail email OTP (`lib/temp-mail.js` provider fallback TempMail.ee `lib/scrapers/tempmail-ee.js` cookie-bound mailbox then GPTMail, since DeepArena rejects GPTMail domains; 1 create/hour incl. recreate, OTP/full email never echoed; CapCut stays GPTMail-only) or own cookie in private chat only; sessions encrypted in `lib/deeparena-session.js` under `sessionSecret`. CapCut templates/render (`.capcut`/`.ccrender`, alias `.cc`,
+as-is. DeepArena (`.deeparena`, `plugins/ai/deeparena.js`, category `ai`, `limit: false` manual costs) generates images via the deeparena.ai web API (`lib/scrapers/deeparena.js`, deeparena.ai host allowlist, bounded transport, captcha fail-closed): public model list for everyone, generate + login premium-only (limit 2 manual refund-on-failure, partner/owner free). Login per user via temp-mail email OTP (`lib/temp-mail.js` provider fallback TempMail.ee `lib/scrapers/tempmail-ee.js` cookie-bound mailbox then GPTMail, since DeepArena rejects GPTMail domains; 1 successful create/hour incl. recreate (failed attempts only a 1-minute anti-spam gap, owner/partner exempt, legacy pre-stamped anchors ignored), OTP/full email never echoed; CapCut stays GPTMail-only) or own cookie in private chat only; sessions encrypted in `lib/deeparena-session.js` under `sessionSecret`. CapCut templates/render (`.capcut`/`.ccrender`, alias `.cc`,
 `plugins/maker/capcut.js`, category `maker`, `limit: false` with manual
 costs) splits by tier: search/detail/download/stalk and the legacy URL
 preview are for everyone (search/download/stalk/legacy reserve 1 limit
@@ -424,7 +424,7 @@ fail-closed captcha handling; only templates whose `biz_vip_pay` is
 exactly `0`/`'0'` are free — Pro or unknown status (`free`/`premium`
 null, shown honestly in cards) is rejected before origin/upload is
 touched. Login is per user: an automatic temp-mail account via
-`lib/scrapers/gptmail.js` (register OTP, 1 create/hour/user cooldown that
+`lib/scrapers/gptmail.js` (register OTP, 1 successful create/hour/user cooldown — failed attempts only a 1-minute anti-spam gap, owner/partner exempt — that
 survives logout, `.capcut recreate` for a fresh account) or the user's
 own cookie in private chat only. Sessions live encrypted on the user
 record (`lib/capcut-session.js`, AES-256-GCM/HKDF from

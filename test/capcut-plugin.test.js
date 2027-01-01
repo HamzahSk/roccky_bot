@@ -318,7 +318,7 @@ test('register OTP temp-mail: kode/password/email utuh tidak bocor, cooldown + r
    // Recreate langsung kena cooldown 1x/jam.
    const blocked = await h.run('recreate')
    await h.plugin.whenIdle()
-   assert.match(blocked.replies.join('\n'), /Cooldown buat akun/)
+   assert.match(blocked.replies.join('\n'), /berhasil dibuat; pembuatan berikutnya dibatasi 1x\/jam/)
    assert.equal(h.calls.inbox, 1)
    // Lewat cooldown, recreate membuat akun baru.
    h.advance(61 * 60 * 1000)
@@ -700,4 +700,40 @@ test('quote album + add: foto anak masuk sampai slot, video dilewati; album tak 
    assert.match(unknown.replies.join('\n'), /tidak ada di ingatan bot/)
    assert.match(unknown.replies.join('\n'), /sebelum bot online\/restart/)
    assert.equal(session.photos.length, 2, 'album tak dikenal tidak mengubah sesi')
+})
+
+test('cooldown akun capcut: gagal tidak membakar 1 jam, owner bebas', async () => {
+   let fail = true
+   const h = harness({
+      api: {
+         capcutRegisterSendCode: async () => {
+            if (fail) throw new Error('domain temp-mail ditolak CapCut')
+            return { cookies: 'pre=1' }
+         }
+      }
+   })
+   const m = await h.run('login')
+   await h.plugin.whenIdle()
+   assert.equal(h.calls.inbox, 1)
+   assert.match(m.replies.join('\n'), /Cooldown 1 jam tidak berlaku untuk percobaan gagal/)
+   // Langsung coba lagi hanya kena jeda anti-spam 1 menit.
+   fail = false
+   const tooSoon = await h.run('login')
+   await h.plugin.whenIdle()
+   assert.equal(h.calls.inbox, 1)
+   assert.match(tooSoon.replies.join('\n'), /terlalu berdekatan/)
+   h.advance(61 * 1000)
+   const ok = await h.run('login')
+   await h.plugin.whenIdle()
+   assert.equal(h.calls.inbox, 2, 'setelah 1 menit boleh coba lagi')
+   assert.match(ok.replies.join('\n'), /berhasil dibuat/)
+   // Sukses: recreate premium kena 1 jam, owner bebas.
+   const blocked = await h.run('recreate')
+   await h.plugin.whenIdle()
+   assert.equal(h.calls.inbox, 2)
+   assert.match(blocked.replies.join('\n'), /berhasil dibuat; pembuatan berikutnya dibatasi 1x\/jam/)
+   const owner = await h.run('recreate', { tier: 'owner' })
+   await h.plugin.whenIdle()
+   assert.equal(h.calls.inbox, 3, 'owner recreate langsung jalan')
+   assert.match(owner.replies.join('\n'), /baru berhasil dibuat/)
 })

@@ -5,7 +5,8 @@
 // detail gratis sebagai langkah antara); render foto ke template
 // dan login akun CapCut KHUSUS premium (owner/partner bisa, free diarahkan
 // .buyprem). Login utama: akun temp-mail GPTMail dibuat otomatis per user
-// (register OTP, cooldown buat akun 1x/jam termasuk recreate); alternatif:
+// (register OTP, cooldown buat akun 1x/jam setelah berhasil termasuk recreate,
+// percobaan gagal hanya jeda anti-spam 1 menit, owner/partner bebas); alternatif:
 // cookie akun sendiri, hanya chat pribadi. Sesi terenkripsi per user di
 // lib/capcut-session.js (sessionSecret); kredensial tidak pernah diecho,
 // email temp-mail hanya ditampilkan tersamar.
@@ -47,6 +48,7 @@ import { catbox, quax, uguu } from '../../lib/scrapers/uploader.js'
 export const CAPCUT_RENDER_LIMIT_COST = 3
 export const CAPCUT_SEARCH_LIMIT_COST = 1
 export const CAPCUT_ACCOUNT_COOLDOWN_MS = 60 * 60 * 1000
+export const CAPCUT_ACCOUNT_ATTEMPT_COOLDOWN_MS = 60 * 1000
 export const CAPCUT_MAX_PHOTO_BYTES = 2 * 1024 * 1024
 const MAX_PHOTOS = 30
 
@@ -747,7 +749,7 @@ export const createCapcutPlugin = (deps = {}) => {
          closeSession(session, { refundLimit: true })
          reportError('Plugin maker/capcut render', error)
          const authHint = /AUTH|UNAUTHORIZED|LOGIN|401|403/i.test(`${error?.code || ''} ${error?.message || ''}`)
-            ? `\nAkun CapCut mungkin bermasalah/kedaluwarsa. Buat ulang akun: ${session.prefix}capcut recreate (cooldown 1x/jam), atau login cookie sendiri di chat pribadi.`
+            ? `\nAkun CapCut mungkin bermasalah/kedaluwarsa. Buat ulang akun: ${session.prefix}capcut recreate (cooldown 1x/jam setelah berhasil), atau login cookie sendiri di chat pribadi.`
             : ''
          await progress.finish(`❌ Render CapCut gagal: ${error.message} Limit dikembalikan.${authHint}`)
       } finally {
@@ -965,9 +967,18 @@ export const createCapcutPlugin = (deps = {}) => {
    }
 
    // --- Akun: temp-mail otomatis / cookie sendiri ---
-   const cooldownLeftMs = user => {
-      const last = capcutState(user).lastCreateAt
+   // Cooldown 1x/jam hanya dari akun yang BENAR-BENAR tercipta
+   // (lastSuccessCreateAt); percobaan gagal cukup jeda anti-spam 1 menit
+   // sejak percobaan dimulai (lastAttemptAt). Owner/partner bebas.
+   const cooldownLeftMs = (user, bypass) => {
+      if (bypass) return 0
+      const last = capcutState(user).lastSuccessCreateAt
       return last ? Math.max(0, CAPCUT_ACCOUNT_COOLDOWN_MS - (now() - last)) : 0
+   }
+   const attemptLeftMs = (user, bypass) => {
+      if (bypass) return 0
+      const last = capcutState(user).lastAttemptAt
+      return last ? Math.max(0, CAPCUT_ACCOUNT_ATTEMPT_COOLDOWN_MS - (now() - last)) : 0
    }
    const formatCooldown = ms => {
       const minutes = Math.ceil(ms / 60000)
@@ -975,8 +986,9 @@ export const createCapcutPlugin = (deps = {}) => {
    }
 
    // Buat akun temp-mail di background (register OTP bisa lama, jangan
-   // kena pluginTimeoutMs). Cooldown dicatat SEBELUM kerja eksternal dan
-   // bertahan melewati logout/recreate. Password/email utuh tidak diecho.
+   // kena pluginTimeoutMs). Jeda anti-spam dicatat sebelum kerja eksternal,
+   // cooldown 1x/jam hanya setelah akun berhasil dibuat; keduanya bertahan
+   // melewati logout/recreate. Password/email utuh tidak diecho.
    const createTempMailAccount = (m, ctx, { recreate = false } = {}) => {
       const { db, user } = ctx
       const prefix = ctx.isPrefix || '.'
@@ -986,11 +998,14 @@ export const createCapcutPlugin = (deps = {}) => {
       catch (error) { return m.reply(`❌ ${error.message}`) }
       if (accountInFlight.has(m.sender))
          return m.reply('⏳ Pembuatan akun CapCut kamu masih berjalan, tunggu sebentar.')
-      const left = cooldownLeftMs(user)
+      const bypass = tier === 'owner' || tier === 'partner'
+      const left = cooldownLeftMs(user, bypass)
       if (left > 0)
-         return m.reply(`⏳ Cooldown buat akun CapCut: coba lagi dalam ${formatCooldown(left)} (maks 1x/jam per user, termasuk recreate).`)
-      const lastCreateAt = now()
-      setCapcutState(user, { ...capcutState(user), lastCreateAt })
+         return m.reply(`⏳ Akun CapCut baru berhasil dibuat; pembuatan berikutnya dibatasi 1x/jam. Coba lagi dalam ${formatCooldown(left)}, atau login cookie akun sendiri di chat pribadi: ${prefix}capcut login cookie <cookie>`)
+      const attemptLeft = attemptLeftMs(user, bypass)
+      if (attemptLeft > 0)
+         return m.reply(`⏳ Percobaan buat akun CapCut terlalu berdekatan. Coba lagi dalam ${formatCooldown(attemptLeft)}, atau login cookie akun sendiri di chat pribadi: ${prefix}capcut login cookie <cookie>`)
+      setCapcutState(user, { ...capcutState(user), lastAttemptAt: now() })
       db?.requestWrite?.()
       accountInFlight.add(m.sender)
       return track((async () => {
@@ -1021,18 +1036,18 @@ export const createCapcutPlugin = (deps = {}) => {
                userId: verified.userId || null, name: verified.name || null,
                createdAt: now()
             }, secretOverride)
-            setCapcutState(user, { ...capcutState(user), lastCreateAt })
+            setCapcutState(user, { ...capcutState(user), lastSuccessCreateAt: now() })
             db?.requestWrite?.()
             await m.reply([
                `✅ Akun CapCut ${recreate ? 'baru ' : ''}berhasil dibuat & tersimpan terenkripsi untukmu.`,
                `📧 Email temp: ${maskEmail(accountEmail) || '(tersamar)'}`,
                `▶️ Render template gratis: ${prefix}capcut render <id/url> (cari: ${prefix}capcut cari <kata>)`,
-               `Bermasalah nanti? Buat ulang: ${prefix}capcut recreate (cooldown 1x/jam).`
+               `Bermasalah nanti? Buat ulang: ${prefix}capcut recreate (cooldown 1x/jam setelah berhasil).`
             ].join('\n'))
          } catch (error) {
             reportError('Plugin maker/capcut create account', error)
             const masked = email ? maskEmail(email) : null
-            await m.reply(`❌ Gagal membuat akun CapCut${masked ? ` (${masked})` : ''}: ${error.message}\nCooldown 1x/jam tetap berlaku; alternatif login cookie akun sendiri di chat pribadi: ${prefix}capcut login cookie <cookie>`)
+            await m.reply(`❌ Gagal membuat akun CapCut${masked ? ` (${masked})` : ''}: ${error.message}\nCooldown 1 jam tidak berlaku untuk percobaan gagal — coba lagi sekitar 1 menit, atau login cookie akun sendiri di chat pribadi: ${prefix}capcut login cookie <cookie>`)
                .catch(() => {})
          } finally {
             accountInFlight.delete(m.sender)
@@ -1121,10 +1136,11 @@ export const createCapcutPlugin = (deps = {}) => {
    const logout = async (m, ctx) => {
       const { db, user } = ctx
       const prefix = ctx.isPrefix || '.'
-      const lastCreateAt = capcutState(user).lastCreateAt
+      const { lastSuccessCreateAt, lastAttemptAt } = capcutState(user)
       const had = clearCapcutSession(user)
       // Cooldown buat akun tidak boleh ter-reset oleh logout.
-      if (lastCreateAt) setCapcutState(user, { lastCreateAt })
+      if (lastSuccessCreateAt || lastAttemptAt)
+         setCapcutState(user, { lastSuccessCreateAt, lastAttemptAt })
       db?.requestWrite?.()
       return m.reply(had
          ? `✅ Logout CapCut berhasil; sesi terenkripsi dihapus dari bot. Login lagi: ${prefix}capcut login`

@@ -22,7 +22,8 @@ import {
 import { reportError } from '../../lib/runtime.js'
 
 export const DEEPARENA_LIMIT_COST = 2
-const CREATE_COOLDOWN_MS = 60 * 60 * 1000
+export const DEEPARENA_CREATE_COOLDOWN_MS = 60 * 60 * 1000
+export const DEEPARENA_ATTEMPT_COOLDOWN_MS = 60 * 1000
 
 export const parseDeeparenaCommand = text => {
    const input = String(text || '').trim()
@@ -63,7 +64,7 @@ export const createDeeparenaPlugin = (deps = {}) => {
       `🔐 ${prefix}deeparena login — akun temp-mail otomatis (premium)`,
       `🍪 ${prefix}deeparena login cookie <cookie> — akun sendiri, chat pribadi saja`,
       `👤 ${prefix}deeparena akun — status akun + kredit`,
-      `♻️ ${prefix}deeparena recreate — akun temp-mail baru (maks. 1x/jam)`,
+      `♻️ ${prefix}deeparena recreate — akun temp-mail baru (maks. 1x/jam setelah berhasil)`,
       `🚪 ${prefix}deeparena logout — hapus sesi tersimpan`,
       '',
       canUse(ctx)
@@ -193,13 +194,21 @@ export const createDeeparenaPlugin = (deps = {}) => {
    const loginTempMail = async (m, ctx, { recreate = false } = {}) => {
       const prefix = ctx.isPrefix || '.'
       assertDeeparenaSessionSecret()
+      const bypass = ctx.isOwner || ctx.isPartner
       const state = deeparenaState(ctx.user)
-      const last = state.lastCreateAt
-      if (last && now() - last < CREATE_COOLDOWN_MS) {
-         const minutes = Math.ceil((CREATE_COOLDOWN_MS - (now() - last)) / 60000)
-         return m.reply(`⏳ Pembuatan akun temp-mail DeepArena dibatasi 1x/jam. Coba lagi sekitar ${minutes} menit, atau login cookie sendiri.`)
+      if (!bypass && state.lastSuccessCreateAt &&
+            now() - state.lastSuccessCreateAt < DEEPARENA_CREATE_COOLDOWN_MS) {
+         const minutes = Math.ceil((DEEPARENA_CREATE_COOLDOWN_MS - (now() - state.lastSuccessCreateAt)) / 60000)
+         return m.reply(`⏳ Akun temp-mail DeepArena baru berhasil dibuat; pembuatan berikutnya dibatasi 1x/jam. Coba lagi sekitar ${minutes} menit, atau login cookie sendiri: ${prefix}deeparena login cookie <cookie> (chat pribadi).`)
       }
-      setDeeparenaState(ctx.user, { lastCreateAt: now() })
+      if (!bypass && state.lastAttemptAt &&
+            now() - state.lastAttemptAt < DEEPARENA_ATTEMPT_COOLDOWN_MS) {
+         const seconds = Math.ceil((DEEPARENA_ATTEMPT_COOLDOWN_MS - (now() - state.lastAttemptAt)) / 1000)
+         return m.reply(`⏳ Percobaan login temp-mail DeepArena terlalu berdekatan. Coba lagi sekitar ${seconds} detik, atau login cookie sendiri: ${prefix}deeparena login cookie <cookie> (chat pribadi).`)
+      }
+      // Anti-spam anchor only; the 1x/hour cooldown starts on success, so
+      // a rejected domain / missing OTP never locks the user out.
+      setDeeparenaState(ctx.user, { lastAttemptAt: now() })
       ctx.db?.requestWrite?.()
       await m.react?.('🕒').catch(() => {})
       const progress = await ctx.sock.sendText(m.chat,
@@ -208,7 +217,10 @@ export const createDeeparenaPlugin = (deps = {}) => {
          try { await ctx.sock.sendMessage(m.chat, { text, edit: progress.key }) }
          catch { /* progres opsional */ }
       }
-      const { email, code } = await api.tempMailReceiveCode(
+      let email, code, login
+      const fp = fingerprint()
+      try {
+      ;({ email, code } = await api.tempMailReceiveCode(
          address => api.deeparenaSendEmailCode(address),
          {
             timeoutMs: 120000,
@@ -218,14 +230,19 @@ export const createDeeparenaPlugin = (deps = {}) => {
                else if (stage === 'inbox')
                   edit(`📬 Membuat inbox sementara ${label}…`)
             }
-         })
-      const fp = fingerprint()
-      const login = await api.deeparenaEmailLogin(email, code, { fingerprint: fp })
+         }))
+      login = await api.deeparenaEmailLogin(email, code, { fingerprint: fp })
+      } catch (error) {
+         // Kegagalan tidak membakar cooldown 1 jam: cukup jeda anti-spam
+         // 1 menit sejak percobaan dimulai, lalu boleh coba lagi.
+         await edit(`❌ Login temp-mail DeepArena gagal: ${error.message}\nCooldown 1 jam tidak berlaku untuk percobaan gagal — coba lagi sekitar 1 menit, atau login cookie sendiri: ${prefix}deeparena login cookie <cookie> (chat pribadi).`)
+         return progress
+      }
       setDeeparenaSession(ctx.user, m.sender, {
          cookies: login.cookies, email, method: 'temp-mail',
          fingerprint: fp, name: login.nickname, createdAt: now()
       })
-      setDeeparenaState(ctx.user, { lastCreateAt: state.lastCreateAt && now() - state.lastCreateAt < CREATE_COOLDOWN_MS ? state.lastCreateAt : now() })
+      setDeeparenaState(ctx.user, { lastSuccessCreateAt: now() })
       ctx.db?.requestWrite?.()
       await edit([
          `✅ *Login DeepArena berhasil* (${recreate ? 'akun baru' : 'temp-mail'})`,
@@ -353,7 +370,11 @@ export const createDeeparenaPlugin = (deps = {}) => {
             return await (rest ? modelDetail(m, ctx, rest.split(/\s+/)[0]) : models(m, ctx))
          if (sub === 'akun' || sub === 'status') return await account(m, ctx)
          if (sub === 'logout') {
+            const { lastSuccessCreateAt, lastAttemptAt } = deeparenaState(ctx.user)
             const had = clearDeeparenaSession(ctx.user)
+            // Cooldown buat akun tidak boleh ter-reset oleh logout.
+            if (lastSuccessCreateAt || lastAttemptAt)
+               setDeeparenaState(ctx.user, { lastSuccessCreateAt, lastAttemptAt })
             ctx.db?.requestWrite?.()
             return m.reply(had ? '🚪 Sesi DeepArena dihapus dari bot.' : 'Kamu memang belum login DeepArena.')
          }

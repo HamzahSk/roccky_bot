@@ -390,7 +390,7 @@ without watermark or render; Pro/unknown (`free`/`premium` null shown
 honestly) fails closed before origin/upload, captcha is never bypassed,
 and render needs an SG-stack session (US ret 1015). Login per user via
 GPTMail temp-mail register OTP (`lib/scrapers/gptmail.js`, 1
-create/hour/user incl. recreate, cooldown survives logout, OTP/password/
+successful create/hour/user incl. recreate (failed attempts only a 1-minute anti-spam gap, owner/partner exempt, legacy pre-stamped lastCreateAt ignored), cooldown survives logout, OTP/password/
 full email never echoed) or own cookie in private chat only; sessions
 encrypted in `lib/capcut-session.js` under `sessionSecret` (preflight
 before external account work, no plaintext fallback, masked-email

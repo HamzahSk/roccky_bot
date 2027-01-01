@@ -185,3 +185,47 @@ test('plugin deeparena: login temp-mail OTP pola capcut', async () => {
    assert.ok(!JSON.stringify(ctx.user).includes('sesi-baru'))
    assert.equal(deeparenaSessionStatus(ctx.user).maskedEmail, 't***@example.com')
 })
+
+test('plugin deeparena: gagal tidak membakar cooldown 1 jam, sukses kena, owner bebas', async () => {
+   globalThis.sessionSecret = SECRET
+   let clock = 1_700_000_000_000
+   let fail = true
+   let attempts = 0
+   const api = {
+      deeparenaSendEmailCode: async () => ({ sent: true, cookies: {} }),
+      tempMailReceiveCode: async sendCode => {
+         attempts++
+         if (fail) throw new Error('domain temp-mail ditolak DeepArena')
+         await sendCode('temp123@example.com')
+         return { email: 'temp123@example.com', provider: 'tempmail-ee', code: '654321' }
+      },
+      deeparenaEmailLogin: async () => ({ cookies: { arena_sid: 'sesi-baru' }, nickname: 'Rocky' })
+   }
+   const plugin = createDeeparenaPlugin({ api, now: () => clock })
+   const { m, ctx, sent } = fakeCtx({ text: 'login' })
+   // Anchor lama dari percobaan gagal versi sebelumnya tidak mengunci.
+   ctx.user.deeparena = { lastCreateAt: clock - 27 * 60 * 1000 }
+   await plugin.run(m, ctx)
+   assert.equal(attempts, 1, 'anchor lama diabaikan, percobaan jalan')
+   assert.match(sent.join('\n'), /Cooldown 1 jam tidak berlaku untuk percobaan gagal/)
+   assert.equal(ctx.user.deeparena.lastSuccessCreateAt, null)
+   // Langsung coba lagi: hanya jeda anti-spam 1 menit, bukan 33 menit.
+   fail = false
+   ctx.text = 'login'
+   await plugin.run(m, ctx)
+   assert.equal(attempts, 1)
+   assert.match(sent.join('\n'), /terlalu berdekatan.*60 detik/)
+   clock += 61 * 1000
+   await plugin.run(m, ctx)
+   assert.equal(attempts, 2, 'setelah 1 menit boleh coba lagi')
+   assert.match(sent.join('\n'), /Login DeepArena berhasil/)
+   // Sukses: recreate langsung kena cooldown 1 jam + alternatif cookie.
+   ctx.text = 'recreate'
+   await plugin.run(m, ctx)
+   assert.equal(attempts, 2)
+   assert.match(sent.join('\n'), /berhasil dibuat; pembuatan berikutnya dibatasi 1x\/jam.*60 menit.*login cookie/)
+   // Owner bebas cooldown pembuatan.
+   ctx.isOwner = true
+   await plugin.run(m, ctx)
+   assert.equal(attempts, 3, 'owner recreate langsung jalan')
+})
