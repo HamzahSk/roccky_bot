@@ -74,7 +74,7 @@ workers/form-relay/         legacy Cloudflare Worker relay for the old .daftar m
     douyin.js, google-drive.js, mediafire.js, videy.js
                            single-command sources, one self-contained file each
     capcut.js              CapCut template search/detail/stalk, free-template download, account + cloud render (legacy capcut() keeps DOWNLOADER_* codes)
-    gptmail.js             GPTMail temp-mail inbox + OTP polling via official /api (daily public key auto-refresh; old browser-verification/Turnstile flow fails 428); used by CapCut + shared fallback
+    gptmail.js             GPTMail temp-mail inbox + OTP code polling for CapCut account creation
     tempmail-ee.js         TempMail.ee temp-mail inbox (cookie-bound mailbox, /api/mailbox/current + /api/mails) + OTP polling; Turnstile change-email never bypassed
     temp-mail-id.js        TempMail.id temp-mail inbox + OTP polling via Livewire v3 HTTP-only (POST _method=GET page + /livewire/update, cookie-bound session, no browser; Cloudflare challenge fails honestly)
     real-y2mate.js, vidsave.js, y2mate.js
