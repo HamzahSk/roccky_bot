@@ -506,6 +506,20 @@ Setup owner:
    chat dan tidak pernah ditampilkan/di-log. Bila belum diisi, command
    menjawab fitur belum diatur owner.
 
+## DeepArena generate image (WhatsApp)
+
+`.deeparena` (alias `.arenaimg`/`.deepimg`, kategori `ai`) generate gambar
+lewat DeepArena (deeparena.ai) memakai API web-nya langsung:
+
+- Semua user: `.deeparena model` daftar model image + biaya kreditnya.
+- Premium: `.deeparena gambar <prompt> [--model <kode>]` (limit 2,
+  refund bila gagal; partner/owner bebas), `.deeparena login` akun
+  temp-mail otomatis (email sementara + OTP, pola CapCut, maks. buat
+  akun 1x/jam), `.deeparena login cookie <cookie>` akun sendiri di chat
+  pribadi, `.deeparena akun`, `.deeparena recreate`, `.deeparena logout`.
+- Sesi per pengguna terenkripsi (`sessionSecret` wajib); server yang
+  meminta captcha ditolak jujur, tidak dibypass.
+
 ## Template & render CapCut (WhatsApp)
 
 `.capcut` / `.ccrender` (alias lama `.cc`, kategori `maker`) mencari,
