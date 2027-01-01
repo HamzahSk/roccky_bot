@@ -167,9 +167,11 @@ test('plugin deeparena: free digerbang premium, premium generate limit+refund', 
 test('plugin deeparena: login temp-mail OTP pola capcut', async () => {
    globalThis.sessionSecret = SECRET
    const api = {
-      gptmailCreateInbox: async () => ({ email: 'temp123@example.com' }),
       deeparenaSendEmailCode: async () => ({ sent: true, cookies: {} }),
-      gptmailWaitForCode: async () => '654321',
+      tempMailReceiveCode: async sendCode => {
+         await sendCode('temp123@example.com')
+         return { email: 'temp123@example.com', provider: 'tempmail-ee', code: '654321' }
+      },
       deeparenaEmailLogin: async (email, code) => {
          assert.equal(code, '654321')
          return { cookies: { arena_sid: 'sesi-baru' }, nickname: 'Rocky' }

@@ -2,8 +2,10 @@
 // (deeparena.ai, arena model AI) + login akun per user.
 // Gist asal memakai puppeteer; di sini API web langsung karena panel
 // tidak menjalankan Chromium. Generate + login KHUSUS premium (kredit
-// akun DeepArena terpakai, pola .capcut): akun temp-mail GPTMail dibuat
-// otomatis per user (email + OTP 6 digit, tanpa password), recreate,
+// akun DeepArena terpakai, pola .capcut): akun temp-mail dibuat
+// otomatis per user (email + OTP 6 digit, tanpa password; provider
+// TempMail.ee dulu lalu GPTMail, domain GPTMail ditolak DeepArena),
+// recreate,
 // atau cookie sendiri di chat pribadi. Menu/daftar model publik gratis.
 // Generate: limit 2 manual refund bila gagal; partner/owner bebas.
 import { randomBytes } from 'node:crypto'
@@ -11,7 +13,7 @@ import {
    deeparenaAccount, deeparenaEmailLogin, deeparenaGenerateImage,
    deeparenaModels, deeparenaParseCookies, deeparenaSendEmailCode
 } from '../../lib/scrapers/deeparena.js'
-import { gptmailCreateInbox, gptmailWaitForCode } from '../../lib/scrapers/gptmail.js'
+import { tempMailReceiveCode } from '../../lib/temp-mail.js'
 import {
    assertDeeparenaSessionSecret, clearDeeparenaSession, deeparenaSessionStatus,
    deeparenaState, getDeeparenaSession, maskEmail, setDeeparenaSession,
@@ -45,7 +47,7 @@ export const createDeeparenaPlugin = (deps = {}) => {
    const api = {
       deeparenaModels, deeparenaSendEmailCode, deeparenaEmailLogin,
       deeparenaAccount, deeparenaGenerateImage, deeparenaParseCookies,
-      gptmailCreateInbox, gptmailWaitForCode, ...(deps.api || {})
+      tempMailReceiveCode, ...(deps.api || {})
    }
    const now = deps.now || Date.now
 
@@ -185,8 +187,9 @@ export const createDeeparenaPlugin = (deps = {}) => {
 
    const fingerprint = () => `roccky-${randomBytes(12).toString('hex')}`
 
-   // Login temp-mail pola CapCut: inbox GPTMail -> kirim OTP DeepArena ->
-   // tunggu kode -> login email+OTP -> simpan sesi terenkripsi.
+   // Login temp-mail pola CapCut: inbox provider temp-mail
+   // (TempMail.ee -> GPTMail) -> kirim OTP DeepArena -> tunggu kode
+   // -> login email+OTP -> simpan sesi terenkripsi.
    const loginTempMail = async (m, ctx, { recreate = false } = {}) => {
       const prefix = ctx.isPrefix || '.'
       assertDeeparenaSessionSecret()
@@ -205,11 +208,17 @@ export const createDeeparenaPlugin = (deps = {}) => {
          try { await ctx.sock.sendMessage(m.chat, { text, edit: progress.key }) }
          catch { /* progres opsional */ }
       }
-      const { email } = await api.gptmailCreateInbox()
-      const since = now()
-      await api.deeparenaSendEmailCode(email)
-      await edit('📩 Kode verifikasi diminta. Menunggu OTP masuk ke inbox sementara…')
-      const code = await api.gptmailWaitForCode(email, { since, timeoutMs: 180000 })
+      const { email, code } = await api.tempMailReceiveCode(
+         address => api.deeparenaSendEmailCode(address),
+         {
+            timeoutMs: 120000,
+            onProgress: (label, stage) => {
+               if (stage === 'wait')
+                  edit(`📩 Kode verifikasi diminta ke inbox ${label}. Menunggu OTP masuk…`)
+               else if (stage === 'inbox')
+                  edit(`📬 Membuat inbox sementara ${label}…`)
+            }
+         })
       const fp = fingerprint()
       const login = await api.deeparenaEmailLogin(email, code, { fingerprint: fp })
       setDeeparenaSession(ctx.user, m.sender, {
