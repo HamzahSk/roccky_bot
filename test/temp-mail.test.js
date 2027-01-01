@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { tempMailReceiveCode, TEMP_MAIL_DEFAULT_ORDER, TEMP_MAIL_PROVIDERS } from '../lib/temp-mail.js'
 
-test('temp-mail: urutan default TempMail.id, generator.email, lalu GPTMail', () => {
-   assert.deepEqual(TEMP_MAIL_DEFAULT_ORDER, ['temp-mail-id', 'generator-email', 'gptmail'])
+test('temp-mail: urutan default TempMail.id lalu generator.email', () => {
+   assert.deepEqual(TEMP_MAIL_DEFAULT_ORDER, ['temp-mail-id', 'generator-email'])
+   assert.deepEqual(Object.keys(TEMP_MAIL_PROVIDERS), ['temp-mail-id', 'generator-email'])
    assert.equal(TEMP_MAIL_PROVIDERS['temp-mail-id'].label, 'TempMail.id')
 })
 
@@ -15,9 +16,9 @@ test('temp-mail: fallback provider saat domain ditolak, captcha tidak diulang', 
          createInbox: async () => ({ email: 'a@nuvox.email', provider: 'temp-mail-id' }),
          waitForCode: async () => '111111'
       },
-      gptmail: {
-         label: 'GPTMail',
-         createInbox: async () => ({ email: 'b@gptmail.example', provider: 'gptmail' }),
+      'generator-email': {
+         label: 'Generator.email',
+         createInbox: async () => ({ email: 'b@casaderta.com', provider: 'generator-email' }),
          waitForCode: async () => '222222'
       }
    }
@@ -28,8 +29,8 @@ test('temp-mail: fallback provider saat domain ditolak, captcha tidak diulang', 
          const error = new Error('domain diblokir'); error.code = 'DEEPARENA_HTTP'; throw error
       }
    }, { providerImpls: impls })
-   assert.deepEqual(tried, ['a@nuvox.email', 'b@gptmail.example'])
-   assert.equal(result.provider, 'gptmail')
+   assert.deepEqual(tried, ['a@nuvox.email', 'b@casaderta.com'])
+   assert.equal(result.provider, 'generator-email')
    assert.equal(result.code, '222222')
 
    // Captcha layanan tujuan: berhenti, tidak coba provider lain.
@@ -45,6 +46,6 @@ test('temp-mail: fallback provider saat domain ditolak, captcha tidak diulang', 
       const error = new Error('ditolak'); error.code = 'DEEPARENA_HTTP'; throw error
    }, { providerImpls: impls }),
    error => error.code === 'TEMP_MAIL_ALL_FAILED' &&
-      /TempMail\.id/.test(error.message) && /GPTMail/.test(error.message) &&
+      /TempMail\.id/.test(error.message) && /Generator\.email/.test(error.message) &&
       !error.message.includes('@'))
 })

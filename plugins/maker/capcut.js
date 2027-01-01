@@ -4,8 +4,9 @@
 // semua user (cari/download/stalk limit 1 manual refund bila gagal,
 // detail gratis sebagai langkah antara); render foto ke template
 // dan login akun CapCut KHUSUS premium (owner/partner bisa, free diarahkan
-// .buyprem). Login utama: akun temp-mail GPTMail dibuat otomatis per user
-// (register OTP, cooldown buat akun 1x/jam setelah berhasil termasuk recreate,
+// .buyprem). Login utama: akun temp-mail dibuat otomatis per user
+// (provider TempMail.id lalu generator.email via lib/temp-mail.js;
+// register OTP, cooldown buat akun 1x/jam setelah berhasil termasuk recreate,
 // percobaan gagal hanya jeda anti-spam 1 menit, owner/partner bebas); alternatif:
 // cookie akun sendiri, hanya chat pribadi. Sesi terenkripsi per user di
 // lib/capcut-session.js (sessionSecret); kredensial tidak pernah diecho,
@@ -28,7 +29,7 @@ import {
    capcutRegisterVerify, capcutRender, capcutRenderStatus, capcutSearch,
    capcutStalkCreator, capcutWorkspace
 } from '../../lib/scrapers/capcut.js'
-import { gptmailCreateInbox, gptmailWaitForCode } from '../../lib/scrapers/gptmail.js'
+import { tempMailReceiveCode } from '../../lib/temp-mail.js'
 import {
    CapcutSessionError, assertCapcutSessionSecret, capcutSessionStatus, capcutState, clearCapcutSession,
    generateCapcutPassword, getCapcutSession, maskEmail, randomAdultBirthday,
@@ -261,7 +262,7 @@ export const createCapcutPlugin = (deps = {}) => {
       capcut, capcutSearch, capcutDetail, capcutDownloadNoWatermark,
       capcutStalkCreator, capcutRegisterSendCode, capcutRegisterVerify,
       capcutLogin, capcutParseCookies, capcutAccount, capcutWorkspace,
-      capcutRender, capcutRenderStatus, gptmailCreateInbox, gptmailWaitForCode,
+      capcutRender, capcutRenderStatus, tempMailReceiveCode,
       ...(deps.api || {})
    }
    const uploadMedia = deps.uploadMedia || defaultUpload
@@ -1010,17 +1011,47 @@ export const createCapcutPlugin = (deps = {}) => {
       accountInFlight.add(m.sender)
       return track((async () => {
          let email = null
+         let progressKey = null
+         const editProgress = async text => {
+            if (!progressKey || typeof ctx.sock?.sendMessage !== 'function') return
+            try { await ctx.sock.sendMessage(m.chat, { text, edit: progressKey }) }
+            catch { /* progres opsional */ }
+         }
          try {
-            await m.reply('🔐 Membuat akun CapCut otomatis (temp mail + kode OTP)… Ini bisa makan waktu, hasilnya dikirim ke chat ini.')
-            const inbox = await api.gptmailCreateInbox()
-            email = inbox?.email
-            if (!email) throw new Error('Temp mail gagal dibuat.')
+            const progress = await ctx.sock?.sendText?.(m.chat,
+               '🔐 Membuat akun CapCut otomatis (temp mail + kode OTP)… Ini bisa makan waktu, hasilnya dikirim ke chat ini.', m)
+               .catch(() => null)
+            progressKey = progress?.key || null
+            if (!progressKey)
+               await m.reply('🔐 Membuat akun CapCut otomatis (temp mail + kode OTP)… Ini bisa makan waktu, hasilnya dikirim ke chat ini.')
             const password = generateCapcutPassword()
             const birthday = randomAdultBirthday(now())
-            const sent = await api.capcutRegisterSendCode(email, password)
-            const code = await api.gptmailWaitForCode(email)
-            if (!code) throw new Error('Kode OTP CapCut tidak kunjung masuk ke temp mail.')
-            const verified = await api.capcutRegisterVerify(email, password, code, birthday, sent?.cookies)
+            // Satu percobaan penuh per provider (TempMail.id lalu
+            // generator.email): buat inbox -> minta OTP CapCut -> tunggu
+            // kode. Cookie langkah kirim-kode ditangkap per percobaan
+            // untuk verifikasi; captcha/rate-limit CapCut tidak diulang
+            // ke provider berikutnya (lib/temp-mail.js).
+            let sentCookies = null
+            const received = await api.tempMailReceiveCode(async address => {
+               email = address
+               const sent = await api.capcutRegisterSendCode(address, password)
+               sentCookies = sent?.cookies || null
+            }, {
+               timeoutMs: 120000,
+               onProgress: (label, stage) => {
+                  if (stage === 'inbox')
+                     void editProgress(`📬 Membuat inbox sementara ${label} untuk akun CapCut…`)
+                  else if (stage === 'send')
+                     void editProgress(`📨 Meminta kode verifikasi CapCut ke inbox ${label}…`)
+                  else if (stage === 'wait')
+                     void editProgress(`📩 Kode verifikasi diminta ke inbox ${label}. Menunggu OTP masuk…`)
+               }
+            })
+            email = received.email
+            const code = received.code
+            if (!email || !code) throw new Error('Kode OTP CapCut tidak kunjung masuk ke temp mail.')
+            const providerLabel = received.provider === 'generator-email' ? 'Generator.email' : 'TempMail.id'
+            const verified = await api.capcutRegisterVerify(email, password, code, birthday, sentCookies)
             const cookies = verified?.cookies
             if (!cookies) throw new Error('Register CapCut tidak mengembalikan sesi login.')
             let workspaceId = null, spaceId = null
@@ -1038,15 +1069,20 @@ export const createCapcutPlugin = (deps = {}) => {
             }, secretOverride)
             setCapcutState(user, { ...capcutState(user), lastSuccessCreateAt: now() })
             db?.requestWrite?.()
+            await editProgress('✅ Akun CapCut berhasil dibuat.')
             await m.reply([
                `✅ Akun CapCut ${recreate ? 'baru ' : ''}berhasil dibuat & tersimpan terenkripsi untukmu.`,
-               `📧 Email temp: ${maskEmail(accountEmail) || '(tersamar)'}`,
+               `📧 Email temp: ${maskEmail(accountEmail) || '(tersamar)'} (${providerLabel})`,
+               received.provider === 'generator-email'
+                  ? 'ℹ️ Inbox generator.email bersifat publik, jadi akun ini untuk render template saja — jangan pakai untuk data penting.'
+                  : null,
                `▶️ Render template gratis: ${prefix}capcut render <id/url> (cari: ${prefix}capcut cari <kata>)`,
                `Bermasalah nanti? Buat ulang: ${prefix}capcut recreate (cooldown 1x/jam setelah berhasil).`
-            ].join('\n'))
+            ].filter(Boolean).join('\n'))
          } catch (error) {
             reportError('Plugin maker/capcut create account', error)
             const masked = email ? maskEmail(email) : null
+            await editProgress('❌ Pembuatan akun CapCut gagal.')
             await m.reply(`❌ Gagal membuat akun CapCut${masked ? ` (${masked})` : ''}: ${error.message}\nCooldown 1 jam tidak berlaku untuk percobaan gagal — coba lagi sekitar 1 menit, atau login cookie akun sendiri di chat pribadi: ${prefix}capcut login cookie <cookie>`)
                .catch(() => {})
          } finally {

@@ -82,12 +82,11 @@ quality choice, so a video quality other than 720p asks YTDownloaderHub before i
 `douyin.js`, `google-drive.js`, `mediafire.js` and `videy.js` serve their own
 commands; `capcut.js` (template search/detail/stalk, free-template
 no-watermark download, account register/login, workspace and cloud render)
-plus `gptmail.js` (GPTMail temp-mail inbox + OTP polling) back the maker
-plugin below, `temp-mail-id.js` (TempMail.id
+backs the maker plugin below, while `temp-mail-id.js` (TempMail.id
 Livewire v3 HTTP-only, no browser) and `generator-email.js`
 (generator.email domains/inbox/read/OTP, public inbox per address)
 back the shared temp-mail fallback in `lib/temp-mail.js`
-(TempMail.id, generator.email, then GPTMail) and the `.tempmail`
+(TempMail.id, then generator.email; DeepArena + CapCut login) and the `.tempmail`
 tools plugin (free for everyone, limit 1 manual refund-on-failure
 for create/inbox/read/otp, menu/domain free, last address stored per
 user in `user.tempMail` — address only, not a credential), while the legacy `capcut()` preview export keeps its old
@@ -418,7 +417,7 @@ guessing, a per-photo processing failure falls back to the original
 with a caption note, and only the mode string rides the job payload —
 recovery reprocesses from the original URLs, never double-processes,
 and an already-found GitHub run / created CapCut task is resumed
-as-is. Manus (`.manus`, `plugins/ai/manus.js`, category `ai`, `limit: false` manual costs) reads the user's own Manus account via `lib/scrapers/manus.js` (api.manus.im host allowlist, bounded transport, cookie `session_id` + Bearer): credits (`user.v1.UserService/GetAvailableCredits`), main model candidates, session list (`session.v1.SessionService/ListSessions`), and task summary (getSessionV2/outline/files) from the hazeloffc gist endpoints; menu free, login/account/model/sessions/task premium-only (limit 1 manual refund-on-failure, partner/owner free), cookie login private-chat only, sessions encrypted in `lib/manus-session.js` under `sessionSecret`. Temp-mail auto-login is honestly unavailable (email registration is Turnstile/hCaptcha-gated and phone verification follows the email code; captcha never bypassed) and task creation is not invented (web chat websocket protocol undocumented). DeepArena (`.deeparena`, `plugins/ai/deeparena.js`, category `ai`, `limit: false` manual costs) generates images via the deeparena.ai web API (`lib/scrapers/deeparena.js`, deeparena.ai host allowlist, bounded transport, captcha fail-closed): public model list for everyone, generate + login premium-only (limit 2 manual refund-on-failure, partner/owner free). Login per user via temp-mail email OTP (`lib/temp-mail.js` provider fallback TempMail.id `lib/scrapers/temp-mail-id.js` Livewire v3 HTTP-only without a browser, generator.email, then GPTMail, since DeepArena rejects GPTMail domains; 1 successful create/hour incl. recreate (failed attempts only a 1-minute anti-spam gap, owner/partner exempt, legacy pre-stamped anchors ignored), OTP/full email never echoed; CapCut stays GPTMail-only) or own cookie in private chat only; sessions encrypted in `lib/deeparena-session.js` under `sessionSecret`. CapCut templates/render (`.capcut`/`.ccrender`, alias `.cc`,
+as-is. Manus (`.manus`, `plugins/ai/manus.js`, category `ai`, `limit: false` manual costs) reads the user's own Manus account via `lib/scrapers/manus.js` (api.manus.im host allowlist, bounded transport, cookie `session_id` + Bearer): credits (`user.v1.UserService/GetAvailableCredits`), main model candidates, session list (`session.v1.SessionService/ListSessions`), and task summary (getSessionV2/outline/files) from the hazeloffc gist endpoints; menu free, login/account/model/sessions/task premium-only (limit 1 manual refund-on-failure, partner/owner free), cookie login private-chat only, sessions encrypted in `lib/manus-session.js` under `sessionSecret`. Temp-mail auto-login is honestly unavailable (email registration is Turnstile/hCaptcha-gated and phone verification follows the email code; captcha never bypassed) and task creation is not invented (web chat websocket protocol undocumented). XPT (`.xpt`, `plugins/ai/xpt.js`, category `ai`, `limit: false` manual costs) chats via the xpt.chat web API + official websocket (`lib/scrapers/xpt.js`, xpt.chat host allowlist, bounded transport, `X-Parent-Id: UNCENSAI`): menu free, login/chat/model/history premium-only (limit 1 manual refund-on-failure, partner/owner free), streaming edited into one message from provider `reasoning.available` + `message.delta` events (never invented thinking), per-chat topic sessions, models/credits from `/user/profile` `versionInfo`. Login per user via temp-mail email code (`lib/temp-mail.js` TempMail.id then generator.email; XPT rejects common temp-mail domains live and code-send is reCAPTCHA-gated, so failures are honest `XPT_DOMAIN`/`XPT_CAPTCHA`, captcha never bypassed), own email+password (private chat only, password never stored) or own `uncensai.authToken`; sessions encrypted in `lib/xpt-session.js` under `sessionSecret`, 1 successful temp-mail create/hour (failed attempts 1-minute gap, owner/partner exempt). DeepArena (`.deeparena`, `plugins/ai/deeparena.js`, category `ai`, `limit: false` manual costs) generates images via the deeparena.ai web API (`lib/scrapers/deeparena.js`, deeparena.ai host allowlist, bounded transport, captcha fail-closed): public model list for everyone, generate + login premium-only (limit 2 manual refund-on-failure, partner/owner free). Login per user via temp-mail email OTP (`lib/temp-mail.js` provider fallback TempMail.id `lib/scrapers/temp-mail-id.js` Livewire v3 HTTP-only without a browser, then generator.email; 1 successful create/hour incl. recreate (failed attempts only a 1-minute anti-spam gap, owner/partner exempt, legacy pre-stamped anchors ignored), OTP/full email never echoed) or own cookie in private chat only; sessions encrypted in `lib/deeparena-session.js` under `sessionSecret`. CapCut templates/render (`.capcut`/`.ccrender`, alias `.cc`,
 `plugins/maker/capcut.js`, category `maker`, `limit: false` with manual
 costs) splits by tier: search/detail/download/stalk and the legacy URL
 preview are for everyone (search/download/stalk/legacy reserve 1 limit
@@ -430,8 +429,11 @@ over the bounded transport with a CapCut/ByteDance host allowlist, typed
 fail-closed captcha handling; only templates whose `biz_vip_pay` is
 exactly `0`/`'0'` are free — Pro or unknown status (`free`/`premium`
 null, shown honestly in cards) is rejected before origin/upload is
-touched. Login is per user: an automatic temp-mail account via
-`lib/scrapers/gptmail.js` (register OTP, 1 successful create/hour/user cooldown — failed attempts only a 1-minute anti-spam gap, owner/partner exempt — that
+touched. Login is per user: an automatic temp-mail account via the shared
+`lib/temp-mail.js` provider fallback (TempMail.id, then generator.email
+whose public inbox makes the created account render-only; progress
+names the provider tried and captcha/rate-limit is never retried
+through the next provider; register OTP, 1 successful create/hour/user cooldown — failed attempts only a 1-minute anti-spam gap, owner/partner exempt — that
 survives logout, `.capcut recreate` for a fresh account) or the user's
 own cookie in private chat only. Sessions live encrypted on the user
 record (`lib/capcut-session.js`, AES-256-GCM/HKDF from

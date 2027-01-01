@@ -96,8 +96,8 @@ test('generator-email: challenge jujur, redirect host asing ditolak namanya', as
       error => error.code === 'GENERATOR_EMAIL_API_ERROR' && /jahat\.example/.test(error.message))
 })
 
-test('temp-mail: urutan fallback TempMail.id, generator.email, GPTMail', () => {
-   assert.deepEqual(TEMP_MAIL_DEFAULT_ORDER, ['temp-mail-id', 'generator-email', 'gptmail'])
+test('temp-mail: urutan fallback TempMail.id lalu generator.email', () => {
+   assert.deepEqual(TEMP_MAIL_DEFAULT_ORDER, ['temp-mail-id', 'generator-email'])
    assert.equal(TEMP_MAIL_PROVIDERS['generator-email'].label, 'Generator.email')
 })
 

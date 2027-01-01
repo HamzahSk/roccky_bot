@@ -47,7 +47,8 @@ lib/
   capcut-session.js         per-user CapCut account session, AES-256-GCM at rest (sessionSecret)
   deeparena-session.js      per-user DeepArena account session, AES-256-GCM at rest (sessionSecret)
   manus-session.js          per-user Manus account session, AES-256-GCM at rest (sessionSecret)
-  temp-mail.js              temp-mail provider fallback for OTP login (TempMail.id, generator.email, then GPTMail; CapCut stays GPTMail-only)
+  xpt-session.js            per-user XPT account session, AES-256-GCM at rest (sessionSecret)
+  temp-mail.js              temp-mail provider fallback for OTP login (TempMail.id, then generator.email; DeepArena + CapCut)
   amrender.js               Alight Motion render client: GitHub Actions dispatch/poll/artifact (config amrender)
   photo-fit.js              photo fit modes for renders (normal/crop/fit/blur via sharp, ratio parsing, maxBytes)
   album-cache.js            bounded in-memory album-child metadata cache (quote album + add for renders)
@@ -75,7 +76,6 @@ workers/form-relay/         legacy Cloudflare Worker relay for the old .daftar m
     douyin.js, google-drive.js, mediafire.js, videy.js
                            single-command sources, one self-contained file each
     capcut.js              CapCut template search/detail/stalk, free-template download, account + cloud render (legacy capcut() keeps DOWNLOADER_* codes)
-    gptmail.js             GPTMail temp-mail inbox + OTP code polling for CapCut account creation
     temp-mail-id.js        TempMail.id temp-mail inbox + OTP polling via Livewire v3 HTTP-only (POST _method=GET page + /livewire/update, cookie-bound session, no browser; Cloudflare challenge fails honestly)
     generator-email.js     generator.email temp-mail domains/inbox/read/OTP (api-token meta + /api/domains.php + cookie-context /inbox1/, public inbox per address, generator.email host allowlist)
     real-y2mate.js, vidsave.js, y2mate.js
@@ -91,6 +91,7 @@ workers/form-relay/         legacy Cloudflare Worker relay for the old .daftar m
     pinterest.js           Pinterest pin download + search/stalk/board/visual (anon resource API, pinimg-only media)
     chatgpt.js             ChatGPT web per-user cookie session (sentinel PoW, SSE chat, upload, picture_v2 images)
     deeparena.js           DeepArena image arena (public model list, per-user email-OTP/cookie session, battle session/turn polling, deeparena.ai host allowlist, captcha fail-closed)
+    xpt.js                 XPT multi-model chat (email-code/password/token login, profile credits+models, topics/history, websocket streaming reasoning.available+message.delta, xpt.chat host allowlist; temp-mail domains rejected + reCAPTCHA on code send, honest errors)
     manus.js               Manus account/task reader (cookie session_id + Bearer, credits/model candidates/session list/task summary, api.manus.im host allowlist; temp-mail login captcha+phone gated, task creation websocket undocumented)
     mlbb.js                Mobile Legends stalk via Moonton game protocol (guest TCP/SDP/zstd, serialized guest mutex)
     busuu.js               Busuu dashboard/courses/progress/next lesson + submit user answers (per-user cookie, api.busuu.com only)
@@ -392,7 +393,10 @@ to `.buyprem`). Only `biz_vip_pay` exactly `0`/`'0'` templates download
 without watermark or render; Pro/unknown (`free`/`premium` null shown
 honestly) fails closed before origin/upload, captcha is never bypassed,
 and render needs an SG-stack session (US ret 1015). Login per user via
-GPTMail temp-mail register OTP (`lib/scrapers/gptmail.js`, 1
+temp-mail register OTP via the shared `lib/temp-mail.js` provider
+fallback (TempMail.id, then generator.email whose public inbox makes
+the created account render-only; progress names the provider tried,
+captcha/rate-limit never retried through the next provider, 1
 successful create/hour/user incl. recreate (failed attempts only a 1-minute anti-spam gap, owner/partner exempt, legacy pre-stamped lastCreateAt ignored), cooldown survives logout, OTP/password/
 full email never echoed) or own cookie in private chat only; sessions
 encrypted in `lib/capcut-session.js` under `sessionSecret` (preflight

@@ -8,8 +8,9 @@ import {
    setCapcutSession, getCapcutSession, maskEmail, CapcutSessionError
 } from '../lib/capcut-session.js'
 import { createAlbumCache } from '../lib/album-cache.js'
+import { tempMailReceiveCode } from '../lib/temp-mail.js'
 
-// Offline DI tests for .capcut/.ccrender: no CapCut/GPTMail network, no WA.
+// Offline DI tests for .capcut/.ccrender: no CapCut/temp-mail network, no WA.
 // API mocks are injected via createCapcutPlugin({ api }); the session secret
 // is a fixed test value so encryption assertions are deterministic.
 const SECRET = 'test-session-secret-minimal-32-karakter!!'
@@ -62,11 +63,16 @@ const harness = (overrides = {}) => {
          if (overrides.legacyError) throw overrides.legacyError
          return { title: 'Legacy', downloadUrl: 'https://v16-capcut.capcutcdn-us.com/preview.mp4' }
       },
-      gptmailCreateInbox: async () => {
+      tempMailReceiveCode: async (sendCode, options = {}) => {
          calls.inbox++
-         return { email: `rahasia${calls.inbox}@gptmail.example` }
+         const email = `rahasia${calls.inbox}@tempmail.example`
+         options.onProgress?.('TempMail.id', 'inbox')
+         options.onProgress?.('TempMail.id', 'send')
+         await sendCode(email)
+         options.onProgress?.('TempMail.id', 'wait')
+         calls.waitCode.push(email)
+         return { email, provider: 'temp-mail-id', code: '654321' }
       },
-      gptmailWaitForCode: async email => { calls.waitCode.push(email); return '654321' },
       capcutRegisterSendCode: async (email, password) => {
          calls.sendCode.push({ email, password }); return { cookies: 'pre=1' }
       },
@@ -164,7 +170,7 @@ const harness = (overrides = {}) => {
    const login = (sender = '62811@s.whatsapp.net') => {
       const user = userOf(sender)
       setCapcutSession(user, sender, {
-         cookies: COOKIE, email: 'rahasia1@gptmail.example', password: 'PasswordRahasia1',
+         cookies: COOKIE, email: 'rahasia1@tempmail.example', password: 'PasswordRahasia1',
          method: 'temp-mail', workspaceId: 'ws-1', spaceId: 'sp-1', createdAt: clock
       }, SECRET)
       return user
@@ -300,12 +306,12 @@ test('register OTP temp-mail: kode/password/email utuh tidak bocor, cooldown + r
    const { password } = h.calls.verify[0]
    const visible = m.replies.join('\n') + h.allText()
    assert.match(visible, /berhasil dibuat/)
-   assert.match(visible, /r\*\*\*@gptmail\.example/, 'email hanya tersamar')
-   for (const secret of ['654321', password, 'rahasia1@gptmail.example', COOKIE])
+   assert.match(visible, /r\*\*\*@tempmail\.example/, 'email hanya tersamar')
+   for (const secret of ['654321', password, 'rahasia1@tempmail.example', COOKIE])
       assert.ok(!visible.includes(secret), `tidak bocor ke chat: ${secret.slice(0, 4)}…`)
    const user = h.userOf(m.sender)
    const record = JSON.stringify(user)
-   for (const secret of ['654321', password, 'rahasia1@gptmail.example', 'COOKIE-RAHASIA-123'])
+   for (const secret of ['654321', password, 'rahasia1@tempmail.example', 'COOKIE-RAHASIA-123'])
       assert.ok(!record.includes(secret), 'record plaintext bersih')
    const stored = getCapcutSession(user, m.sender, SECRET)
    assert.equal(stored.cookies, COOKIE)
@@ -326,7 +332,7 @@ test('register OTP temp-mail: kode/password/email utuh tidak bocor, cooldown + r
    await h.plugin.whenIdle()
    assert.equal(h.calls.inbox, 2)
    assert.match(recreated.replies.join('\n'), /baru berhasil dibuat/)
-   assert.equal(getCapcutSession(user, m.sender, SECRET).email, 'rahasia2@gptmail.example')
+   assert.equal(getCapcutSession(user, m.sender, SECRET).email, 'rahasia2@tempmail.example')
 })
 
 test('login cookie: grup ditolak, chat pribadi diterima dan terenkripsi', async () => {
@@ -358,7 +364,7 @@ test('sesi render: kumpul foto direct + quote add -> gas -> MP4, limit 3, job be
    const job = [...h.db.jobs.values()][0]
    assert.equal(job.type, 'capcut-render')
    const payload = JSON.stringify(job.payload)
-   for (const secret of ['COOKIE-RAHASIA-123', 'PasswordRahasia1', 'rahasia1@gptmail.example'])
+   for (const secret of ['COOKIE-RAHASIA-123', 'PasswordRahasia1', 'rahasia1@tempmail.example'])
       assert.ok(!payload.includes(secret), 'payload job tanpa secret')
 
    const direct = h.photo()
@@ -531,13 +537,13 @@ test('job recovery antre: foto dari URL uploader, masuk antrean lagi', async () 
 test('enkripsi sesi: roundtrip, sender lain ditolak, secret hilang fail-closed', () => {
    const user = { limit: 10 }
    setCapcutSession(user, '62811@s.whatsapp.net', {
-      cookies: COOKIE, email: 'rahasia1@gptmail.example', password: 'PasswordRahasia1',
+      cookies: COOKIE, email: 'rahasia1@tempmail.example', password: 'PasswordRahasia1',
       method: 'temp-mail', workspaceId: 'ws-1', spaceId: 'sp-1'
    }, SECRET)
    const record = JSON.stringify(user)
-   for (const secret of ['COOKIE-RAHASIA-123', 'PasswordRahasia1', 'rahasia1@gptmail.example'])
+   for (const secret of ['COOKIE-RAHASIA-123', 'PasswordRahasia1', 'rahasia1@tempmail.example'])
       assert.ok(!record.includes(secret))
-   assert.equal(user.capcut.maskedEmail, 'r***@gptmail.example')
+   assert.equal(user.capcut.maskedEmail, 'r***@tempmail.example')
    assert.equal(getCapcutSession(user, '62811@s.whatsapp.net', SECRET).cookies, COOKIE)
    assert.throws(() => getCapcutSession(user, '62899@s.whatsapp.net', SECRET),
       error => error instanceof CapcutSessionError && error.code === 'SESSION_CORRUPT')
@@ -736,4 +742,69 @@ test('cooldown akun capcut: gagal tidak membakar 1 jam, owner bebas', async () =
    await h.plugin.whenIdle()
    assert.equal(h.calls.inbox, 3, 'owner recreate langsung jalan')
    assert.match(owner.replies.join('\n'), /baru berhasil dibuat/)
+})
+
+test('register OTP capcut: fallback TempMail.id ke generator.email, captcha tidak diulang', async () => {
+   const impls = {
+      'temp-mail-id': {
+         label: 'TempMail.id',
+         createInbox: async () => ({ email: 'satu@nuvox.email', provider: 'temp-mail-id' }),
+         waitForCode: async () => '111111'
+      },
+      'generator-email': {
+         label: 'Generator.email',
+         createInbox: async () => ({ email: 'dua@casaderta.com', provider: 'generator-email' }),
+         waitForCode: async () => '222222'
+      }
+   }
+   const h = harness({
+      api: {
+         tempMailReceiveCode: (sendCode, options) =>
+            tempMailReceiveCode(sendCode, { ...options, providerImpls: impls }),
+         capcutRegisterSendCode: async email => {
+            h.calls.sendCode.push({ email })
+            if (email.endsWith('@nuvox.email')) {
+               const error = new Error('CapCut menolak domain email sementara ini.')
+               error.code = 'CAPCUT_API_ERROR'
+               throw error
+            }
+            return { cookies: 'pre=2' }
+         }
+      }
+   })
+   const m = await h.run('login')
+   await h.plugin.whenIdle()
+   assert.deepEqual(h.calls.sendCode.map(call => call.email),
+      ['satu@nuvox.email', 'dua@casaderta.com'], 'domain ditolak -> provider berikutnya')
+   assert.equal(h.calls.verify.length, 1)
+   assert.equal(h.calls.verify[0].email, 'dua@casaderta.com')
+   assert.equal(h.calls.verify[0].code, '222222')
+   assert.equal(h.calls.verify[0].cookies, 'pre=2', 'cookie kirim-kode percobaan yang berhasil')
+   const visible = m.replies.join('\n') + h.allText()
+   assert.match(visible, /TempMail\.id/, 'progres menyebut provider pertama')
+   assert.match(visible, /Generator\.email/, 'progres menyebut provider fallback')
+   assert.match(m.replies.join('\n'), /inbox generator\.email bersifat publik/i)
+   assert.ok(!visible.includes('222222'), 'OTP tidak ditampilkan')
+   assert.ok(!visible.includes('dua@casaderta.com'), 'email utuh tidak ditampilkan')
+   assert.equal(getCapcutSession(h.userOf(m.sender), m.sender, SECRET).email, 'dua@casaderta.com')
+
+   // Captcha CapCut: berhenti di provider pertama, tidak diulang.
+   const challenged = harness({
+      api: {
+         tempMailReceiveCode: (sendCode, options) =>
+            tempMailReceiveCode(sendCode, { ...options, providerImpls: impls }),
+         capcutRegisterSendCode: async email => {
+            challenged.calls.sendCode.push({ email })
+            const error = new Error('CapCut meminta verifikasi captcha untuk langkah ini.')
+            error.code = 'CAPCUT_CAPTCHA_REQUIRED'
+            throw error
+         }
+      }
+   })
+   const cm = await challenged.run('login')
+   await challenged.plugin.whenIdle()
+   assert.deepEqual(challenged.calls.sendCode.map(call => call.email), ['satu@nuvox.email'])
+   assert.equal(challenged.calls.verify.length, 0)
+   assert.match(cm.replies.join('\n'), /captcha/)
+   assert.match(cm.replies.join('\n'), /Cooldown 1 jam tidak berlaku untuk percobaan gagal/)
 })

@@ -6,7 +6,6 @@ import {
    capcutParseCookies, capcutRegisterSendCode, capcutRegisterVerify, capcutRender,
    capcutRenderStatus, capcutSearch, capcutStalkCreator, capcutWorkspace
 } from '../lib/scrapers/capcut.js'
-import { gptmailCreateInbox, gptmailWaitForCode } from '../lib/scrapers/gptmail.js'
 
 const TID = '7531259721391623477'
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', ...headers } })
@@ -342,51 +341,4 @@ test('render status: processing dan success', async () => {
    assert.equal(status.status, 'success')
    assert.equal(status.fileId, 'file123')
    assert.match(status.downloadUrl, /^https:\/\/cdn\.ibyteimg\.com\//)
-})
-
-const gptmailRoutes = (listHandler, detailHandler) => [
-   ['/api/domains/public', () => json({ success: true, data: { domains: [{ domain_name: 'example-mail.com', is_active: 1 }] } })],
-   ['/api/browser-verification', () => json({ success: true, data: { expires_at: 9999999999 } }, 200, { 'set-cookie': 'gm_browser_verified=1; Path=/' })],
-   ['/api/inbox-token', () => json({ success: true, auth: { token: 'inbox-token-secret' }, data: { inbox: { emails: [] } } })],
-   ['/api/emails?', listHandler],
-   ['/api/email/', detailHandler]
-]
-
-test('gptmail: buat inbox dari katalog domain + buka token', async () => {
-   const api = mock(gptmailRoutes(() => json({ success: true, data: { emails: [] } }), () => json({ success: true, data: {} })))
-   const { email } = await gptmailCreateInbox(api)
-   assert.match(email, /^temp[0-9a-f]+@example-mail\.com$/)
-   const tokenCall = api.calls.find(call => call.url.includes('inbox-token'))
-   assert.match(tokenCall.headers.cookie, /gm_browser_verified=1/)
-   assert.match(tokenCall.body, /example-mail\.com/)
-})
-
-test('gptmail: polling daftar + detail, ekstrak OTP CapCut 6 digit', async () => {
-   let lists = 0
-   const api = mock(gptmailRoutes(
-      () => json({
-         success: true,
-         data: {
-            emails: lists++ === 0 ? [] : [{
-               id: 'mail1', subject: 'CapCut verification', from_address: 'noreply@capcut.com',
-               timestamp: Math.floor(Date.now() / 1000)
-            }]
-         }
-      }),
-      () => json({ success: true, data: { subject: 'CapCut verification', text_content: 'Your CapCut verification code is 654321. It expires in 10 minutes.' } })
-   ))
-   const code = await gptmailWaitForCode('tempabc@example-mail.com', { ...api, timeoutMs: 5000, pollIntervalMs: 1, since: Date.now() - 60000 })
-   assert.equal(code, '654321')
-   const listCall = api.calls.find(call => call.url.includes('/api/emails?'))
-   assert.equal(listCall.headers['x-inbox-token'], 'inbox-token-secret')
-})
-
-test('gptmail: kode ambigu tanpa konteks tidak ditebak, timeout jujur', async () => {
-   const api = mock(gptmailRoutes(
-      () => json({ success: true, data: { emails: [{ id: 'mail1', subject: 'Receipt', timestamp: Math.floor(Date.now() / 1000) }] } }),
-      () => json({ success: true, data: { subject: 'Receipt', text_content: 'Order 111111 and reference 222222 for your purchase.' } })
-   ))
-   await assert.rejects(
-      gptmailWaitForCode('tempabc@example-mail.com', { ...api, timeoutMs: 250, pollIntervalMs: 10 }),
-      error => error.code === 'GPTMAIL_TIMEOUT' && !error.message.includes('111111') && !error.message.includes('inbox-token-secret'))
 })

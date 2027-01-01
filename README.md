@@ -528,10 +528,28 @@ lewat DeepArena (deeparena.ai) memakai API web-nya langsung:
 - Premium: `.deeparena gambar <prompt> [--model <kode>]` (limit 2,
   refund bila gagal; partner/owner bebas), `.deeparena login` akun
   temp-mail otomatis (email sementara + OTP, pola CapCut, provider
-  TempMail.id, generator.email, lalu GPTMail, maks. buat akun 1x/jam setelah berhasil; percobaan gagal hanya jeda 1 menit, owner/partner bebas), `.deeparena login cookie <cookie>` akun sendiri di chat
+  TempMail.id lalu generator.email, maks. buat akun 1x/jam setelah berhasil; percobaan gagal hanya jeda 1 menit, owner/partner bebas), `.deeparena login cookie <cookie>` akun sendiri di chat
   pribadi, `.deeparena akun`, `.deeparena recreate`, `.deeparena logout`.
 - Sesi per pengguna terenkripsi (`sessionSecret` wajib); server yang
   meminta captcha ditolak jujur, tidak dibypass.
+
+## XPT chat AI (WhatsApp)
+
+`.xpt` (kategori `ai`) chat multi-model XPT (xpt.chat) memakai API web
++ websocket streaming resminya: jawaban dan thinking provider di-edit
+realtime di satu pesan.
+
+- Menu gratis. Premium: `.xpt <pesan>` chat streaming (limit 1, refund
+  bila gagal; partner/owner bebas), `.xpt model` daftar/pilih model
+  akun, `.xpt baru`, `.xpt riwayat`, `.xpt akun`, `.xpt logout`.
+- Login: `.xpt login` akun temp-mail otomatis (TempMail.id lalu
+  generator.email, maks. buat akun 1x/jam setelah berhasil; percobaan
+  gagal hanya jeda 1 menit) — catatan: XPT menolak domain temp-mail
+  umum dan kirim kode dilindungi reCAPTCHA, jadi jalur ini bisa gagal
+  jujur. Jalur utama akun sendiri di chat pribadi:
+  `.xpt login <email> <password>` (password tidak disimpan) atau
+  `.xpt login token <token>`. Sesi per pengguna terenkripsi
+  (`sessionSecret` wajib), percakapan per chat tersimpan sebagai topic.
 
 ## Temp Mail generator.email (WhatsApp)
 
@@ -543,8 +561,8 @@ sementara generator.email (domain `.com` dll, dari snippet HaidarCodes):
 refund bila gagal; menu/domain gratis, partner/owner bebas). Inbox-nya
 publik: siapa pun yang tahu alamatnya bisa membaca, jadi jangan sebar
 alamatnya dan jangan pakai untuk akun penting. Provider yang sama juga
-jadi fallback login OTP di `lib/temp-mail.js` (TempMail.id,
-generator.email, lalu GPTMail).
+jadi fallback login OTP di `lib/temp-mail.js` (TempMail.id lalu
+generator.email) untuk DeepArena dan CapCut.
 
 ## Template & render CapCut (WhatsApp)
 
@@ -574,8 +592,12 @@ menampilkan, mengunduh, dan me-render template CapCut:
   manual, refund bila batal/kedaluwarsa/gagal; partner/owner bebas.
   `.capcut batal` / `.capcut status` mengelola sesi.
 - Login akun CapCut per pengguna: `.capcut login` membuat akun temp-mail
-  otomatis lewat GPTMail (kode OTP tidak pernah ditampilkan; email hanya
-  tersamar; buat akun maks 1x/jam per user setelah berhasil termasuk `.capcut recreate`, percobaan gagal hanya jeda 1 menit, owner/partner bebas),
+  otomatis lewat provider TempMail.id lalu generator.email (kode OTP
+  tidak pernah ditampilkan; email hanya tersamar; buat akun maks 1x/jam
+  per user setelah berhasil termasuk `.capcut recreate`, percobaan gagal
+  hanya jeda 1 menit, owner/partner bebas; inbox generator.email
+  bersifat publik, jadi akun hasil buatannya untuk render template
+  saja, bukan data penting),
   atau `.capcut login cookie <cookie>` memakai akun sendiri — hanya di
   chat pribadi, jangan pernah kirim cookie di grup, hapus pesan cookie
   setelah login. `.capcut akun` / `.capcut logout` melihat/menghapus
