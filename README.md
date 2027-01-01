@@ -506,6 +506,19 @@ Setup owner:
    chat dan tidak pernah ditampilkan/di-log. Bila belum diisi, command
    menjawab fitur belum diatur owner.
 
+## Manus akun & task (WhatsApp)
+
+`.manus` (alias `.manusai`, kategori `ai`) menghubungkan akun Manus
+(manus.im) per user lewat cookie `session_id` (gist hazeloffc, endpoint
+baca api.manus.im): `.manus akun` kredit, `.manus model` kandidat model,
+`.manus sesi` daftar task, `.manus task <id>` ringkasan task. Menu gratis;
+login/akun/model/sesi/task premium (limit 1, refund bila gagal;
+partner/owner bebas), login cookie hanya chat pribadi, sesi terenkripsi
+per user. Login temp-mail otomatis tidak tersedia: registrasi email Manus
+dilindungi captcha Turnstile/hCaptcha dan sesudah kode email masih ada
+verifikasi nomor HP. Membuat task baru dari bot juga tidak tersedia
+(websocket chat web Manus tidak terdokumentasi).
+
 ## DeepArena generate image (WhatsApp)
 
 `.deeparena` (alias `.arenaimg`/`.deepimg`, kategori `ai`) generate gambar
