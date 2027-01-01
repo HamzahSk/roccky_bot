@@ -46,7 +46,7 @@ lib/
   chatgpt-session.js        per-user ChatGPT cookie jar + state, AES-256-GCM at rest (sessionSecret)
   capcut-session.js         per-user CapCut account session, AES-256-GCM at rest (sessionSecret)
   deeparena-session.js      per-user DeepArena account session, AES-256-GCM at rest (sessionSecret)
-  temp-mail.js              temp-mail provider fallback for OTP login (TempMail.ee then GPTMail; CapCut stays GPTMail-only)
+  temp-mail.js              temp-mail provider fallback for OTP login (TempMail.ee, TempMail.id, then GPTMail; CapCut stays GPTMail-only)
   amrender.js               Alight Motion render client: GitHub Actions dispatch/poll/artifact (config amrender)
   photo-fit.js              photo fit modes for renders (normal/crop/fit/blur via sharp, ratio parsing, maxBytes)
   album-cache.js            bounded in-memory album-child metadata cache (quote album + add for renders)
@@ -76,6 +76,7 @@ workers/form-relay/         legacy Cloudflare Worker relay for the old .daftar m
     capcut.js              CapCut template search/detail/stalk, free-template download, account + cloud render (legacy capcut() keeps DOWNLOADER_* codes)
     gptmail.js             GPTMail temp-mail inbox + OTP code polling for CapCut account creation
     tempmail-ee.js         TempMail.ee temp-mail inbox (cookie-bound mailbox, /api/mailbox/current + /api/mails) + OTP polling; Turnstile change-email never bypassed
+    temp-mail-id.js        TempMail.id temp-mail inbox + OTP polling via Livewire v3 HTTP-only (POST _method=GET page + /livewire/update, cookie-bound session, no browser; Cloudflare challenge fails honestly)
     real-y2mate.js, vidsave.js, y2mate.js
                            YouTube providers, in fallback order
     ytdownloaderhub.js     YouTube/social job API, last fallback (no TikTok)

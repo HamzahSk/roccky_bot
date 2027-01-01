@@ -82,8 +82,10 @@ quality choice, so a video quality other than 720p asks YTDownloaderHub before i
 `douyin.js`, `google-drive.js`, `mediafire.js` and `videy.js` serve their own
 commands; `capcut.js` (template search/detail/stalk, free-template
 no-watermark download, account register/login, workspace and cloud render)
-plus `gptmail.js` (temp-mail inbox + OTP polling) back the maker plugin
-below, while the legacy `capcut()` preview export keeps its old
+plus `gptmail.js` (GPTMail temp-mail inbox + OTP polling) back the maker
+plugin below, `tempmail-ee.js` and `temp-mail-id.js` (TempMail.id
+Livewire v3 HTTP-only, no browser) back the shared temp-mail fallback
+in `lib/temp-mail.js`, while the legacy `capcut()` preview export keeps its old
 `DOWNLOADER_*` error contract for auto-download and `.capcut <url>`. `lib/functions/downloader.js` sends media, albums and files.
 ImageTools adds `lib/scrapers/imagetools.js` for its
 static catalog, bounded gallery API and YouTube thumbnails, and
@@ -411,7 +413,7 @@ guessing, a per-photo processing failure falls back to the original
 with a caption note, and only the mode string rides the job payload —
 recovery reprocesses from the original URLs, never double-processes,
 and an already-found GitHub run / created CapCut task is resumed
-as-is. DeepArena (`.deeparena`, `plugins/ai/deeparena.js`, category `ai`, `limit: false` manual costs) generates images via the deeparena.ai web API (`lib/scrapers/deeparena.js`, deeparena.ai host allowlist, bounded transport, captcha fail-closed): public model list for everyone, generate + login premium-only (limit 2 manual refund-on-failure, partner/owner free). Login per user via temp-mail email OTP (`lib/temp-mail.js` provider fallback TempMail.ee `lib/scrapers/tempmail-ee.js` cookie-bound mailbox then GPTMail, since DeepArena rejects GPTMail domains; 1 successful create/hour incl. recreate (failed attempts only a 1-minute anti-spam gap, owner/partner exempt, legacy pre-stamped anchors ignored), OTP/full email never echoed; CapCut stays GPTMail-only) or own cookie in private chat only; sessions encrypted in `lib/deeparena-session.js` under `sessionSecret`. CapCut templates/render (`.capcut`/`.ccrender`, alias `.cc`,
+as-is. DeepArena (`.deeparena`, `plugins/ai/deeparena.js`, category `ai`, `limit: false` manual costs) generates images via the deeparena.ai web API (`lib/scrapers/deeparena.js`, deeparena.ai host allowlist, bounded transport, captcha fail-closed): public model list for everyone, generate + login premium-only (limit 2 manual refund-on-failure, partner/owner free). Login per user via temp-mail email OTP (`lib/temp-mail.js` provider fallback TempMail.ee `lib/scrapers/tempmail-ee.js` cookie-bound mailbox, then TempMail.id `lib/scrapers/temp-mail-id.js` Livewire v3 HTTP-only without a browser, then GPTMail, since DeepArena rejects GPTMail domains; 1 successful create/hour incl. recreate (failed attempts only a 1-minute anti-spam gap, owner/partner exempt, legacy pre-stamped anchors ignored), OTP/full email never echoed; CapCut stays GPTMail-only) or own cookie in private chat only; sessions encrypted in `lib/deeparena-session.js` under `sessionSecret`. CapCut templates/render (`.capcut`/`.ccrender`, alias `.cc`,
 `plugins/maker/capcut.js`, category `maker`, `limit: false` with manual
 costs) splits by tier: search/detail/download/stalk and the legacy URL
 preview are for everyone (search/download/stalk/legacy reserve 1 limit
